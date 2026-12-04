@@ -1,0 +1,182 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  proto:
+    name: Protobuf (buf lint, breaking, generate)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup buf
+        uses: bufbuild/buf-action@v1
+        with:
+          setup_only: true
+
+      - name: Buf lint
+        working-directory: proto
+        run: buf lint
+
+      - name: Buf breaking change check
+        if: github.event_name == 'pull_request'
+        working-directory: proto
+        run: buf breaking --against '../.git#branch=main,subdir=proto'
+
+      - name: Buf generate and verify committed Go stubs
+        working-directory: proto
+        run: buf generate
+
+      - name: Ensure proto/gen/go/ is up to date
+        run: git diff --exit-code proto/gen/go/
+
+  go:
+    name: Go (vet & unit tests with -race)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: |
+            proto/gen/go/go.sum
+            storage/go.sum
+
+      - name: Vet and test proto/gen/go
+        working-directory: proto/gen/go
+        run: |
+          go vet ./...
+          go test -race -v ./...
+
+      - name: Vet and short-test storage
+        working-directory: storage
+        run: |
+          go vet ./...
+          go test -short -race -v ./...
+
+  storage-integration:
+    name: Storage Integration (ClickHouse + PostgreSQL RLS)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg19-trixie
+        env:
+          POSTGRES_USER: hummingbird_migrator
+          POSTGRES_PASSWORD: dev_migrator_pw
+          POSTGRES_DB: hummingbird
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hummingbird_migrator -d hummingbird"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      clickhouse:
+        image: clickhouse/clickhouse-server:26.8.55-alpine
+        env:
+          CLICKHOUSE_DB: hummingbird
+          CLICKHOUSE_USER: default
+          CLICKHOUSE_PASSWORD: dev_ch_pw
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+        ports:
+          - 9000:9000
+          - 8123:8123
+        options: >-
+          --health-cmd "clickhouse-client --user default --password dev_ch_pw --query 'SELECT 1'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+          cache-dependency-path: storage/go.sum
+
+      - name: Migrate, seed twice (idempotency), and run RLS/rollup tests
+        working-directory: storage
+        run: |
+          go run ./cmd/migrate up
+          go run ./cmd/migrate seed
+          go run ./cmd/migrate seed
+          go test -race -v ./...
+
+  rust:
+    name: Rust Agent (fmt, clippy, test)
+    if: hashFiles('agent/Cargo.toml') != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Check formatting, clippy, and tests
+        working-directory: agent
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+  python:
+    name: Python Control Plane & AI (ruff, pytest)
+    if: hashFiles('api/pyproject.toml') != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies and run ruff + pytest
+        working-directory: api
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff pytest
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          ruff check .
+          pytest
+
+  ui:
+    name: Frontend UI (npm ci, lint, test)
+    if: hashFiles('ui/package.json') != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install, lint, and test
+        working-directory: ui
+        run: |
+          npm ci
+          npm run lint
+          npm test
