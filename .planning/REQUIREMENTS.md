@@ -9,10 +9,10 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Foundations & Contracts (Phase 1)
 
-- [ ] **FOUND-01**: Canonical Protobuf/gRPC ingestion contract (`proto/hummingbird/ingest/v1/ingest.proto`) carries `tenant_id`, `host_id`, and `schema_version` on every envelope
-- [ ] **FOUND-02**: ClickHouse (`26.8 LTS`) initial migration defines `metrics_series` (`LowCardinality` labels only, no `LowCardinality` on `series_id`/`host_id`) and `metrics_samples` (`Gorilla`+`ZSTD` for float gauges, `Delta`+`ZSTD` for timestamps/counters, TTL, 1m/5m/1h rollups)
-- [ ] **FOUND-03**: PostgreSQL (`19` + `pgvector 0.8.7`) initial migration defines multi-tenant tables (`tenants`, `users`, `roles`, `api_tokens`, `audit_logs`, `entities`, `entity_relationships`, `alert_rules`, `incidents`, `connectors`, `rag_documents` HNSW) with Row-Level Security
-- [ ] **FOUND-04**: Local Podman dev stack (`deploy/compose/compose.yml`) starts Kafka (`4.3.x` KRaft), ClickHouse, PostgreSQL+pgvector, Valkey (`9.2.1`), and SeaweedFS (`4.x`) healthy, and `.github/workflows/ci.yml` runs per-language lint/test gates
+- [x] **FOUND-01**: Canonical Protobuf/gRPC ingestion contract (`proto/hummingbird/ingest/v1/ingest.proto`) carries `tenant_id`, `host_id`, and `schema_version` on every envelope
+- [x] **FOUND-02**: ClickHouse (`26.8 LTS`) initial migration defines `metrics_series` (`LowCardinality` labels only, no `LowCardinality` on `series_id`/`host_id`) and `metrics_samples` (`Gorilla`+`ZSTD` for float gauges, `Delta`+`ZSTD` for timestamps/counters, TTL, 1m/5m/1h rollups)
+- [x] **FOUND-03**: PostgreSQL (`19` + `pgvector 0.8.7`) initial migration defines multi-tenant tables (`tenants`, `users`, `roles`, `api_tokens`, `audit_logs`, `entities`, `entity_relationships`, `alert_rules`, `incidents`, `connectors`, `rag_documents` HNSW) with Row-Level Security
+- [x] **FOUND-04**: Local Podman dev stack (`deploy/compose/compose.yml`) starts Kafka (`4.3.x` KRaft), ClickHouse, PostgreSQL+pgvector, Valkey (`9.2.1`), and SeaweedFS (`4.x`) healthy, and `.github/workflows/ci.yml` runs per-language lint/test gates
 
 ### Vertical Slice & Footprint Gate (Phase 2)
 
@@ -75,10 +75,10 @@ Deferred to future release. Tracked but not in current roadmap.
 
 | Requirement | Phase | Status |
 |---|---|---|
-| FOUND-01 | Phase 1 | Pending |
-| FOUND-02 | Phase 1 | Pending |
-| FOUND-03 | Phase 1 | Pending |
-| FOUND-04 | Phase 1 | Pending |
+| FOUND-01 | Phase 1 | Complete |
+| FOUND-02 | Phase 1 | Complete |
+| FOUND-03 | Phase 1 | Complete |
+| FOUND-04 | Phase 1 | Complete |
 | INGEST-01 | Phase 2 | Pending |
 | INGEST-02 | Phase 2 | Pending |
 | INGEST-03 | Phase 2 | Pending |
@@ -111,4 +111,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-12-05*
-*Last updated: 2026-12-05 after initialization*
+*Last updated: 2026-12-05 after Phase 1 verification*

@@ -6,7 +6,7 @@ End-to-end build of Hummingbird from shared contracts and multi-tenant data sche
 
 ## Phases
 
-- [ ] **Phase 1: Foundations, Contracts & Dev Stack** - Canonical Protobuf contracts, ClickHouse & Postgres+pgvector migrations, Podman Compose dev stack, and CI workflow
+- [x] **Phase 1: Foundations, Contracts & Dev Stack** - Canonical Protobuf contracts, ClickHouse & Postgres+pgvector migrations, Podman Compose dev stack, and CI workflow (completed 2026-12-04)
 - [ ] **Phase 2: Vertical Slice & Agent Footprint Gate** - End-to-end metric flow (Rust agent -> mTLS Go gateway -> Kafka -> writer -> ClickHouse -> FastAPI -> React ECharts) with <= 7 MB binary / <= 10 MB RSS gate
 - [ ] **Phase 3: MVP Host Collection, Agentless Collectors & Alerting** - Full Rust agent collectors/log tailing, Go agentless collectors (SNMP/WMI/SSH/K8s/Cloud), logs/events, alert evaluator, and 1,000-host load gate
 - [ ] **Phase 4: Unified Topology, Alert Correlation & ServiceNow CMDB** - Canonical OTel entity model, read-only ServiceNow CMDB sync, OTLP/Prometheus ingest, alert storm correlation, and Cytoscape.js topology UI
@@ -27,9 +27,9 @@ End-to-end build of Hummingbird from shared contracts and multi-tenant data sche
   4. `.github/workflows/ci.yml` defines lint/test jobs for Rust, Go, Python, and TypeScript.
 **Plans:** 3 plans
 Plans:
-- [ ] 01-01-PLAN.md — Canonical `hummingbird.ingest.v1` Protobuf contracts (`buf` v2) and committed Go stubs
-- [ ] 01-02-PLAN.md — `goose/v3` migration runner, ClickHouse telemetry schema, and PostgreSQL+pgvector RLS schema
-- [ ] 01-03-PLAN.md — Podman Compose dev stack (`standard`/`lite`), `.github/workflows/ci.yml`, and live integration verification
+- [x] 01-01-PLAN.md — Canonical `hummingbird.ingest.v1` Protobuf contracts (`buf` v2) and committed Go stubs
+- [x] 01-02-PLAN.md — `goose/v3` migration runner, ClickHouse telemetry schema, and PostgreSQL+pgvector RLS schema
+- [x] 01-03-PLAN.md — Podman Compose dev stack (`standard`/`lite`), `.github/workflows/ci.yml`, and live integration verification
 
 ### Phase 2: Vertical Slice & Agent Footprint Gate
 **Goal:** Prove one live host metric flowing end to end from the Rust agent through mTLS gRPC, Go gateway, Kafka, batch writer, ClickHouse, and FastAPI to a React ECharts chart, while meeting the agent footprint gate.
@@ -100,7 +100,7 @@ Plans:
 
 | Phase | Plans Complete | Status | Completed |
 |---|---|---|---|
-| 1. Foundations, Contracts & Dev Stack | 0/TBD | Not started | - |
+| 1. Foundations, Contracts & Dev Stack | 3/3 | Complete | 2026-12-04 |
 | 2. Vertical Slice & Agent Footprint Gate | 0/TBD | Not started | - |
 | 3. MVP Host Collection, Agentless Collectors & Alerting | 0/TBD | Not started | - |
 | 4. Unified Topology, Alert Correlation & ServiceNow CMDB | 0/TBD | Not started | - |
