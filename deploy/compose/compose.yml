@@ -1,0 +1,104 @@
+services:
+  kafka:
+    image: docker.io/apache/kafka:4.3.2
+    profiles:
+      - standard
+    ports:
+      - "9092:9092"
+    mem_limit: 512m
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_HEAP_OPTS: "-Xmx384m -Xms256m"
+    volumes:
+      - kafkadata:/tmp/kraft-combined-logs:Z
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  clickhouse:
+    image: docker.io/clickhouse/clickhouse-server:26.8.55-alpine
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    mem_limit: 512m
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-hummingbird}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-default}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-dev_ch_pw}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes:
+      - chdata:/var/lib/clickhouse:Z
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"${CLICKHOUSE_USER:-default}\" --password \"${CLICKHOUSE_PASSWORD:-dev_ch_pw}\" --query \"SELECT 1\""]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  postgres:
+    image: docker.io/pgvector/pgvector:0.8.7-pg19-trixie
+    ports:
+      - "5432:5432"
+    mem_limit: 384m
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-hummingbird_migrator}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dev_migrator_pw}
+      POSTGRES_DB: ${POSTGRES_DB:-hummingbird}
+    volumes:
+      - pgdata:/var/lib/postgresql/data:Z
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hummingbird_migrator} -d ${POSTGRES_DB:-hummingbird}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  valkey:
+    image: docker.io/valkey/valkey:9.2.1-alpine
+    ports:
+      - "6379:6379"
+    mem_limit: 128m
+    volumes:
+      - valkeydata:/data:Z
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  seaweedfs:
+    image: docker.io/chrislusf/seaweedfs:4.56
+    command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-dir=/data"]
+    ports:
+      - "8333:8333"
+    mem_limit: 256m
+    volumes:
+      - seaweeddata:/data:Z
+      - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro,Z
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8333/status || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  kafkadata:
+  chdata:
+  pgdata:
+  valkeydata:
+  seaweeddata:
