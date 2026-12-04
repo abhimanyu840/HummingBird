@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package hummingbird.ingest.v1;
+
+import "google/protobuf/timestamp.proto";
+
+enum LogSeverity {
+  LOG_SEVERITY_UNSPECIFIED = 0;
+  LOG_SEVERITY_TRACE = 1;
+  LOG_SEVERITY_DEBUG = 2;
+  LOG_SEVERITY_INFO = 3;
+  LOG_SEVERITY_WARN = 4;
+  LOG_SEVERITY_ERROR = 5;
+  LOG_SEVERITY_FATAL = 6;
+}
+
+message LogRecord {
+  google.protobuf.Timestamp timestamp = 1;
+  LogSeverity severity = 2;
+  string source = 3;
+  string body = 4;
+  map<string, string> attributes = 5;
+}
+
+message LogBatch {
+  repeated LogRecord records = 1;
+}

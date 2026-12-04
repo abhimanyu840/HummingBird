@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package hummingbird.ingest.v1;
+
+import "google/protobuf/timestamp.proto";
+import "hummingbird/ingest/v1/events.proto";
+import "hummingbird/ingest/v1/logs.proto";
+import "hummingbird/ingest/v1/metrics.proto";
+
+message Envelope {
+  string tenant_id = 1;
+  string host_id = 2;
+  uint32 schema_version = 3;
+  google.protobuf.Timestamp sent_at = 4;
+  oneof payload {
+    MetricBatch metrics = 10;
+    LogBatch logs = 11;
+    EventBatch events = 12;
+    Heartbeat heartbeat = 13;
+  }
+}
+
+message IngestBatchRequest {
+  Envelope envelope = 1;
+  string batch_id = 2;
+}
+
+message IngestBatchResponse {
+  string batch_id = 1;
+  uint64 accepted_count = 2;
+  uint64 rejected_count = 3;
+}
+
+service IngestService {
+  rpc IngestBatch(IngestBatchRequest) returns (IngestBatchResponse);
+  rpc IngestStream(stream IngestBatchRequest) returns (IngestBatchResponse);
+}
+
+message PullConfigRequest {
+  string tenant_id = 1;
+  string host_id = 2;
+  uint32 schema_version = 3;
+  string current_etag = 4;
+}
+
+message PullConfigResponse {
+  bool unchanged = 1;
+  string etag = 2;
+  bytes config_json = 3;
+}
+
+service ConfigService {
+  rpc PullConfig(PullConfigRequest) returns (PullConfigResponse);
+}

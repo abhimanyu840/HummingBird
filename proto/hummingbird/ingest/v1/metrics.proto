@@ -1,0 +1,25 @@
+syntax = "proto3";
+
+package hummingbird.ingest.v1;
+
+import "google/protobuf/timestamp.proto";
+
+enum MetricKind {
+  METRIC_KIND_UNSPECIFIED = 0;
+  METRIC_KIND_GAUGE = 1;
+  METRIC_KIND_COUNTER = 2;
+}
+
+message MetricSample {
+  string metric_name = 1;
+  string unit = 2;
+  MetricKind kind = 3;
+  map<string, string> labels = 4;
+  google.protobuf.Timestamp timestamp = 5;
+  double value = 6;
+  uint64 counter_value = 7;
+}
+
+message MetricBatch {
+  repeated MetricSample samples = 1;
+}
