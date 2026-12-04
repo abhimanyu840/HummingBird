@@ -25,7 +25,11 @@ End-to-end build of Hummingbird from shared contracts and multi-tenant data sche
   2. `podman compose -f deploy/compose/compose.yml up -d` starts Kafka KRaft, ClickHouse, PostgreSQL+pgvector, Valkey, and SeaweedFS healthy.
   3. ClickHouse and PostgreSQL initial migrations apply cleanly with zero errors, enforcing `Gorilla`+`ZSTD` on float gauges and Postgres RLS on `tenant_id`.
   4. `.github/workflows/ci.yml` defines lint/test jobs for Rust, Go, Python, and TypeScript.
-**Plans:** TBD
+**Plans:** 3 plans
+Plans:
+- [ ] 01-01-PLAN.md — Canonical `hummingbird.ingest.v1` Protobuf contracts (`buf` v2) and committed Go stubs
+- [ ] 01-02-PLAN.md — `goose/v3` migration runner, ClickHouse telemetry schema, and PostgreSQL+pgvector RLS schema
+- [ ] 01-03-PLAN.md — Podman Compose dev stack (`standard`/`lite`), `.github/workflows/ci.yml`, and live integration verification
 
 ### Phase 2: Vertical Slice & Agent Footprint Gate
 **Goal:** Prove one live host metric flowing end to end from the Rust agent through mTLS gRPC, Go gateway, Kafka, batch writer, ClickHouse, and FastAPI to a React ECharts chart, while meeting the agent footprint gate.
