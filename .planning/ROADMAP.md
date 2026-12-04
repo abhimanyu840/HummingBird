@@ -1,0 +1,104 @@
+# Roadmap: Hummingbird
+
+## Overview
+
+End-to-end build of Hummingbird from shared contracts and multi-tenant data schemas (Phase 1), through a proven end-to-end vertical slice with a hard Rust agent footprint gate (Phase 2), to full host/agentless collection (Phase 3), unified topology and ServiceNow CMDB correlation (Phase 4), deterministic + air-gapped LLM RCA and Tier-1 connectors (Phase 5), and multi-output agent + air-gapped Helm delivery (Phase 6).
+
+## Phases
+
+- [ ] **Phase 1: Foundations, Contracts & Dev Stack** - Canonical Protobuf contracts, ClickHouse & Postgres+pgvector migrations, Podman Compose dev stack, and CI workflow
+- [ ] **Phase 2: Vertical Slice & Agent Footprint Gate** - End-to-end metric flow (Rust agent -> mTLS Go gateway -> Kafka -> writer -> ClickHouse -> FastAPI -> React ECharts) with <= 7 MB binary / <= 10 MB RSS gate
+- [ ] **Phase 3: MVP Host Collection, Agentless Collectors & Alerting** - Full Rust agent collectors/log tailing, Go agentless collectors (SNMP/WMI/SSH/K8s/Cloud), logs/events, alert evaluator, and 1,000-host load gate
+- [ ] **Phase 4: Unified Topology, Alert Correlation & ServiceNow CMDB** - Canonical OTel entity model, read-only ServiceNow CMDB sync, OTLP/Prometheus ingest, alert storm correlation, and Cytoscape.js topology UI
+- [ ] **Phase 5: Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening** - Deterministic + ML RCA, air-gapped vLLM/Ollama RAG with PII masking, Dynatrace + ManageEngine connectors, entity resolution, and SSO/RBAC/audit
+- [ ] **Phase 6: Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery** - Feature-flagged agent outputs, PromQL API, single Helm chart (k8s/OpenShift/RKE2/k3s + Lite), and offline air-gap bundle + 24h 500k metrics/sec soak test
+
+## Phase Details
+
+### Phase 1: Foundations, Contracts & Dev Stack
+**Goal:** Establish shared Protobuf contracts, multi-tenant ClickHouse and PostgreSQL+pgvector schemas, Podman Compose dev environment, and CI checks before building application services.
+**Mode:** mvp
+**Depends on:** Nothing (first phase)
+**Requirements:** FOUND-01, FOUND-02, FOUND-03, FOUND-04
+**Success Criteria** (what must be TRUE):
+  1. `proto/hummingbird/ingest/v1/ingest.proto` defines versioned multi-tenant envelopes (`tenant_id`, `host_id`, `schema_version`) and compiles cleanly for Rust and Go.
+  2. `podman compose -f deploy/compose/compose.yml up -d` starts Kafka KRaft, ClickHouse, PostgreSQL+pgvector, Valkey, and SeaweedFS healthy.
+  3. ClickHouse and PostgreSQL initial migrations apply cleanly with zero errors, enforcing `Gorilla`+`ZSTD` on float gauges and Postgres RLS on `tenant_id`.
+  4. `.github/workflows/ci.yml` defines lint/test jobs for Rust, Go, Python, and TypeScript.
+**Plans:** TBD
+
+### Phase 2: Vertical Slice & Agent Footprint Gate
+**Goal:** Prove one live host metric flowing end to end from the Rust agent through mTLS gRPC, Go gateway, Kafka, batch writer, ClickHouse, and FastAPI to a React ECharts chart, while meeting the agent footprint gate.
+**Mode:** mvp
+**UI hint**: yes
+**Depends on:** Phase 1
+**Requirements:** INGEST-01, INGEST-02, INGEST-03, API-01, UI-01
+**Success Criteria** (what must be TRUE):
+  1. Rust agent release binary is <= 7 MB and idle RSS is <= 10 MB with bounded SQLite WAL disk buffering enabled.
+  2. Live metric from `agent` flows over mTLS gRPC -> `gateway` -> Kafka -> `storage/writer` -> ClickHouse `metrics_samples` with matching row counts.
+  3. `GET /api/v1/metrics/query` enforces `tenant_id` isolation and returns the metric series to `ui/`.
+  4. `ui/` renders the live metric in an ECharts time-series chart.
+**Plans:** TBD
+
+### Phase 3: MVP Host Collection, Agentless Collectors & Alerting
+**Goal:** Expand the vertical slice into a deployable MVP with full Rust host collection, Go agentless protocol collectors, logs/events storage, rule-based alerting, and a 1,000-host load gate.
+**Mode:** mvp
+**UI hint**: yes
+**Depends on:** Phase 2
+**Requirements:** COLL-01, COLL-02, ALERT-01, UI-02, SCALE-01
+**Success Criteria** (what must be TRUE):
+  1. Rust agent supports process/service monitoring, log tailing with SQLite offset persistence, remote config pull, signed self-update with rollback, and external/WASM checks.
+  2. Go agentless collectors (`snmp`, `wmi`, `ssh`, `k8s`, `cloud`) collect metrics using Vault-backed per-tenant credentials with rate-limiting and sharding.
+  3. Stateless alert evaluator evaluates rules over ClickHouse/streams, persists incidents in Postgres, and fires webhook/ITSM notifications.
+  4. `ui/` displays host inventory, log explorer, alert rule builder, and incident list views.
+  5. 1,000-host simulated load test sustains >= 50k metrics/sec with zero dropped batches on graceful restart and 100% cross-tenant isolation tests passing.
+**Plans:** TBD
+
+### Phase 4: Unified Topology, Alert Correlation & ServiceNow CMDB
+**Goal:** Build the canonical OTel-aligned topology model, read-only ServiceNow CMDB connector, OTLP/Prometheus ingestion, alert storm correlation, and interactive Cytoscape.js topology map.
+**Mode:** mvp
+**UI hint**: yes
+**Depends on:** Phase 3
+**Requirements:** TOPO-01, CONN-01, INGEST-04, AI-01, UI-03
+**Success Criteria** (what must be TRUE):
+  1. ServiceNow CMDB CIs and relationships sync incrementally into Postgres and merge with agent-discovered hosts in the canonical model.
+  2. `gateway/` ingests OTLP gRPC/HTTP and Prometheus remote-scrape/receive metrics.
+  3. 100 correlated raw alerts collapse into <= 5 incidents with topology/time-window evidence links.
+  4. `ui/` renders an interactive Cytoscape.js topology graph and CMDB accuracy diff view.
+**Plans:** TBD
+
+### Phase 5: Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening
+**Goal:** Deliver deterministic + classical ML RCA, air-gapped vLLM/Ollama RAG explanations, Dynatrace and ManageEngine connectors, entity resolution, and enterprise SSO/RBAC/audit controls.
+**Mode:** mvp
+**UI hint**: yes
+**Depends on:** Phase 4
+**Requirements:** AI-02, AI-03, CONN-02, CONN-03, SEC-01
+**Success Criteria** (what must be TRUE):
+  1. Injected downstream fault produces a deterministic RCA root cause plus plain-English air-gapped LLM summary with cited metric/topology evidence offline (no internet).
+  2. Dynatrace Environment v2 / Smartscape and ManageEngine OpManager connectors sync read-only entities/metrics into the canonical model.
+  3. Entity resolution merges multi-source entities with confidence scores, source-of-truth rules, and manual merge/split UI.
+  4. OIDC/SAML SSO, granular RBAC, immutable audit logs, and cross-tenant security tests pass.
+**Plans:** TBD
+
+### Phase 6: Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery
+**Goal:** Complete multi-output Rust agent feature flags, PromQL compatibility, single Helm chart (including Lite profile), and offline air-gap bundle verified at 500k metrics/sec.
+**Mode:** mvp
+**Depends on:** Phase 5
+**Requirements:** EDGE-01, API-02, DELIV-01, DELIV-02
+**Success Criteria** (what must be TRUE):
+  1. Rust agent builds with feature-flagged outputs (OTLP, Prometheus remote write, customer Kafka, syslog, HTTP, file).
+  2. `api/` serves PromQL-compatible queries backed by ClickHouse rollups.
+  3. Disconnected k3s/k8s install from `deploy/airgap/` bundle succeeds in under 30 minutes via `deploy/helm/`.
+  4. 10,000-host (~500k metrics/sec) soak test passes for 24h.
+**Plans:** TBD
+
+## Progress
+
+| Phase | Plans Complete | Status | Completed |
+|---|---|---|---|
+| 1. Foundations, Contracts & Dev Stack | 0/TBD | Not started | - |
+| 2. Vertical Slice & Agent Footprint Gate | 0/TBD | Not started | - |
+| 3. MVP Host Collection, Agentless Collectors & Alerting | 0/TBD | Not started | - |
+| 4. Unified Topology, Alert Correlation & ServiceNow CMDB | 0/TBD | Not started | - |
+| 5. Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening | 0/TBD | Not started | - |
+| 6. Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery | 0/TBD | Not started | - |
