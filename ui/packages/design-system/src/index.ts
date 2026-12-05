@@ -14,3 +14,25 @@ export {
   TableRegion,
   EmptyState,
 } from './primitives/Controls';
+export { Icon, type IconName, type IconProps } from './primitives/Icon';
+export { HummingbirdLogo, type HummingbirdLogoProps } from './primitives/HummingbirdLogo';
+export { Sparkline, type SparklineProps, type SparklineTone } from './primitives/Sparkline';
+export { KpiSparkCard, type KpiSparkCardProps } from './primitives/KpiSparkCard';
+export { StatusPill, type StatusPillProps, type StatusPillTone } from './primitives/StatusPill';
+export { Modal, Drawer, type ModalProps, type DrawerProps } from './primitives/Dialog';
+export {
+  PopoverMenu,
+  type PopoverMenuItem,
+  type PopoverMenuProps,
+} from './primitives/Popover';
+export {
+  ToastRegion,
+  type ToastItem,
+  type ToastRegionProps,
+  type ToastTone,
+} from './primitives/Toast';
+export {
+  CommandPalette,
+  type CommandItem,
+  type CommandPaletteProps,
+} from './primitives/CommandPalette';
