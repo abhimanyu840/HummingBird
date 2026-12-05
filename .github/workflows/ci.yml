@@ -157,6 +157,8 @@ jobs:
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
           cargo test
+          cargo check --all-features
+          cargo test --all-features
 
   python:
     name: Python Control Plane & AI (ruff, pytest)
@@ -201,3 +203,32 @@ jobs:
           npm run lint
           npm test
           npm run build
+
+  helm-and-airgap:
+    name: Helm (lint & template) + Air-Gap Bundle Dry-Run
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+
+      - name: Helm lint and template (standard, lite, openshift)
+        run: |
+          helm lint deploy/helm/hummingbird
+          helm lint deploy/helm/hummingbird -f deploy/helm/hummingbird/values-lite.yaml
+          helm lint deploy/helm/hummingbird -f deploy/helm/hummingbird/values-openshift.yaml
+          helm template hummingbird deploy/helm/hummingbird >/dev/null
+          helm template hummingbird deploy/helm/hummingbird -f deploy/helm/hummingbird/values-lite.yaml >/dev/null
+          helm template hummingbird deploy/helm/hummingbird -f deploy/helm/hummingbird/values-openshift.yaml >/dev/null
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Air-gap SBOM and bundle dry-run
+        run: |
+          python3 deploy/airgap/generate-sbom.py --dry-run
+          bash deploy/airgap/build-bundle.sh --dry-run
