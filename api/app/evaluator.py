@@ -16,8 +16,8 @@ from typing import Any
 import clickhouse_connect
 import httpx
 import psycopg
-
 from ai.correlation.engine import AlertFiring, correlate_alert_firing
+
 from app.config import Settings, get_settings
 from app.ssrf import SSRFValidationError, validate_webhook_url
 

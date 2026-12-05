@@ -11,6 +11,7 @@ from app.routers import alerts as alerts_router
 from app.routers import hosts as hosts_router
 from app.routers import logs as logs_router
 from app.routers import metrics as metrics_router
+from app.routers import topology as topology_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -31,6 +32,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(logs_router.router)
     app.include_router(hosts_router.router)
     app.include_router(alerts_router.router)
+    app.include_router(topology_router.router)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
