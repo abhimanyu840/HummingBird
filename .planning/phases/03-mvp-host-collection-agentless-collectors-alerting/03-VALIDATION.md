@@ -41,7 +41,7 @@ created: "2026-12-05"
 | 03-01-01 | 01 | 1 | COLL-01 | T-03-01 | Ed25519 signature verification (`ring`) before self-update, bounded SQLite log offsets, `<= 7 MB` / `<= 10 MB` gate | unit + footprint | `cd agent; cargo test --workspace; powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/check-agent-footprint.ps1` | ✅ / ❌ W0 | ⬜ pending |
 | 03-02-01 | 02 | 1 | COLL-02 | T-03-02 | Vault KVv2 `CredentialProvider` never logs/emits secrets; rate-limiter + FNV-1a sharding | unit | `cd collectors; go test -v ./...` | ❌ W0 | ⬜ pending |
 | 03-03-01 | 03 | 1 | ALERT-01 | T-03-03 | ClickHouse `logs`/`events`, Postgres RLS `alert_rules`/`incidents`, SSRF-blocked webhook targets | unit + integration | `cd storage; go test -short ./...; cd ../api; pytest -v` | ✅ / ❌ W0 | ⬜ pending |
-| 03-04-01 | 04 | 1 | UI-02 | — | Host inventory, log explorer, alert rule builder, incident list components | unit + build | `cd ui; npm run lint; npm test; npm run build` | ✅ / ❌ W0 | ⬜ pending |
+| 03-04-01 | 04 | 1 | UI-02 | T-03-06 | npm workspaces MFEs (`design-system`, `shell`, `mfe-metrics/hosts/logs/alerts/incidents`), StyleX Dark/Light, RTK `combineSlices`, Skeletons, XSS-safe logs | unit + build + browser | `cd ui; npm run lint; npm test; npm run build` | ✅ / ✅ | ⬜ pending |
 | 03-05-01 | 05 | 2 | SCALE-01 | T-03-04 | >= 50k metrics/sec load test, zero dropped batches on graceful restart, 100% cross-tenant isolation | load + integration | `cd tests; go test -v ./isolation/...; go run ./load` | ❌ W0 | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
