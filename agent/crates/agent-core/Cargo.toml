@@ -1,0 +1,12 @@
+[package]
+name = "agent-core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+agent-buffer = { path = "../agent-buffer" }
+agent-metrics = { path = "../agent-metrics" }
+agent-transport = { path = "../agent-transport" }
+prost = "0.14.6"
+prost-types = "0.14.6"
+tokio = { version = "1.54.1", features = ["rt", "macros", "time", "signal"] }
