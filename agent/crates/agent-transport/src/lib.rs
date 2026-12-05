@@ -1,5 +1,9 @@
 #![forbid(unsafe_code)]
 
+pub mod sink;
+
+pub use sink::{FileSink, FileSinkConfig, NativeGrpcSink, OutputSink, SinkFuture};
+
 use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;

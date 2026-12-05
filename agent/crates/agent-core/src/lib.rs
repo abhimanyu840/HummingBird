@@ -15,10 +15,52 @@ use agent_transport::proto::{
     envelope::Payload, Envelope, LogBatch, LogRecord as ProtoLogRecord, MetricBatch, MetricKind,
     MetricSample,
 };
+use agent_transport::OutputSink;
 use prost::Message;
 use prost_types::Timestamp;
 
 pub const DEFAULT_FLUSH_BATCH_LIMIT: usize = 16;
+
+#[derive(Debug, Clone)]
+pub struct OutputConfig {
+    pub enabled: Vec<String>,
+    pub file_path: PathBuf,
+    pub file_max_bytes: u64,
+    pub file_max_rotated: usize,
+    pub syslog_addr: String,
+    pub syslog_tcp: bool,
+    pub http_url: String,
+    pub http_bearer_token: Option<String>,
+    pub http_ca_cert_path: Option<PathBuf>,
+    pub otlp_endpoint: String,
+    pub otlp_bearer_token: Option<String>,
+    pub prom_remote_write_url: String,
+    pub prom_bearer_token: Option<String>,
+    pub kafka_brokers: Vec<String>,
+    pub kafka_topic: String,
+}
+
+impl Default for OutputConfig {
+    fn default() -> Self {
+        Self {
+            enabled: vec!["native-grpc".to_owned()],
+            file_path: PathBuf::from("hummingbird-agent.ndjson"),
+            file_max_bytes: 16 * 1024 * 1024,
+            file_max_rotated: 3,
+            syslog_addr: "127.0.0.1:514".to_owned(),
+            syslog_tcp: false,
+            http_url: String::new(),
+            http_bearer_token: None,
+            http_ca_cert_path: None,
+            otlp_endpoint: String::new(),
+            otlp_bearer_token: None,
+            prom_remote_write_url: String::new(),
+            prom_bearer_token: None,
+            kafka_brokers: Vec::new(),
+            kafka_topic: "hummingbird.telemetry".to_owned(),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct AgentConfig {
@@ -34,6 +76,7 @@ pub struct AgentConfig {
     pub log_paths: Vec<PathBuf>,
     pub allowed_log_roots: Vec<PathBuf>,
     pub health_check: bool,
+    pub outputs: OutputConfig,
 }
 
 impl AgentConfig {
@@ -64,6 +107,28 @@ impl AgentConfig {
             log_paths: env_paths("HUMMINGBIRD_LOG_PATHS"),
             allowed_log_roots: env_paths("HUMMINGBIRD_ALLOWED_LOG_ROOTS"),
             health_check: false,
+            outputs: OutputConfig {
+                enabled: env_list("HUMMINGBIRD_OUTPUTS", &["native-grpc"]),
+                file_path: PathBuf::from(env_or(
+                    "HUMMINGBIRD_FILE_OUTPUT_PATH",
+                    "hummingbird-agent.ndjson",
+                )),
+                file_max_bytes: env_u64("HUMMINGBIRD_FILE_MAX_BYTES", 16 * 1024 * 1024),
+                file_max_rotated: env_u64("HUMMINGBIRD_FILE_MAX_ROTATED", 3) as usize,
+                syslog_addr: env_or("HUMMINGBIRD_SYSLOG_ADDR", "127.0.0.1:514"),
+                syslog_tcp: std::env::var("HUMMINGBIRD_SYSLOG_PROTO")
+                    .map(|v| v.eq_ignore_ascii_case("tcp"))
+                    .unwrap_or(false),
+                http_url: env_or("HUMMINGBIRD_HTTP_OUTPUT_URL", ""),
+                http_bearer_token: env_opt("HUMMINGBIRD_HTTP_BEARER_TOKEN"),
+                http_ca_cert_path: env_opt("HUMMINGBIRD_HTTP_CA_CERT").map(PathBuf::from),
+                otlp_endpoint: env_or("HUMMINGBIRD_OTLP_ENDPOINT", ""),
+                otlp_bearer_token: env_opt("HUMMINGBIRD_OTLP_BEARER_TOKEN"),
+                prom_remote_write_url: env_or("HUMMINGBIRD_PROM_RW_URL", ""),
+                prom_bearer_token: env_opt("HUMMINGBIRD_PROM_RW_BEARER_TOKEN"),
+                kafka_brokers: env_list("HUMMINGBIRD_KAFKA_BROKERS", &[]),
+                kafka_topic: env_or("HUMMINGBIRD_KAFKA_TOPIC", "hummingbird.telemetry"),
+            },
         };
 
         let mut args = std::env::args().skip(1);
@@ -131,6 +196,24 @@ impl AgentConfig {
                 "--health-check" => {
                     cfg.health_check = true;
                 }
+                "--outputs" => {
+                    if let Some(val) = args.next() {
+                        let parsed: Vec<String> = val
+                            .split(',')
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                            .map(str::to_owned)
+                            .collect();
+                        if !parsed.is_empty() {
+                            cfg.outputs.enabled = parsed;
+                        }
+                    }
+                }
+                "--file-output" => {
+                    if let Some(val) = args.next() {
+                        cfg.outputs.file_path = PathBuf::from(val);
+                    }
+                }
                 _ => {}
             }
         }
@@ -157,6 +240,30 @@ fn env_or(key: &str, default: &str) -> String {
         .ok()
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| default.to_owned())
+}
+
+fn env_opt(key: &str) -> Option<String> {
+    std::env::var(key).ok().filter(|v| !v.is_empty())
+}
+
+fn env_list(key: &str, default: &[&str]) -> Vec<String> {
+    match std::env::var(key) {
+        Ok(v) if !v.trim().is_empty() => v
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        _ => default.iter().map(|s| (*s).to_owned()).collect(),
+    }
+}
+
+fn env_u64(key: &str, default: u64) -> u64 {
+    std::env::var(key)
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|&v| v > 0)
+        .unwrap_or(default)
 }
 
 pub fn now_millis() -> i64 {
@@ -237,7 +344,16 @@ pub fn run_log_tail_once(
     tailer: &LogTailer,
     buffer: &mut BoundedSqliteBuffer,
 ) -> usize {
-    if config.log_paths.is_empty() {
+    run_log_tail_once_for(config, tailer, buffer, &["native-grpc"])
+}
+
+pub fn run_log_tail_once_for(
+    config: &AgentConfig,
+    tailer: &LogTailer,
+    buffer: &mut BoundedSqliteBuffer,
+    dest_ids: &[&str],
+) -> usize {
+    if config.log_paths.is_empty() || dest_ids.is_empty() {
         return 0;
     }
     let Ok(records) = tailer.tail_once(&config.log_paths, buffer) else {
@@ -250,7 +366,9 @@ pub fn run_log_tail_once(
     let created_at_ms = records[0].timestamp_ms;
     let envelope = build_log_envelope(&config.tenant_id, &config.host_id, records);
     let bytes = envelope.encode_to_vec();
-    let _ = buffer.enqueue(created_at_ms, &bytes);
+    for dest_id in dest_ids {
+        let _ = buffer.enqueue_for(dest_id, created_at_ms, &bytes);
+    }
     count
 }
 
@@ -326,6 +444,61 @@ where
 
     let shipped_batches = buffer.ack_batch(&acked_ids)?;
     let buffered_batches = buffer.len()?;
+
+    Ok(TickReport {
+        collected_samples,
+        shipped_batches,
+        buffered_batches,
+    })
+}
+
+pub async fn run_once_multi<M>(
+    config: &AgentConfig,
+    metrics: &mut M,
+    buffer: &mut BoundedSqliteBuffer,
+    sinks: &mut [Box<dyn OutputSink>],
+) -> Result<TickReport, TickError>
+where
+    M: MetricsSource,
+{
+    let samples = metrics.collect()?;
+    let collected_samples = samples.len();
+
+    if !samples.is_empty() && !sinks.is_empty() {
+        let created_at_ms = samples[0].timestamp_ms;
+        let envelope = build_envelope(&config.tenant_id, &config.host_id, samples);
+        let bytes = envelope.encode_to_vec();
+        for sink in sinks.iter() {
+            buffer.enqueue_for(sink.dest_id(), created_at_ms, &bytes)?;
+        }
+    }
+
+    let mut shipped_batches = 0usize;
+    let mut buffered_batches = 0usize;
+
+    for sink in sinks.iter_mut() {
+        let dest_id = sink.dest_id().to_owned();
+        let pending = buffer.peek_batch_for(&dest_id, DEFAULT_FLUSH_BATCH_LIMIT)?;
+        let mut acked_ids = Vec::new();
+
+        for batch in pending {
+            match Envelope::decode(batch.payload.as_slice()) {
+                Ok(envelope) => {
+                    let batch_id = format!("{}-{}-{}", config.host_id, dest_id, batch.id);
+                    match sink.send_batch(&batch_id, &envelope).await {
+                        Ok(()) => acked_ids.push(batch.id),
+                        Err(_) => break,
+                    }
+                }
+                Err(_) => {
+                    acked_ids.push(batch.id);
+                }
+            }
+        }
+
+        shipped_batches += buffer.ack_batch(&acked_ids)?;
+        buffered_batches += buffer.len_for(&dest_id)?;
+    }
 
     Ok(TickReport {
         collected_samples,
@@ -438,5 +611,65 @@ mod tests {
         assert_eq!(r3.shipped_batches, 3);
         assert_eq!(r3.buffered_batches, 0);
         assert_eq!(shipper.shipped_timestamps_ms, vec![1000, 2000, 3000]);
+    }
+
+    struct FailingMockSink {
+        dest_id: String,
+    }
+
+    impl OutputSink for FailingMockSink {
+        fn dest_id(&self) -> &str {
+            &self.dest_id
+        }
+
+        fn send_batch(
+            &mut self,
+            _batch_id: &str,
+            _envelope: &Envelope,
+        ) -> agent_transport::SinkFuture<'_> {
+            Box::pin(async move { Err("sink offline".to_owned()) })
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn run_once_multi_fans_out_and_isolates_failed_sink_queues() {
+        let config = AgentConfig::from_env_and_args();
+        let mut metrics = FakeMetrics { next_ts: 0 };
+        let mut buffer = BoundedSqliteBuffer::open_in_memory(BufferConfig::default())
+            .expect("open in-memory buffer");
+
+        let nanos = now_millis();
+        let dir = std::env::temp_dir().join(format!("hb-multi-{nanos}"));
+        let file_path = dir.join("out.ndjson");
+
+        let file_sink = agent_transport::FileSink::new(agent_transport::FileSinkConfig {
+            dest_id: "file".to_owned(),
+            path: file_path.clone(),
+            max_file_bytes: 1024 * 1024,
+            max_rotated_files: 1,
+        })
+        .expect("file sink");
+
+        let failing_sink = FailingMockSink {
+            dest_id: "native-grpc".to_owned(),
+        };
+
+        let mut sinks: Vec<Box<dyn OutputSink>> =
+            vec![Box::new(failing_sink), Box::new(file_sink)];
+
+        let report = run_once_multi(&config, &mut metrics, &mut buffer, &mut sinks)
+            .await
+            .expect("run_once_multi");
+
+        assert_eq!(report.collected_samples, 1);
+        assert_eq!(report.shipped_batches, 1);
+        assert_eq!(report.buffered_batches, 1);
+        assert_eq!(buffer.len_for("native-grpc").expect("grpc len"), 1);
+        assert_eq!(buffer.len_for("file").expect("file len"), 0);
+
+        let written = std::fs::read_to_string(&file_path).expect("read ndjson");
+        assert!(written.contains("system.cpu.utilization"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

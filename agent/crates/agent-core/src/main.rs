@@ -4,21 +4,21 @@ use std::time::Duration;
 
 use agent_buffer::{BoundedSqliteBuffer, BufferConfig};
 use agent_core::{
-    run_log_tail_once, run_once, updater, AgentConfig, BatchShipper, ShipFuture, TickError,
+    run_log_tail_once_for, run_once_multi, updater, AgentConfig, TickError,
 };
 use agent_logs::{LogTailer, LogTailerConfig};
 use agent_metrics::SysinfoSource;
-use agent_transport::proto::Envelope;
-use agent_transport::{ConfigClient, MtlsConfig, MtlsIngestClient};
+use agent_transport::{
+    ConfigClient, FileSink, FileSinkConfig, MtlsConfig, NativeGrpcSink, OutputSink,
+};
 
-struct LazyMtlsShipper {
+struct RemoteConfigPoller {
     tls_config: MtlsConfig,
-    ingest_client: Option<MtlsIngestClient>,
     config_client: Option<ConfigClient>,
     current_etag: String,
 }
 
-impl LazyMtlsShipper {
+impl RemoteConfigPoller {
     fn new(config: &AgentConfig) -> Self {
         Self {
             tls_config: MtlsConfig::new(
@@ -28,13 +28,12 @@ impl LazyMtlsShipper {
                 config.client_cert_path.clone(),
                 config.client_key_path.clone(),
             ),
-            ingest_client: None,
             config_client: None,
             current_etag: String::new(),
         }
     }
 
-    async fn poll_remote_config(&mut self, tenant_id: &str, host_id: &str) {
+    async fn poll(&mut self, tenant_id: &str, host_id: &str) {
         if self.config_client.is_none() {
             if let Ok(connected) = ConfigClient::connect(&self.tls_config).await {
                 self.config_client = Some(connected);
@@ -57,26 +56,46 @@ impl LazyMtlsShipper {
     }
 }
 
-impl BatchShipper for LazyMtlsShipper {
-    fn ship(&mut self, batch_id: String, envelope: Envelope) -> ShipFuture<'_> {
-        Box::pin(async move {
-            if self.ingest_client.is_none() {
-                let connected = MtlsIngestClient::connect(&self.tls_config)
-                    .await
-                    .map_err(|err| err.to_string())?;
-                self.ingest_client = Some(connected);
+fn build_sinks(config: &AgentConfig) -> Vec<Box<dyn OutputSink>> {
+    let mut sinks: Vec<Box<dyn OutputSink>> = Vec::new();
+    for output in &config.outputs.enabled {
+        match output.as_str() {
+            "native-grpc" => {
+                let tls = MtlsConfig::new(
+                    config.gateway_addr.clone(),
+                    config.domain_name.clone(),
+                    config.ca_cert_path.clone(),
+                    config.client_cert_path.clone(),
+                    config.client_key_path.clone(),
+                );
+                sinks.push(Box::new(NativeGrpcSink::new(tls)));
             }
-
-            if let Some(client) = self.ingest_client.as_mut() {
-                if let Err(err) = client.ingest_batch(envelope, batch_id).await {
-                    self.ingest_client = None;
-                    return Err(err.to_string());
+            "file" => {
+                if let Ok(sink) = FileSink::new(FileSinkConfig {
+                    dest_id: "file".to_owned(),
+                    path: config.outputs.file_path.clone(),
+                    max_file_bytes: config.outputs.file_max_bytes,
+                    max_rotated_files: config.outputs.file_max_rotated,
+                }) {
+                    sinks.push(Box::new(sink));
                 }
             }
-
-            Ok(())
-        })
+            _ => {}
+        }
     }
+
+    if sinks.is_empty() {
+        let tls = MtlsConfig::new(
+            config.gateway_addr.clone(),
+            config.domain_name.clone(),
+            config.ca_cert_path.clone(),
+            config.client_cert_path.clone(),
+            config.client_key_path.clone(),
+        );
+        sinks.push(Box::new(NativeGrpcSink::new(tls)));
+    }
+
+    sinks
 }
 
 #[tokio::main(flavor = "current_thread")]
@@ -92,7 +111,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut metrics = SysinfoSource::new();
     let mut buffer = BoundedSqliteBuffer::open(&config.buffer_path, BufferConfig::default())?;
-    let mut shipper = LazyMtlsShipper::new(&config);
+    let mut sinks = build_sinks(&config);
+    let mut poller = RemoteConfigPoller::new(&config);
     let tailer = if !config.allowed_log_roots.is_empty() {
         LogTailer::new(LogTailerConfig {
             allowed_log_roots: config.allowed_log_roots.clone(),
@@ -108,7 +128,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         &mut metrics,
         tailer.as_ref(),
         &mut buffer,
-        &mut shipper,
+        &mut sinks,
+        &mut poller,
     )
     .await
     .map_err(|err| format!("agent loop failed: {err:?}"))?;
@@ -121,11 +142,15 @@ async fn run_agent_loop(
     metrics: &mut SysinfoSource,
     tailer: Option<&LogTailer>,
     buffer: &mut BoundedSqliteBuffer,
-    shipper: &mut LazyMtlsShipper,
+    sinks: &mut [Box<dyn OutputSink>],
+    poller: &mut RemoteConfigPoller,
 ) -> Result<(), TickError> {
     let mut interval = tokio::time::interval(Duration::from_secs(config.interval_secs));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut tick_count: u64 = 0;
+
+    let dest_ids: Vec<String> = sinks.iter().map(|s| s.dest_id().to_owned()).collect();
+    let dest_refs: Vec<&str> = dest_ids.iter().map(String::as_str).collect();
 
     loop {
         tokio::select! {
@@ -134,12 +159,12 @@ async fn run_agent_loop(
             }
             _ = interval.tick() => {
                 if let Some(t) = tailer {
-                    let _ = run_log_tail_once(config, t, buffer);
+                    let _ = run_log_tail_once_for(config, t, buffer, &dest_refs);
                 }
-                let _ = run_once(config, metrics, buffer, shipper).await;
+                let _ = run_once_multi(config, metrics, buffer, sinks).await;
                 tick_count = tick_count.wrapping_add(1);
                 if tick_count % 6 == 1 && config.interval_secs < 60 {
-                    shipper.poll_remote_config(&config.tenant_id, &config.host_id).await;
+                    poller.poll(&config.tenant_id, &config.host_id).await;
                 }
             }
         }

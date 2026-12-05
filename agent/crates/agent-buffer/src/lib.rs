@@ -99,6 +99,18 @@ impl BoundedSqliteBuffer {
     }
 
     pub fn enqueue(&mut self, created_at_ms: i64, payload: &[u8]) -> Result<i64, BufferError> {
+        self.enqueue_for("native-grpc", created_at_ms, payload)
+    }
+
+    pub fn enqueue_for(
+        &mut self,
+        dest_id: &str,
+        created_at_ms: i64,
+        payload: &[u8],
+    ) -> Result<i64, BufferError> {
+        if dest_id.is_empty() {
+            return Err(BufferError::InvalidConfig("dest_id must not be empty"));
+        }
         if payload.len() > self.config.max_bytes {
             return Err(BufferError::PayloadTooLarge {
                 size: payload.len(),
@@ -108,8 +120,8 @@ impl BoundedSqliteBuffer {
 
         let tx = self.conn.transaction()?;
         let (mut count, mut total_bytes): (i64, i64) = tx.query_row(
-            "SELECT COUNT(*), COALESCE(SUM(LENGTH(payload)), 0) FROM queue",
-            [],
+            "SELECT COUNT(*), COALESCE(SUM(LENGTH(payload)), 0) FROM queue WHERE dest_id = ?1",
+            params![dest_id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
 
@@ -119,9 +131,10 @@ impl BoundedSqliteBuffer {
 
         while count >= max_rows || total_bytes + payload_len > max_bytes {
             let oldest: Option<(i64, i64)> = {
-                let mut stmt =
-                    tx.prepare("SELECT id, LENGTH(payload) FROM queue ORDER BY id ASC LIMIT 1")?;
-                let mut rows = stmt.query([])?;
+                let mut stmt = tx.prepare(
+                    "SELECT id, LENGTH(payload) FROM queue WHERE dest_id = ?1 ORDER BY id ASC LIMIT 1",
+                )?;
+                let mut rows = stmt.query(params![dest_id])?;
                 if let Some(row) = rows.next()? {
                     Some((row.get(0)?, row.get(1)?))
                 } else {
@@ -139,8 +152,8 @@ impl BoundedSqliteBuffer {
         }
 
         tx.execute(
-            "INSERT INTO queue (created_at_ms, payload) VALUES (?1, ?2)",
-            params![created_at_ms, payload],
+            "INSERT INTO queue (dest_id, created_at_ms, payload) VALUES (?1, ?2, ?3)",
+            params![dest_id, created_at_ms, payload],
         )?;
         let row_id = tx.last_insert_rowid();
         tx.commit()?;
@@ -148,13 +161,21 @@ impl BoundedSqliteBuffer {
     }
 
     pub fn peek_batch(&self, limit: usize) -> Result<Vec<QueuedBatch>, BufferError> {
+        self.peek_batch_for("native-grpc", limit)
+    }
+
+    pub fn peek_batch_for(
+        &self,
+        dest_id: &str,
+        limit: usize,
+    ) -> Result<Vec<QueuedBatch>, BufferError> {
         if limit == 0 {
             return Ok(Vec::new());
         }
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, created_at_ms, payload FROM queue ORDER BY id ASC LIMIT ?1")?;
-        let rows = stmt.query_map(params![limit as i64], |row| {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, created_at_ms, payload FROM queue WHERE dest_id = ?1 ORDER BY id ASC LIMIT ?2",
+        )?;
+        let rows = stmt.query_map(params![dest_id, limit as i64], |row| {
             Ok(QueuedBatch {
                 id: row.get(0)?,
                 created_at_ms: row.get(1)?,
@@ -186,9 +207,15 @@ impl BoundedSqliteBuffer {
     }
 
     pub fn len(&self) -> Result<usize, BufferError> {
-        let count: i64 = self
-            .conn
-            .query_row("SELECT COUNT(*) FROM queue", [], |row| row.get(0))?;
+        self.len_for("native-grpc")
+    }
+
+    pub fn len_for(&self, dest_id: &str) -> Result<usize, BufferError> {
+        let count: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM queue WHERE dest_id = ?1",
+            params![dest_id],
+            |row| row.get(0),
+        )?;
         Ok(count.max(0) as usize)
     }
 
@@ -197,9 +224,13 @@ impl BoundedSqliteBuffer {
     }
 
     pub fn total_bytes(&self) -> Result<usize, BufferError> {
+        self.total_bytes_for("native-grpc")
+    }
+
+    pub fn total_bytes_for(&self, dest_id: &str) -> Result<usize, BufferError> {
         let total: i64 = self.conn.query_row(
-            "SELECT COALESCE(SUM(LENGTH(payload)), 0) FROM queue",
-            [],
+            "SELECT COALESCE(SUM(LENGTH(payload)), 0) FROM queue WHERE dest_id = ?1",
+            params![dest_id],
             |row| row.get(0),
         )?;
         Ok(total.max(0) as usize)
@@ -254,6 +285,7 @@ fn init_schema(conn: &Connection) -> Result<(), BufferError> {
          PRAGMA busy_timeout=5000;
          CREATE TABLE IF NOT EXISTS queue (
              id INTEGER PRIMARY KEY AUTOINCREMENT,
+             dest_id TEXT NOT NULL DEFAULT 'native-grpc',
              created_at_ms INTEGER NOT NULL,
              payload BLOB NOT NULL
          );
@@ -263,6 +295,20 @@ fn init_schema(conn: &Connection) -> Result<(), BufferError> {
              byte_offset INTEGER NOT NULL,
              updated_at INTEGER NOT NULL
          );",
+    )?;
+
+    let has_dest_id: bool = conn
+        .prepare("PRAGMA table_info(queue)")?
+        .query_map([], |row| row.get::<_, String>(1))?
+        .filter_map(Result::ok)
+        .any(|col| col == "dest_id");
+    if !has_dest_id {
+        conn.execute_batch(
+            "ALTER TABLE queue ADD COLUMN dest_id TEXT NOT NULL DEFAULT 'native-grpc';",
+        )?;
+    }
+    conn.execute_batch(
+        "CREATE INDEX IF NOT EXISTS idx_queue_dest_id ON queue(dest_id, id);",
     )?;
     Ok(())
 }
@@ -402,5 +448,43 @@ mod tests {
             .expect("get rotated")
             .expect("rotated offset present");
         assert_eq!(reloaded, rotated);
+    }
+
+    #[test]
+    fn isolates_eviction_and_peeking_by_dest_id() {
+        let mut buf = BoundedSqliteBuffer::open_in_memory(BufferConfig {
+            max_rows: 2,
+            max_bytes: 1024,
+        })
+        .expect("open in-memory buffer");
+
+        buf.enqueue_for("native-grpc", 100, b"grpc-1")
+            .expect("grpc 1");
+        buf.enqueue_for("native-grpc", 200, b"grpc-2")
+            .expect("grpc 2");
+
+        // Enqueue 4 batches into kafka; only kafka should evict down to 2 rows.
+        for i in 1..=4 {
+            let payload = format!("kafka-{i}");
+            buf.enqueue_for("kafka", i as i64 * 1000, payload.as_bytes())
+                .expect("kafka enqueue");
+        }
+
+        assert_eq!(buf.len_for("native-grpc").expect("grpc len"), 2);
+        assert_eq!(buf.len_for("kafka").expect("kafka len"), 2);
+
+        let grpc_batches = buf.peek_batch_for("native-grpc", 10).expect("peek grpc");
+        let grpc_payloads: Vec<&[u8]> = grpc_batches.iter().map(|b| b.payload.as_slice()).collect();
+        assert_eq!(
+            grpc_payloads,
+            vec![b"grpc-1".as_slice(), b"grpc-2".as_slice()]
+        );
+
+        let kafka_batches = buf.peek_batch_for("kafka", 10).expect("peek kafka");
+        let kafka_payloads: Vec<String> = kafka_batches
+            .into_iter()
+            .map(|b| String::from_utf8(b.payload).expect("utf8"))
+            .collect();
+        assert_eq!(kafka_payloads, vec!["kafka-3", "kafka-4"]);
     }
 }
