@@ -16,11 +16,11 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Vertical Slice & Footprint Gate (Phase 2)
 
-- [ ] **INGEST-01**: Rust host agent (`agent/`) collects host metrics, buffers in bounded SQLite WAL with oldest-first eviction, ships over mTLS gRPC, and stays <= 7 MB release binary and <= 10 MB idle RSS
-- [ ] **INGEST-02**: Go ingestion gateway (`gateway/`) terminates mTLS, validates `tenant_id` claims, bounds in-memory batches, and publishes to the queue abstraction (`kafka` / `lite`)
-- [ ] **INGEST-03**: Go batch writer (`storage/writer/`) consumes from the queue and batch-inserts `metrics_series` and `metrics_samples` into ClickHouse
-- [ ] **API-01**: FastAPI control plane (`api/`) exposes `/healthz`, `/metrics`, and tenant-enforced `GET /api/v1/metrics/query` over a storage abstraction layer
-- [ ] **UI-01**: React (`19.3.1`) + TypeScript + Vite (`8.3.8`) app (`ui/`) renders a live ECharts (`6.1.0`) time-series chart from `/api/v1/metrics/query`
+- [x] **INGEST-01**: Rust host agent (`agent/`) collects host metrics, buffers in bounded SQLite WAL with oldest-first eviction, ships over mTLS gRPC, and stays <= 7 MB release binary and <= 10 MB idle RSS
+- [x] **INGEST-02**: Go ingestion gateway (`gateway/`) terminates mTLS, validates `tenant_id` claims, bounds in-memory batches, and publishes to the queue abstraction (`kafka` / `lite`)
+- [x] **INGEST-03**: Go batch writer (`storage/writer/`) consumes from the queue and batch-inserts `metrics_series` and `metrics_samples` into ClickHouse
+- [x] **API-01**: FastAPI control plane (`api/`) exposes `/healthz`, `/metrics`, and tenant-enforced `GET /api/v1/metrics/query` over a storage abstraction layer
+- [x] **UI-01**: React (`19.3.1`) + TypeScript + Vite (`8.3.8`) app (`ui/`) renders a live ECharts (`6.1.0`) time-series chart from `/api/v1/metrics/query`
 
 ### MVP Collection & Alerting (Phase 3)
 
@@ -79,11 +79,11 @@ Deferred to future release. Tracked but not in current roadmap.
 | FOUND-02 | Phase 1 | Complete |
 | FOUND-03 | Phase 1 | Complete |
 | FOUND-04 | Phase 1 | Complete |
-| INGEST-01 | Phase 2 | Pending |
-| INGEST-02 | Phase 2 | Pending |
-| INGEST-03 | Phase 2 | Pending |
-| API-01 | Phase 2 | Pending |
-| UI-01 | Phase 2 | Pending |
+| INGEST-01 | Phase 2 | Complete |
+| INGEST-02 | Phase 2 | Complete |
+| INGEST-03 | Phase 2 | Complete |
+| API-01 | Phase 2 | Complete |
+| UI-01 | Phase 2 | Complete |
 | COLL-01 | Phase 3 | Pending |
 | COLL-02 | Phase 3 | Pending |
 | ALERT-01 | Phase 3 | Pending |
