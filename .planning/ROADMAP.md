@@ -8,7 +8,7 @@ End-to-end build of Hummingbird from shared contracts and multi-tenant data sche
 
 - [x] **Phase 1: Foundations, Contracts & Dev Stack** - Canonical Protobuf contracts, ClickHouse & Postgres+pgvector migrations, Podman Compose dev stack, and CI workflow (completed 2026-12-04)
 - [x] **Phase 2: Vertical Slice & Agent Footprint Gate** - End-to-end metric flow (Rust agent -> mTLS Go gateway -> Kafka -> writer -> ClickHouse -> FastAPI -> React ECharts) with <= 7 MB binary / <= 10 MB RSS gate (completed 2026-12-05)
-- [ ] **Phase 3: MVP Host Collection, Agentless Collectors & Alerting** - Full Rust agent collectors/log tailing, Go agentless collectors (SNMP/WMI/SSH/K8s/Cloud), logs/events, alert evaluator, and 1,000-host load gate
+- [x] **Phase 3: MVP Host Collection, Agentless Collectors & Alerting** - Full Rust agent collectors/log tailing, Go agentless collectors (SNMP/WMI/SSH/K8s/Cloud), logs/events, alert evaluator, and 1,000-host load gate (completed 2026-12-05)
 - [ ] **Phase 4: Unified Topology, Alert Correlation & ServiceNow CMDB** - Canonical OTel entity model, read-only ServiceNow CMDB sync, OTLP/Prometheus ingest, alert storm correlation, and Cytoscape.js topology UI
 - [ ] **Phase 5: Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening** - Deterministic + ML RCA, air-gapped vLLM/Ollama RAG with PII masking, Dynatrace + ManageEngine connectors, entity resolution, and SSO/RBAC/audit
 - [ ] **Phase 6: Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery** - Feature-flagged agent outputs, PromQL API, single Helm chart (k8s/OpenShift/RKE2/k3s + Lite), and offline air-gap bundle + 24h 500k metrics/sec soak test
@@ -62,13 +62,13 @@ Plans:
   3. Stateless alert evaluator evaluates rules over ClickHouse/streams, persists incidents in Postgres, and fires webhook/ITSM notifications.
   4. `ui/` displays host inventory, log explorer, alert rule builder, and incident list views.
   5. 1,000-host simulated load test sustains >= 50k metrics/sec with zero dropped batches on graceful restart and 100% cross-tenant isolation tests passing.
-**Plans:** 5 plans
+**Plans:** 5/5 plans executed
 Plans:
-- [ ] 03-01-PLAN.md — Rust `agent/` expansion (process/service metrics, rotation-safe SQLite log tailing, `PullConfig`, `ring` Ed25519 self-update + rollback, external/WASM checks) + footprint gate (`COLL-01`)
-- [ ] 03-02-PLAN.md — Go `collectors/` module (SNMP v2c/v3, WinRM/WMI, SSH, K8s, Cloud) with Vault KVv2 `CredentialProvider`, rate-limiting, and FNV-1a sharding (`COLL-02`)
-- [ ] 03-03-PLAN.md — ClickHouse `00002_logs_events.sql`, multi-topic `gateway/` + `storage/writer/`, `ConfigService/PullConfig`, `api/` logs/hosts/alerts CRUD, stateless evaluator + SSRF-safe webhooks (`ALERT-01`)
-- [ ] 03-04-PLAN.md — React `ui/` expansion: Host Inventory, Log Explorer, Alert Rule Builder, and Incident List views + Vitest tests (`UI-02`)
-- [ ] 03-05-PLAN.md — 1,000-host `>= 50k metrics/sec` load & graceful-restart zero-drop test, 100% cross-tenant isolation suite, and CI `-race` updates (`SCALE-01`)
+- [x] 03-01-PLAN.md — Rust `agent/` expansion (process/service metrics, rotation-safe SQLite log tailing, `PullConfig`, `ring` Ed25519 self-update + rollback, external/WASM checks) + footprint gate (`COLL-01`)
+- [x] 03-02-PLAN.md — Go `collectors/` module (SNMP v2c/v3, WinRM/WMI, SSH, K8s, Cloud) with Vault KVv2 `CredentialProvider`, rate-limiting, and FNV-1a sharding (`COLL-02`)
+- [x] 03-03-PLAN.md — ClickHouse `00002_logs_events.sql`, multi-topic `gateway/` + `storage/writer/`, `ConfigService/PullConfig`, `api/` logs/hosts/alerts CRUD, stateless evaluator + SSRF-safe webhooks (`ALERT-01`)
+- [x] 03-04-PLAN.md — React `ui/` expansion: Host Inventory, Log Explorer, Alert Rule Builder, and Incident List views + Vitest tests (`UI-02`)
+- [x] 03-05-PLAN.md — 1,000-host `>= 50k metrics/sec` load & graceful-restart zero-drop test, 100% cross-tenant isolation suite, and CI `-race` updates (`SCALE-01`)
 
 ### Phase 4: Unified Topology, Alert Correlation & ServiceNow CMDB
 **Goal:** Build the canonical OTel-aligned topology model, read-only ServiceNow CMDB connector, OTLP/Prometheus ingestion, alert storm correlation, and interactive Cytoscape.js topology map.
@@ -114,7 +114,7 @@ Plans:
 |---|---|---|---|
 | 1. Foundations, Contracts & Dev Stack | 3/3 | Complete | 2026-12-04 |
 | 2. Vertical Slice & Agent Footprint Gate | 5/5 | Complete | 2026-12-05 |
-| 3. MVP Host Collection, Agentless Collectors & Alerting | 0/5 | Planned | - |
+| 3. MVP Host Collection, Agentless Collectors & Alerting | 5/5 | Complete | 2026-12-05 |
 | 4. Unified Topology, Alert Correlation & ServiceNow CMDB | 0/TBD | Not started | - |
 | 5. Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening | 0/TBD | Not started | - |
 | 6. Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery | 0/TBD | Not started | - |

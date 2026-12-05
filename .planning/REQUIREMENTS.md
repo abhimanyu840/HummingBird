@@ -24,11 +24,11 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### MVP Collection & Alerting (Phase 3)
 
-- [ ] **COLL-01**: Rust agent collects processes/services, tails logs with SQLite offset persistence, pulls remote config, supports signed self-update with rollback, and runs external/WASM checks
-- [ ] **COLL-02**: Go agentless collectors (`collectors/` for SNMP v2c/v3, WMI/WinRM, SSH, K8s, Cloud) fetch Vault-backed per-tenant credentials with rate-limiting, backoff, and tenant/site sharding
-- [ ] **ALERT-01**: ClickHouse `logs`/`events` tables, alert rule CRUD, and stateless alert evaluator persist incidents in Postgres and dispatch webhooks/ITSM notifications
-- [ ] **UI-02**: `ui/` provides host inventory, log explorer, alert rule builder, and incident list views
-- [ ] **SCALE-01**: 1,000-host simulated load test sustains >= 50k metrics/sec with zero dropped batches on graceful restart and 100% cross-tenant isolation test pass rate
+- [x] **COLL-01**: Rust agent collects processes/services, tails logs with SQLite offset persistence, pulls remote config, supports signed self-update with rollback, and runs external/WASM checks
+- [x] **COLL-02**: Go agentless collectors (`collectors/` for SNMP v2c/v3, WMI/WinRM, SSH, K8s, Cloud) fetch Vault-backed per-tenant credentials with rate-limiting, backoff, and tenant/site sharding
+- [x] **ALERT-01**: ClickHouse `logs`/`events` tables, alert rule CRUD, and stateless alert evaluator persist incidents in Postgres and dispatch webhooks/ITSM notifications
+- [x] **UI-02**: `ui/` provides host inventory, log explorer, alert rule builder, and incident list views
+- [x] **SCALE-01**: 1,000-host simulated load test sustains >= 50k metrics/sec with zero dropped batches on graceful restart and 100% cross-tenant isolation test pass rate
 
 ### Unified Topology & ServiceNow CMDB (Phase 4)
 
@@ -84,11 +84,11 @@ Deferred to future release. Tracked but not in current roadmap.
 | INGEST-03 | Phase 2 | Complete |
 | API-01 | Phase 2 | Complete |
 | UI-01 | Phase 2 | Complete |
-| COLL-01 | Phase 3 | Pending |
-| COLL-02 | Phase 3 | Pending |
-| ALERT-01 | Phase 3 | Pending |
-| UI-02 | Phase 3 | Pending |
-| SCALE-01 | Phase 3 | Pending |
+| COLL-01 | Phase 3 | Complete |
+| COLL-02 | Phase 3 | Complete |
+| ALERT-01 | Phase 3 | Complete |
+| UI-02 | Phase 3 | Complete |
+| SCALE-01 | Phase 3 | Complete |
 | TOPO-01 | Phase 4 | Pending |
 | CONN-01 | Phase 4 | Pending |
 | INGEST-04 | Phase 4 | Pending |
@@ -111,4 +111,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-12-05*
-*Last updated: 2026-12-05 after Phase 2 verification*
+*Last updated: 2026-12-05 after Phase 3 verification*
