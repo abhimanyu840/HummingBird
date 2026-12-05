@@ -272,3 +272,81 @@ where
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use agent_buffer::BufferConfig;
+
+    struct FakeMetrics {
+        next_ts: i64,
+    }
+
+    impl MetricsSource for FakeMetrics {
+        fn collect(&mut self) -> Result<Vec<CollectedSample>, MetricsError> {
+            self.next_ts += 1000;
+            Ok(vec![CollectedSample {
+                metric_name: "system.cpu.utilization".to_owned(),
+                unit: "percent".to_owned(),
+                value: (self.next_ts / 1000) as f64,
+                timestamp_ms: self.next_ts,
+            }])
+        }
+    }
+
+    struct MockShipper {
+        fail: bool,
+        shipped_timestamps_ms: Vec<i64>,
+    }
+
+    impl BatchShipper for MockShipper {
+        fn ship(&mut self, _batch_id: String, envelope: Envelope) -> ShipFuture<'_> {
+            Box::pin(async move {
+                if self.fail {
+                    return Err("simulated transport offline".to_owned());
+                }
+                if let Some(Payload::Metrics(batch)) = envelope.payload {
+                    for sample in batch.samples {
+                        if let Some(ts) = sample.timestamp {
+                            self.shipped_timestamps_ms.push(ts.seconds * 1000);
+                        }
+                    }
+                }
+                Ok(())
+            })
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn tick_buffers_on_failure_and_drains_oldest_first_on_recovery() {
+        let config = AgentConfig::from_env_and_args();
+        let mut metrics = FakeMetrics { next_ts: 0 };
+        let mut buffer = BoundedSqliteBuffer::open_in_memory(BufferConfig::default())
+            .expect("open in-memory buffer");
+        let mut shipper = MockShipper {
+            fail: true,
+            shipped_timestamps_ms: Vec::new(),
+        };
+
+        let r1 = run_once(&config, &mut metrics, &mut buffer, &mut shipper)
+            .await
+            .expect("tick 1");
+        assert_eq!(r1.shipped_batches, 0);
+        assert_eq!(r1.buffered_batches, 1);
+
+        let r2 = run_once(&config, &mut metrics, &mut buffer, &mut shipper)
+            .await
+            .expect("tick 2");
+        assert_eq!(r2.shipped_batches, 0);
+        assert_eq!(r2.buffered_batches, 2);
+
+        // Transport recovers; tick 3 collects one more and drains all 3 oldest-first.
+        shipper.fail = false;
+        let r3 = run_once(&config, &mut metrics, &mut buffer, &mut shipper)
+            .await
+            .expect("tick 3");
+        assert_eq!(r3.shipped_batches, 3);
+        assert_eq!(r3.buffered_batches, 0);
+        assert_eq!(shipper.shipped_timestamps_ms, vec![1000, 2000, 3000]);
+    }
+}

@@ -206,3 +206,72 @@ impl BoundedSqliteBuffer {
         Ok(total.max(0) as usize)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn evicts_oldest_rows_when_exceeding_max_rows() {
+        let mut buf = BoundedSqliteBuffer::open_in_memory(BufferConfig {
+            max_rows: 3,
+            max_bytes: 1024,
+        })
+        .expect("open in-memory buffer");
+
+        for i in 1..=5 {
+            let payload = format!("batch-{i}");
+            buf.enqueue(i as i64 * 1000, payload.as_bytes())
+                .expect("enqueue batch");
+        }
+
+        assert_eq!(buf.len().expect("len"), 3);
+        let remaining = buf.peek_batch(10).expect("peek");
+        let payloads: Vec<String> = remaining
+            .into_iter()
+            .map(|b| String::from_utf8(b.payload).expect("utf8"))
+            .collect();
+        assert_eq!(payloads, vec!["batch-3", "batch-4", "batch-5"]);
+    }
+
+    #[test]
+    fn evicts_oldest_rows_when_exceeding_max_bytes() {
+        let mut buf = BoundedSqliteBuffer::open_in_memory(BufferConfig {
+            max_rows: 100,
+            max_bytes: 10,
+        })
+        .expect("open in-memory buffer");
+
+        buf.enqueue(1, b"aaaa").expect("enqueue 1"); // 4 bytes
+        buf.enqueue(2, b"bbbb").expect("enqueue 2"); // 8 bytes
+        buf.enqueue(3, b"ccccc").expect("enqueue 3"); // 5 bytes -> evicts aaaa (4), leaves bbbb + ccccc = 9 bytes
+
+        assert!(buf.total_bytes().expect("total_bytes") <= 10);
+        let remaining = buf.peek_batch(10).expect("peek");
+        let payloads: Vec<&[u8]> = remaining.iter().map(|b| b.payload.as_slice()).collect();
+        assert_eq!(payloads, vec![b"bbbb".as_slice(), b"ccccc".as_slice()]);
+    }
+
+    #[test]
+    fn peek_and_ack_deletes_only_acknowledged_ids() {
+        let mut buf = BoundedSqliteBuffer::open_in_memory(BufferConfig::default())
+            .expect("open in-memory buffer");
+
+        let id1 = buf.enqueue(100, b"first").expect("enqueue 1");
+        let id2 = buf.enqueue(200, b"second").expect("enqueue 2");
+        let id3 = buf.enqueue(300, b"third").expect("enqueue 3");
+
+        let peeked = buf.peek_batch(2).expect("peek 2");
+        assert_eq!(peeked.len(), 2);
+        assert_eq!(peeked[0].id, id1);
+        assert_eq!(peeked[1].id, id2);
+
+        let acked = buf.ack_batch(&[id1, id2]).expect("ack 2");
+        assert_eq!(acked, 2);
+
+        let remaining = buf.peek_batch(10).expect("peek remaining");
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, id3);
+        assert_eq!(remaining[0].payload, b"third");
+    }
+}
