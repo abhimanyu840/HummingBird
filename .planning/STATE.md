@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 6
 current_phase_name: Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery
-status: planning
-stopped_at: Verified Phase 5 complete
-last_updated: "2026-12-05T16:38:00Z"
-last_activity: 2026-12-05
-last_activity_desc: Verified Phase 5 complete (`AI-02`, `AI-03`, `CONN-02`, `CONN-03`, `SEC-01`)
-state_head: d7c481c
+status: complete
+stopped_at: Verified Phase 6 complete (6/6 phases, 28/28 v1 requirements)
+last_updated: "2026-12-06T00:22:00Z"
+last_activity: 2026-12-06
+last_activity_desc: Verified Phase 6 complete (`EDGE-01`, `API-02`, `DELIV-01`, `DELIV-02`)
+state_head: a18702c
 progress:
   total_phases: 6
-  completed_phases: 5
-  total_plans: 23
-  completed_plans: 23
-  percent: 83
+  completed_phases: 6
+  total_plans: 27
+  completed_plans: 27
+  percent: 100
 ---
 
 # Project State
@@ -23,23 +23,23 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 **Core value:** Deliver accurate, deterministic-first topology correlation and root-cause analysis across hybrid agent, agentless, and CMDB/monitoring sources inside the customer's own network — starting from a sub-10 MB Rust host agent and high-throughput Go/ClickHouse ingestion pipeline.
-**Current focus:** Phase 6 — Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery
+**Current focus:** Phase 6 — Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery (Milestone Complete)
 
 ## Current Position
 
 Phase: 6 of 6 (Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery)
-Plan: 0 of TBD in current phase
-Status: Ready to plan
-Last activity: 2026-12-05 — Verified Phase 5 complete (`AI-02`, `AI-03`, `CONN-02`, `CONN-03`, `SEC-01`)
+Plan: 4 of 4 in current phase
+Status: Complete
+Last activity: 2026-12-06 — Verified Phase 6 complete (`EDGE-01`, `API-02`, `DELIV-01`, `DELIV-02`)
 
-Progress: [████████░░] 83%
+Progress: [██████████] 100%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 23
+- Total plans completed: 27
 - Average duration: ~10m
-- Total execution time: 3.9 hours
+- Total execution time: 4.4 hours
 
 **By Phase:**
 
@@ -50,6 +50,7 @@ Progress: [████████░░] 83%
 | 3 | 5 | 5 | ~9m |
 | 4 | 5 | 5 | ~9m |
 | 5 | 5 | 5 | ~6m |
+| 6 | 4 | 4 | ~8m |
 
 **Per-Plan Metrics:**
 
@@ -75,6 +76,10 @@ Progress: [████████░░] 83%
 | Phase 05 P03 | ~5m | 4 tasks | 10 files |
 | Phase 05 P04 | ~5m | 3 tasks | 19 files |
 | Phase 05 P05 | ~10m | 3 tasks | 5 files |
+| Phase 06 P01 | ~15m | 3 tasks | 11 files |
+| Phase 06 P02 | ~5m | 3 tasks | 7 files |
+| Phase 06 P03 | ~6m | 3 tasks | 15 files |
+| Phase 06 P04 | ~6m | 3 tasks | 11 files |
 
 ## Accumulated Context
 
@@ -89,17 +94,18 @@ Progress: [████████░░] 83%
 - Phase 3: Reused `ring 0.17.14` for Ed25519 self-update verification and gated `wasmi 2.0.5` behind `wasm-checks` (`2.55 MB` default release binary); added `collectors/` (SNMP, WinRM, SSH, K8s, Cloud) with Vault KVv2 + FNV-1a sharding; added ClickHouse `logs`/`events`, Postgres `webhook_targets` RLS + `list_active_tenant_ids()`, SSRF-safe webhook evaluator; expanded `ui/` into npm-workspaces StyleX + Redux Toolkit `combineSlices` MFE console (`mfe-metrics`, `mfe-hosts`, `mfe-logs`, `mfe-alerts`, `mfe-incidents`); verified `91,737.41 metrics/sec` across 1,000 hosts with zero-drop restart (`200k==200k`) and `6/6` cross-tenant isolation.
 - Phase 4: Added OTel-aligned `connectors/canonical/` and read-only `connectors/servicenow/` (`sys_updated_on` watermark + webhook + `MockServiceNowServer` + FQDN/hostname/IP host merge under RLS); added `gateway/` `DualAuthenticator` (mTLS SPIFFE SAN or SHA-256 Bearer via `resolve_api_token`), OTLP gRPC (`:4317`)/HTTP (`:4318`), and Snappy + `protowire` Prometheus `/api/v1/write`; added Postgres `00004_topology_correlation.sql` (`incident_alerts`, `connector_watermarks` with `FORCE ROW LEVEL SECURITY`), 5m + 2-hop BFS `ai/correlation/`, `api/app/routers/topology.py`, and `@hummingbird/mfe-topology` (`cytoscape@3.35.0`) at `#/topology`; verified `35/35` pytest, `gateway/` `go test ./...`, `ui/` build (`668` modules), and live Compose E2E (`100` alerts -> `2` incidents, `100` `incident_alerts` evidence rows).
 - Phase 5: Added Postgres `00005_rca_resolution_enterprise.sql` (`rca_results`, `entity_source_records`, `entity_merge_links`, `entity_resolution_candidates`, `sso_providers` with `FORCE ROW LEVEL SECURITY` + `trg_audit_logs_immutable`); added read-only `connectors/dynatrace/`, `connectors/manageengine/`, and weighted `connectors/resolution/` (`1.0/0.90/0.85/0.65`, `servicenow > dynatrace > manageengine > agent`); added deterministic upstream BFS + ClickHouse z-score/EWMA `ai/rca/` and PII-masked, citation-verified `ai/llm/` (`VLLMProvider`, `OllamaProvider`, `DeterministicTemplateProvider`, `pgvector` HNSW); added OIDC RS256/ES256 JWT/JWKS + SAML 2.0 XML-DSig (`defusedxml` + `cryptography`), 4-role RBAC, `append_audit_log`, and `rca`/`resolution`/`enterprise` routers; added `AiEvidenceDrawer` (`mfe-incidents`) and `@hummingbird/mfe-admin` (`#/admin`); verified `55/55` pytest, `9/9` vitest, `675`-module Vite build, `rls_test.go` (6/6 live), and offline Compose E2E (`verify-phase5-ai-enterprise.ps1`).
+- Phase 6: Added `dest_id`-partitioned SQLite WAL queues in `agent-buffer` and async `OutputSink` trait in `agent-transport` (default `native-grpc`/`file`/`syslog`/`http` via `hyper` + `tokio-rustls`; opt-in `otlp`, `prom-remote-write` via `snap`, `kafka` via pure-Rust `rskafka`), preserving `2.7 MB` release binary / `7.65 MB` idle `WorkingSet64`; added pure-Python PromQL lexer/parser/compiler (`api/app/promql/`, `api/app/routers/promql.py`) routing to `metrics_samples`/`metrics_1m`/`metrics_5m`/`metrics_1h` with `tenant_id` binding (`27 passed`); added single Helm chart (`deploy/helm/hummingbird/`) for `standard` (Strimzi KRaft), `lite` (no Kafka), and `openshift` (`restricted-v2`) validated via `alpine/helm`; added `deploy/airgap/` bundle builder + CycloneDX 1.5 SBOM + `install-airgap.sh`, `--duration`/`--target-rps` soak mode in `tests/load/` (`6/6` Go tests), and `.github/workflows/ci.yml` Helm/air-gap/all-features gates.
 
 ### Pending Todos
 
-- Run `/gsd-plan-phase 6` to plan Phase 6 (Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery).
+- None (6/6 phases, 28/28 v1 requirements complete). Target-cluster soak (`24h` at `500k metrics/sec`) and disconnected `k3s`/`k8s` install timing (`< 30 min`) remain ready for target cluster hardware.
 
 ### Blockers/Concerns
 
-- Local Windows host lacks `helm`, `pnpm`, and 64-bit MinGW `gcc` (for Go `-race`); `ui/` standardizes on `npm`, `-race` runs in Linux CI (`.github/workflows/ci.yml`), and Helm validation runs in CI/container unless `helm` is installed before Phase 6.
+- Local Windows host lacks `helm`, `pnpm`, and 64-bit MinGW `gcc` (for Go `-race`); `ui/` standardizes on `npm`, `-race` runs in Linux CI (`.github/workflows/ci.yml`), and Helm validation runs via `docker.io/alpine/helm:latest` or Linux CI.
 
 ## Session Continuity
 
-Last session: 2026-12-05T16:38:00Z
-Stopped at: Verified Phase 5 complete
+Last session: 2026-12-06T00:22:00Z
+Stopped at: Verified Phase 6 complete (6/6 phases, 28/28 v1 requirements)
 Resume file: None

@@ -11,7 +11,7 @@ End-to-end build of Hummingbird from shared contracts and multi-tenant data sche
 - [x] **Phase 3: MVP Host Collection, Agentless Collectors & Alerting** - Full Rust agent collectors/log tailing, Go agentless collectors (SNMP/WMI/SSH/K8s/Cloud), logs/events, alert evaluator, and 1,000-host load gate (completed 2026-12-05)
 - [x] **Phase 4: Unified Topology, Alert Correlation & ServiceNow CMDB** - Canonical OTel entity model, read-only ServiceNow CMDB sync, OTLP/Prometheus ingest, alert storm correlation, and Cytoscape.js topology UI (completed 2026-12-05)
 - [x] **Phase 5: Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening** - Deterministic + ML RCA, air-gapped vLLM/Ollama RAG with PII masking, Dynatrace + ManageEngine connectors, entity resolution, and SSO/RBAC/audit (completed 2026-12-05)
-- [ ] **Phase 6: Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery** - Feature-flagged agent outputs, PromQL API, single Helm chart (k8s/OpenShift/RKE2/k3s + Lite), and offline air-gap bundle + 24h 500k metrics/sec soak test
+- [x] **Phase 6: Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery** - Feature-flagged agent outputs, PromQL API, single Helm chart (k8s/OpenShift/RKE2/k3s + Lite), and offline air-gap bundle + 24h 500k metrics/sec soak test (completed 2026-12-06)
 
 ## Phase Details
 
@@ -118,12 +118,12 @@ Plans:
   2. `api/` serves PromQL-compatible queries backed by ClickHouse rollups.
   3. Disconnected k3s/k8s install from `deploy/airgap/` bundle succeeds in under 30 minutes via `deploy/helm/`.
   4. 10,000-host (~500k metrics/sec) soak test passes for 24h.
-**Plans:** 4 plans
+**Plans:** 4/4 plans executed
 Plans:
-- [ ] 06-01-PLAN.md — Multi-output Rust agent (`OutputSink`, `dest_id` queues, default `native-grpc`/`file`/`syslog`/`http` + opt-in `otlp`/`prom-remote-write`/`kafka`, footprint gate) (`EDGE-01`)
-- [ ] 06-02-PLAN.md — Pure-Python PromQL parser & ClickHouse rollup compiler (`/api/v1/query`, `/api/v1/query_range`, `/api/v1/series`, `/api/v1/labels`) (`API-02`)
-- [ ] 06-03-PLAN.md — Single multi-platform Helm chart (`standard` Strimzi KRaft, `lite`, `openshift` `restricted-v2`) (`DELIV-01`)
-- [ ] 06-04-PLAN.md — Offline air-gap bundle builder (`deploy/airgap/`), 500k/sec soak harness (`tests/load/`), CI & Phase 6 E2E verification (`DELIV-02`)
+- [x] 06-01-PLAN.md — Multi-output Rust agent (`OutputSink`, `dest_id` queues, default `native-grpc`/`file`/`syslog`/`http` + opt-in `otlp`/`prom-remote-write`/`kafka`, footprint gate) (`EDGE-01`)
+- [x] 06-02-PLAN.md — Pure-Python PromQL parser & ClickHouse rollup compiler (`/api/v1/query`, `/api/v1/query_range`, `/api/v1/series`, `/api/v1/labels`) (`API-02`)
+- [x] 06-03-PLAN.md — Single multi-platform Helm chart (`standard` Strimzi KRaft, `lite`, `openshift` `restricted-v2`) (`DELIV-01`)
+- [x] 06-04-PLAN.md — Offline air-gap bundle builder (`deploy/airgap/`), 500k/sec soak harness (`tests/load/`), CI & Phase 6 E2E verification (`DELIV-02`)
 
 ## Progress
 
@@ -134,4 +134,4 @@ Plans:
 | 3. MVP Host Collection, Agentless Collectors & Alerting | 5/5 | Complete | 2026-12-05 |
 | 4. Unified Topology, Alert Correlation & ServiceNow CMDB | 5/5 | Complete | 2026-12-05 |
 | 5. Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening | 5/5 | Complete | 2026-12-05 |
-| 6. Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery | 0/4 | Planned | - |
+| 6. Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery | 4/4 | Complete | 2026-12-06 |

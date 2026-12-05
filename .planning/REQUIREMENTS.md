@@ -48,10 +48,10 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Multi-Output Agent, PromQL & Air-Gapped Delivery (Phase 6)
 
-- [ ] **EDGE-01**: Rust agent supports Cargo feature-flagged output traits for OTLP, Prometheus remote write, customer Kafka, syslog, HTTP, and file
-- [ ] **API-02**: `api/` provides a PromQL-compatible query endpoint backed by ClickHouse rollups
-- [ ] **DELIV-01**: Single Helm chart (`deploy/helm/`) supports k8s, OpenShift (non-root, read-only rootfs), RKE2, and k3s with Strimzi KRaft CRDs and a Lite profile (`ClickHouse + Postgres`, no Kafka)
-- [ ] **DELIV-02**: Offline air-gap bundle builder (`deploy/airgap/`) packages OCI tarballs, Helm `.tgz`, language caches, quantized GGUF models, SBOMs, and runbooks for <30 min disconnected install and 24h 500k metrics/sec soak test
+- [x] **EDGE-01**: Rust agent supports Cargo feature-flagged output traits for OTLP, Prometheus remote write, customer Kafka, syslog, HTTP, and file
+- [x] **API-02**: `api/` provides a PromQL-compatible query endpoint backed by ClickHouse rollups
+- [x] **DELIV-01**: Single Helm chart (`deploy/helm/`) supports k8s, OpenShift (non-root, read-only rootfs), RKE2, and k3s with Strimzi KRaft CRDs and a Lite profile (`ClickHouse + Postgres`, no Kafka)
+- [x] **DELIV-02**: Offline air-gap bundle builder (`deploy/airgap/`) packages OCI tarballs, Helm `.tgz`, language caches, quantized GGUF models, SBOMs, and runbooks for <30 min disconnected install and 24h 500k metrics/sec soak test
 
 ## v2 Requirements
 
@@ -99,10 +99,10 @@ Deferred to future release. Tracked but not in current roadmap.
 | CONN-02 | Phase 5 | Complete |
 | CONN-03 | Phase 5 | Complete |
 | SEC-01 | Phase 5 | Complete |
-| EDGE-01 | Phase 6 | Pending |
-| API-02 | Phase 6 | Pending |
-| DELIV-01 | Phase 6 | Pending |
-| DELIV-02 | Phase 6 | Pending |
+| EDGE-01 | Phase 6 | Complete |
+| API-02 | Phase 6 | Complete |
+| DELIV-01 | Phase 6 | Complete |
+| DELIV-02 | Phase 6 | Complete |
 
 **Coverage:**
 - v1 requirements: 28 total
@@ -111,4 +111,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-12-05*
-*Last updated: 2026-12-05 after Phase 5 verification*
+*Last updated: 2026-12-06 after Phase 6 verification*
