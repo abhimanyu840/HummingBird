@@ -1,0 +1,145 @@
+package ingest
+
+import (
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"net/url"
+	"testing"
+
+	ingestv1 "github.com/abhimanyu840/HummingBird/proto/gen/go/hummingbird/ingest/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials"
+	"google.golang.org/grpc/peer"
+	"google.golang.org/grpc/status"
+)
+
+type spySink struct {
+	published []*ingestv1.Envelope
+	err       error
+}
+
+func (s *spySink) Publish(_ context.Context, env *ingestv1.Envelope) error {
+	if s.err != nil {
+		return s.err
+	}
+	s.published = append(s.published, env)
+	return nil
+}
+
+func (s *spySink) Close() error { return nil }
+
+func mTLSPeerCtx(tenantID, hostID string) context.Context {
+	u, _ := url.Parse("spiffe://hummingbird/tenant/" + tenantID + "/host/" + hostID)
+	cert := &x509.Certificate{URIs: []*url.URL{u}}
+	tlsInfo := credentials.TLSInfo{
+		State: tls.ConnectionState{
+			VerifiedChains: [][]*x509.Certificate{{cert}},
+		},
+	}
+	return peer.NewContext(context.Background(), &peer.Peer{AuthInfo: tlsInfo})
+}
+
+func TestIngestBatchAuthAndPublish(t *testing.T) {
+	const tenantA = "00000000-0000-0000-0000-000000000001"
+	const tenantB = "00000000-0000-0000-0000-000000000002"
+	const hostA = "dev-host-01"
+
+	t.Run("unauthenticated request is rejected before Sink.Publish", func(t *testing.T) {
+		spy := &spySink{}
+		srv := NewServer(spy)
+
+		_, err := srv.IngestBatch(context.Background(), &ingestv1.IngestBatchRequest{
+			BatchId: "b1",
+			Envelope: &ingestv1.Envelope{
+				TenantId: tenantA,
+				HostId:   hostA,
+			},
+		})
+		if status.Code(err) != codes.Unauthenticated {
+			t.Fatalf("got code %v, want Unauthenticated", status.Code(err))
+		}
+		if len(spy.published) != 0 {
+			t.Fatalf("expected 0 published envelopes, got %d", len(spy.published))
+		}
+	})
+
+	t.Run("tenant mismatch is rejected before Sink.Publish", func(t *testing.T) {
+		spy := &spySink{}
+		srv := NewServer(spy)
+
+		ctx := mTLSPeerCtx(tenantA, hostA)
+		_, err := srv.IngestBatch(ctx, &ingestv1.IngestBatchRequest{
+			BatchId: "b2",
+			Envelope: &ingestv1.Envelope{
+				TenantId: tenantB,
+				HostId:   hostA,
+			},
+		})
+		if status.Code(err) != codes.PermissionDenied {
+			t.Fatalf("got code %v, want PermissionDenied", status.Code(err))
+		}
+		if len(spy.published) != 0 {
+			t.Fatalf("expected 0 published envelopes, got %d", len(spy.published))
+		}
+	})
+
+	t.Run("valid mTLS SAN publishes envelope and returns accepted_count", func(t *testing.T) {
+		spy := &spySink{}
+		srv := NewServer(spy)
+
+		ctx := mTLSPeerCtx(tenantA, hostA)
+		resp, err := srv.IngestBatch(ctx, &ingestv1.IngestBatchRequest{
+			BatchId: "b3",
+			Envelope: &ingestv1.Envelope{
+				TenantId: tenantA,
+				HostId:   hostA,
+				Payload: &ingestv1.Envelope_Metrics{
+					Metrics: &ingestv1.MetricBatch{
+						Samples: []*ingestv1.MetricSample{
+							{MetricName: "system.cpu.utilization", Value: 0.35},
+							{MetricName: "system.memory.utilization", Value: 0.62},
+						},
+					},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("IngestBatch failed: %v", err)
+		}
+		if resp.GetBatchId() != "b3" || resp.GetAcceptedCount() != 2 {
+			t.Fatalf("unexpected response: %+v", resp)
+		}
+		if len(spy.published) != 1 {
+			t.Fatalf("expected 1 published envelope, got %d", len(spy.published))
+		}
+	})
+
+	t.Run("oversized batch is rejected with ResourceExhausted", func(t *testing.T) {
+		spy := &spySink{}
+		srv := NewServer(spy)
+
+		samples := make([]*ingestv1.MetricSample, MaxSamplesPerBatch+1)
+		for i := range samples {
+			samples[i] = &ingestv1.MetricSample{MetricName: "m", Value: 1}
+		}
+
+		ctx := mTLSPeerCtx(tenantA, hostA)
+		_, err := srv.IngestBatch(ctx, &ingestv1.IngestBatchRequest{
+			BatchId: "b4",
+			Envelope: &ingestv1.Envelope{
+				TenantId: tenantA,
+				HostId:   hostA,
+				Payload: &ingestv1.Envelope_Metrics{
+					Metrics: &ingestv1.MetricBatch{Samples: samples},
+				},
+			},
+		})
+		if status.Code(err) != codes.ResourceExhausted {
+			t.Fatalf("got code %v, want ResourceExhausted", status.Code(err))
+		}
+		if len(spy.published) != 0 {
+			t.Fatalf("expected 0 published envelopes, got %d", len(spy.published))
+		}
+	})
+}
