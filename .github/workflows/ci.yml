@@ -55,6 +55,8 @@ jobs:
             proto/gen/go/go.sum
             storage/go.sum
             gateway/go.sum
+            collectors/go.sum
+            tests/go.sum
 
       - name: Vet and test proto/gen/go
         working-directory: proto/gen/go
@@ -73,6 +75,18 @@ jobs:
         run: |
           go vet ./...
           go test -race -v ./...
+
+      - name: Vet and test collectors
+        working-directory: collectors
+        run: |
+          go vet ./...
+          go test -race -v ./...
+
+      - name: Vet and short-test tests
+        working-directory: tests
+        run: |
+          go vet ./...
+          go test -short -race -v ./...
 
   storage-integration:
     name: Storage Integration (ClickHouse + PostgreSQL RLS)
