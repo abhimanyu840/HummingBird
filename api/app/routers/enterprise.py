@@ -19,7 +19,6 @@ from app.auth import (
     SamlValidationError,
     SamlVerifier,
     get_saml_verifier,
-    verify_saml_assertion,
 )
 from app.config import Settings, get_settings
 from app.rbac import require_role

@@ -257,11 +257,16 @@ class PostgresClickHouseRcaFetcher:
             },
         )
         grouped: dict[str, dict[str, tuple[list[float], list[float]]]] = {}
+        recent_cmp = (
+            recent_start.replace(tzinfo=UTC) if recent_start.tzinfo is None else recent_start
+        )
         for row in getattr(res, "result_rows", []):
             hid, metric_name, ts, val = str(row[0]), str(row[1]), row[2], float(row[3])
+            if isinstance(ts, datetime) and ts.tzinfo is None:
+                ts = ts.replace(tzinfo=UTC)
             host_map = grouped.setdefault(hid, {})
             base_list, rec_list = host_map.setdefault(metric_name, ([], []))
-            if ts < recent_start:
+            if ts < recent_cmp:
                 base_list.append(val)
             else:
                 rec_list.append(val)
@@ -316,23 +321,16 @@ class PostgresClickHouseRcaFetcher:
                 """
                 INSERT INTO rca_results (
                     tenant_id, incident_id, root_cause_entity_id,
-                    candidates, evidence_items, evidence_ids
+                    candidates, evidence_ids
                 )
-                VALUES (%s, %s, %s, %s::jsonb, %s::jsonb, %s)
-                ON CONFLICT (incident_id) DO UPDATE SET
-                    root_cause_entity_id = EXCLUDED.root_cause_entity_id,
-                    candidates = EXCLUDED.candidates,
-                    evidence_items = EXCLUDED.evidence_items,
-                    evidence_ids = EXCLUDED.evidence_ids,
-                    updated_at = now()
+                VALUES (%s, %s, %s, %s::jsonb, %s::jsonb)
                 """,
                 (
                     tenant_id,
                     result.incident_id,
                     result.root_cause_entity_id,
-                    json.dumps([c.model_dump() for c in result.candidates]),
-                    json.dumps([e.model_dump() for e in result.evidence_items]),
-                    result.evidence_ids,
+                    json.dumps([c.model_dump(mode="json") for c in result.candidates]),
+                    json.dumps(list(result.evidence_ids)),
                 ),
             )
             if result.root_cause_entity_id is not None:
