@@ -42,7 +42,13 @@ Plans:
   2. Live metric from `agent` flows over mTLS gRPC -> `gateway` -> Kafka -> `storage/writer` -> ClickHouse `metrics_samples` with matching row counts.
   3. `GET /api/v1/metrics/query` enforces `tenant_id` isolation and returns the metric series to `ui/`.
   4. `ui/` renders the live metric in an ECharts time-series chart.
-**Plans:** TBD
+**Plans:** 5 plans
+Plans:
+- [ ] 02-01-PLAN.md — Rust host agent workspace (`agent/`), bounded SQLite WAL, mTLS `tls-ring`, and footprint gate (`<= 7 MB` / `<= 10 MB`)
+- [ ] 02-02-PLAN.md — Dev mTLS PKI generator, Go `gateway/` (`Sink` for Kafka/Lite), and Go `storage/writer/` ClickHouse batch writer
+- [ ] 02-03-PLAN.md — Postgres `00002_auth_token_lookup.sql` (`SECURITY DEFINER`) and FastAPI `api/` (`/healthz`, `/metrics`, `/api/v1/metrics/query` + `/stream` SSE)
+- [ ] 02-04-PLAN.md — React 19 + TypeScript + Vite 8 + ECharts 6 Live Metrics dashboard (`ui/`)
+- [ ] 02-05-PLAN.md — Live Podman Compose vertical slice & footprint gate verification + `.github/workflows/ci.yml` updates
 
 ### Phase 3: MVP Host Collection, Agentless Collectors & Alerting
 **Goal:** Expand the vertical slice into a deployable MVP with full Rust host collection, Go agentless protocol collectors, logs/events storage, rule-based alerting, and a 1,000-host load gate.
