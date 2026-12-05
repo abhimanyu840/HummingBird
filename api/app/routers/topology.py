@@ -338,16 +338,16 @@ async def trigger_servicenow_sync(
         bearer_token=body.bearer_token,
         allow_private=body.allow_private,
     )
-    client = ServiceNowClient(config)
-    result = await store.run_async_in_tx(
-        auth.tenant_id,
-        lambda conn: sync_servicenow_cmdb(
-            conn,
+    async with ServiceNowClient(config) as client:
+        result = await store.run_async_in_tx(
             auth.tenant_id,
-            client,
-            connector_name=body.connector_name,
-        ),
-    )
+            lambda conn: sync_servicenow_cmdb(
+                conn,
+                auth.tenant_id,
+                client,
+                connector_name=body.connector_name,
+            ),
+        )
     return {
         "tenant_id": str(auth.tenant_id),
         "connector_name": body.connector_name,

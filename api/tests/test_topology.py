@@ -332,6 +332,12 @@ def test_servicenow_sync_ssrf_and_webhook_ingest(monkeypatch: pytest.MonkeyPatch
         def __init__(self, config: _StubConfig) -> None:
             self.config = config
 
+        async def __aenter__(self) -> _StubClient:
+            return self
+
+        async def __aexit__(self, *args: Any) -> None:
+            return None
+
     async def _stub_sync(
         conn: Any, tenant_id: str, snow_client: Any, *, connector_name: str = "servicenow-default"
     ) -> dict[str, Any]:
