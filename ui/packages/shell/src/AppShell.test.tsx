@@ -58,13 +58,14 @@ function jsonResponse(data: unknown, status = 200): Response {
 
 function renderShell() {
   const testStore = createAppStore();
-  return render(
+  const result = render(
     <Provider store={testStore}>
       <MemoryRouter initialEntries={['/metrics']}>
         <AppShell />
       </MemoryRouter>
     </Provider>,
   );
+  return { ...result, store: testStore };
 }
 
 beforeEach(() => {
@@ -319,5 +320,104 @@ describe('Hummingbird MFE Console', () => {
     expect(routeFromHash('#/admin')).toBe('admin');
     fireEvent.click(screen.getByRole('link', { name: 'SLA & Governance' }));
     expect(await screen.findByText('Review Queue (0.60–0.84 Confidence)')).toBeInTheDocument();
+  });
+
+  it('collapses and expands left rail via Toggle navigation rail and persists to localStorage', async () => {
+    const { store } = renderShell();
+    const rail = screen.getByRole('complementary', { name: 'Workspace navigation rail' });
+    const toggleBtn = screen.getByRole('button', { name: 'Toggle navigation rail' });
+
+    expect(rail).toHaveAttribute('data-collapsed', 'false');
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+
+    fireEvent.click(toggleBtn);
+    expect(rail).toHaveAttribute('data-collapsed', 'true');
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(store.getState().uiShell.railCollapsed).toBe(true);
+    expect(window.localStorage.getItem('hummingbird.railCollapsed')).toBe('true');
+
+    fireEvent.click(toggleBtn);
+    expect(rail).toHaveAttribute('data-collapsed', 'false');
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(store.getState().uiShell.railCollapsed).toBe(false);
+    expect(window.localStorage.getItem('hummingbird.railCollapsed')).toBe('false');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('metric-chart')).toBeInTheDocument();
+    });
+  });
+
+  it('switches tenant workspace via PopoverMenu and persists activeTenantId to localStorage', async () => {
+    const { store } = renderShell();
+    const trigger = screen.getByRole('button', { name: 'Switch tenant workspace' });
+    const popoverId = trigger.getAttribute('popovertarget');
+    expect(popoverId).toBeTruthy();
+
+    fireEvent.click(trigger);
+    const popoverPanel = document.getElementById(popoverId!) as HTMLElement;
+    expect(popoverPanel).toHaveAttribute('data-popover-open', 'true');
+
+    fireEvent.click(screen.getByRole('menuitem', { name: /EMEA Core Banking/ }));
+    expect(store.getState().uiShell.activeTenantId).toBe('emea-core');
+    expect(window.localStorage.getItem('hummingbird.activeTenantId')).toBe('emea-core');
+    expect(popoverPanel).not.toHaveAttribute('data-popover-open');
+    expect(trigger).toHaveTextContent('EMEA Core Banking');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('metric-chart')).toBeInTheDocument();
+    });
+  });
+
+  it('opens CommandPalette on Ctrl+K, filters for Topology, and navigates on Enter', async () => {
+    const { store } = renderShell();
+
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Command palette' });
+    expect(dialog).toHaveAttribute('open');
+    expect(store.getState().uiShell.commandPaletteOpen).toBe(true);
+
+    const searchInput = screen.getByRole('combobox', { name: 'Search commands' });
+    fireEvent.change(searchInput, { target: { value: 'Topology' } });
+    expect(screen.getByRole('option', { name: /Service Topology/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Monitored Estate/ })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(searchInput, { key: 'Enter' });
+
+    expect(await screen.findByText('Unified Topology & CMDB')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Service Topology' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
+    });
+    expect(store.getState().uiShell.commandPaletteOpen).toBe(false);
+  });
+
+  it('toggles Live | Pitch Demo mode pill and persists dataMode to localStorage', async () => {
+    const { store } = renderShell();
+    const liveBtn = screen.getByRole('button', { name: 'Live' });
+    const demoBtn = screen.getByRole('button', { name: 'Pitch Demo' });
+
+    expect(liveBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(demoBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(demoBtn);
+    expect(demoBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(liveBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(store.getState().uiShell.dataMode).toBe('demo');
+    expect(window.localStorage.getItem('hummingbird.dataMode')).toBe('demo');
+
+    fireEvent.click(liveBtn);
+    expect(liveBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(demoBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(store.getState().uiShell.dataMode).toBe('live');
+    expect(window.localStorage.getItem('hummingbird.dataMode')).toBe('live');
+
+    await waitFor(() => {
+      expect(screen.getByTestId('metric-chart')).toBeInTheDocument();
+    });
   });
 });
