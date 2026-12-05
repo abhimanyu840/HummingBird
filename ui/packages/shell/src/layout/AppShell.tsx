@@ -23,6 +23,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: MfeRoute; label: string }> = [
   { id: 'alerts', label: 'Alert Rules' },
   { id: 'incidents', label: 'Incidents' },
   { id: 'topology', label: 'Topology' },
+  { id: 'admin', label: 'Admin & Governance' },
 ];
 
 const THEME_MODES: ReadonlyArray<{ id: ThemeMode; label: string }> = [

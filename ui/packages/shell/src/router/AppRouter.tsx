@@ -24,6 +24,9 @@ const IncidentListView = lazy(() =>
 const TopologyView = lazy(() =>
   import('@hummingbird/mfe-topology').then((m) => ({ default: m.TopologyView })),
 );
+const AdminView = lazy(() =>
+  import('@hummingbird/mfe-admin').then((m) => ({ default: m.AdminView })),
+);
 
 export function AppRouter({ route }: { route: MfeRoute }) {
   switch (route) {
@@ -61,6 +64,12 @@ export function AppRouter({ route }: { route: MfeRoute }) {
       return (
         <Suspense fallback={<ChartSkeleton />}>
           <TopologyView />
+        </Suspense>
+      );
+    case 'admin':
+      return (
+        <Suspense fallback={<CardListSkeleton cards={3} label="Loading admin console" />}>
+          <AdminView />
         </Suspense>
       );
   }

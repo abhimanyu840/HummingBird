@@ -4,6 +4,7 @@ import { Provider } from 'react-redux';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppShell } from './layout/AppShell';
 import { createAppStore } from './store/store';
+import { routeFromHash } from './store/uiShellSlice';
 import {
   MAX_CHART_POINTS,
   type MetricPoint,
@@ -127,6 +128,39 @@ beforeEach(() => {
           ],
         });
       }
+      if (url === '/api/v1/incidents/inc-1/rca') {
+        return jsonResponse({
+          incident_id: 'inc-1',
+          root_cause_entity_id: 'db-primary-01',
+          llm_provider: 'deterministic',
+          llm_summary: 'Upstream DB lock saturation [ev:metric:db-primary-01:cpu] <img src=x onerror=alert(1)>',
+          cited_evidence_ids: ['ev:metric:db-primary-01:cpu'],
+          evidence_ids: ['ev:metric:db-primary-01:cpu'],
+          candidates: [
+            {
+              entity_id: 'db-primary-01',
+              entity_name: 'db-primary-01',
+              entity_type: 'database',
+              score: 0.94,
+              topology_hop: 1,
+              topology_path: ['edge-node-02', 'db-primary-01'],
+              z_score: 4.2,
+              ewma_score: 3.1,
+              change_correlated: true,
+              evidence_ids: ['ev:metric:db-primary-01:cpu'],
+            },
+          ],
+          evidence_items: [
+            {
+              evidence_id: 'ev:metric:db-primary-01:cpu',
+              kind: 'metric',
+              entity_id: 'db-primary-01',
+              summary: 'CPU z-score 4.20 over baseline',
+              score_contribution: 0.65,
+            },
+          ],
+        });
+      }
       if (url.startsWith('/api/v1/incidents')) {
         return jsonResponse({
           incidents: [
@@ -162,6 +196,12 @@ beforeEach(() => {
           monitored_missing_from_cmdb: [],
           cmdb_unmonitored: [],
           matched_count: 1,
+        });
+      }
+      if (url === '/api/v1/resolution/candidates') {
+        return jsonResponse({
+          candidates: [],
+          merge_links: [],
         });
       }
       return jsonResponse({}, 404);
@@ -256,13 +296,25 @@ describe('Hummingbird MFE Console', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Alert Rules' }));
     expect(await screen.findByText('High CPU')).toBeInTheDocument();
 
-    // Incidents MFE
+    // Incidents MFE & AI Evidence Drawer
     fireEvent.click(screen.getByRole('button', { name: 'Incidents' }));
     expect(await screen.findByText('CPU saturation on edge-node-02')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'AI Evidence' }));
+    expect(
+      await screen.findByRole('dialog', { name: 'AI Root Cause Evidence' }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText(/db-primary-01 \(database\)/)).toBeInTheDocument();
+    expect(screen.getByText(/<img src=x onerror=alert\(1\)>/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
     // Topology MFE
     fireEvent.click(screen.getByRole('button', { name: 'Topology' }));
     expect(await screen.findByText('Unified Topology & CMDB')).toBeInTheDocument();
     expect(await screen.findByTestId('topology-graph')).toBeInTheDocument();
+
+    // Admin & Governance MFE (#/admin)
+    expect(routeFromHash('#/admin')).toBe('admin');
+    fireEvent.click(screen.getByRole('button', { name: 'Admin & Governance' }));
+    expect(await screen.findByText('Review Queue (0.60–0.84 Confidence)')).toBeInTheDocument();
   });
 });

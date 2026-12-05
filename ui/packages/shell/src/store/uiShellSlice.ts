@@ -1,6 +1,13 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
-export type MfeRoute = 'metrics' | 'hosts' | 'logs' | 'alerts' | 'incidents' | 'topology';
+export type MfeRoute =
+  | 'metrics'
+  | 'hosts'
+  | 'logs'
+  | 'alerts'
+  | 'incidents'
+  | 'topology'
+  | 'admin';
 export type ThemeMode = 'system' | 'dark' | 'light';
 export type ResolvedTheme = 'dark' | 'light';
 
@@ -40,7 +47,8 @@ export function routeFromHash(hash: string): MfeRoute {
     cleaned === 'logs' ||
     cleaned === 'alerts' ||
     cleaned === 'incidents' ||
-    cleaned === 'topology'
+    cleaned === 'topology' ||
+    cleaned === 'admin'
   ) {
     return cleaned;
   }
