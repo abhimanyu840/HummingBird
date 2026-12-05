@@ -1,5 +1,6 @@
 """Air-gapped LLM, PII masking, pgvector RAG, and citation-validated RCA explainer."""
 
+from ai.llm.explainer import RcaExplainer, RcaExplanation, validate_citations
 from ai.llm.pii import PiiMaskResult, mask_pii
 from ai.llm.provider import (
     DeterministicTemplateProvider,
@@ -20,8 +21,11 @@ __all__ = [
     "PiiMaskResult",
     "RagDocument",
     "RagRetriever",
+    "RcaExplainer",
+    "RcaExplanation",
     "VLLMProvider",
     "build_llm_provider",
     "deterministic_embed_768",
     "mask_pii",
+    "validate_citations",
 ]
