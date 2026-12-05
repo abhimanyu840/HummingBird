@@ -1,17 +1,37 @@
 export { apiFetch, ApiError } from './api/client';
-export { authSlice, setToken } from './store/authSlice';
+export {
+  authSlice,
+  DEFAULT_DEV_TOKEN,
+  setToken,
+  setAuthSession,
+  setSignInModalOpen,
+  signOut,
+  type AuthMethod,
+  type AuthState,
+} from './store/authSlice';
 export {
   uiShellSlice,
+  DEFAULT_TENANTS,
   setRoute,
   setThemeMode,
   setSystemTheme,
   setSelectedHostId,
   navigateToHost,
+  toggleRailCollapsed,
+  setRailCollapsed,
+  setActiveTenantId,
+  setDataMode,
+  setCommandPaletteOpen,
+  detectSystemTheme,
+  loadStoredThemeMode,
   resolveTheme,
   routeFromHash,
   type MfeRoute,
   type ThemeMode,
   type ResolvedTheme,
+  type DataMode,
+  type TenantOption,
+  type UiShellState,
 } from './store/uiShellSlice';
 export {
   rootReducer,

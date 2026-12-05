@@ -10,8 +10,19 @@ export type MfeRoute =
   | 'admin';
 export type ThemeMode = 'system' | 'dark' | 'light';
 export type ResolvedTheme = 'dark' | 'light';
+export type DataMode = 'live' | 'demo';
+export type TenantOption = { id: string; name: string; tier: string };
+
+export const DEFAULT_TENANTS: TenantOption[] = [
+  { id: 'default', name: 'Global Prod (Default)', tier: 'Enterprise' },
+  { id: 'emea-core', name: 'EMEA Core Banking', tier: 'Regulated' },
+  { id: 'apac-edge', name: 'APAC Edge Fleet', tier: 'Hybrid' },
+];
 
 const THEME_STORAGE_KEY = 'hummingbird.themeMode';
+const RAIL_STORAGE_KEY = 'hummingbird.railCollapsed';
+const TENANT_STORAGE_KEY = 'hummingbird.activeTenantId';
+const DATA_MODE_STORAGE_KEY = 'hummingbird.dataMode';
 
 export function detectSystemTheme(): ResolvedTheme {
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -33,6 +44,65 @@ export function loadStoredThemeMode(): ThemeMode {
     // ignore storage errors
   }
   return 'dark';
+}
+
+function loadStoredRailCollapsed(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  try {
+    const raw = window.localStorage.getItem(RAIL_STORAGE_KEY);
+    if (raw === 'true') {
+      return true;
+    }
+    if (raw === 'false') {
+      return false;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return false;
+}
+
+function loadStoredActiveTenantId(): string {
+  if (typeof window === 'undefined') {
+    return 'default';
+  }
+  try {
+    const raw = window.localStorage.getItem(TENANT_STORAGE_KEY);
+    if (raw && DEFAULT_TENANTS.some((tenant) => tenant.id === raw)) {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'default';
+}
+
+function loadStoredDataMode(): DataMode {
+  if (typeof window === 'undefined') {
+    return 'live';
+  }
+  try {
+    const raw = window.localStorage.getItem(DATA_MODE_STORAGE_KEY);
+    if (raw === 'live' || raw === 'demo') {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'live';
+}
+
+function persistStorageItem(key: string, value: string): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function resolveTheme(mode: ThemeMode, systemTheme: ResolvedTheme): ResolvedTheme {
@@ -60,6 +130,11 @@ export interface UiShellState {
   themeMode: ThemeMode;
   systemTheme: ResolvedTheme;
   selectedHostId: string;
+  railCollapsed: boolean;
+  activeTenantId: string;
+  tenants: TenantOption[];
+  dataMode: DataMode;
+  commandPaletteOpen: boolean;
 }
 
 const initialThemeMode = loadStoredThemeMode();
@@ -69,6 +144,11 @@ const initialState: UiShellState = {
   themeMode: initialThemeMode,
   systemTheme: detectSystemTheme(),
   selectedHostId: 'dev-host-01',
+  railCollapsed: loadStoredRailCollapsed(),
+  activeTenantId: loadStoredActiveTenantId(),
+  tenants: DEFAULT_TENANTS,
+  dataMode: loadStoredDataMode(),
+  commandPaletteOpen: false,
 };
 
 export const uiShellSlice = createSlice({
@@ -80,13 +160,7 @@ export const uiShellSlice = createSlice({
     },
     setThemeMode(state, action: PayloadAction<ThemeMode>) {
       state.themeMode = action.payload;
-      if (typeof window !== 'undefined') {
-        try {
-          window.localStorage.setItem(THEME_STORAGE_KEY, action.payload);
-        } catch {
-          // ignore storage errors
-        }
-      }
+      persistStorageItem(THEME_STORAGE_KEY, action.payload);
     },
     setSystemTheme(state, action: PayloadAction<ResolvedTheme>) {
       state.systemTheme = action.payload;
@@ -98,6 +172,37 @@ export const uiShellSlice = createSlice({
       state.selectedHostId = action.payload.hostId;
       state.route = action.payload.route;
     },
+    toggleRailCollapsed(state) {
+      state.railCollapsed = !state.railCollapsed;
+      persistStorageItem(RAIL_STORAGE_KEY, String(state.railCollapsed));
+    },
+    setRailCollapsed(state, action: PayloadAction<boolean>) {
+      state.railCollapsed = action.payload;
+      persistStorageItem(RAIL_STORAGE_KEY, String(action.payload));
+    },
+    setActiveTenantId(state, action: PayloadAction<string>) {
+      const nextId = action.payload.trim();
+      if (!nextId) {
+        return;
+      }
+      if (!state.tenants.some((tenant) => tenant.id === nextId)) {
+        state.tenants.push({ id: nextId, name: nextId, tier: 'SSO' });
+      }
+      state.activeTenantId = nextId;
+      if (DEFAULT_TENANTS.some((tenant) => tenant.id === nextId)) {
+        persistStorageItem(TENANT_STORAGE_KEY, nextId);
+      }
+    },
+    setDataMode(state, action: PayloadAction<DataMode>) {
+      if (action.payload !== 'live' && action.payload !== 'demo') {
+        return;
+      }
+      state.dataMode = action.payload;
+      persistStorageItem(DATA_MODE_STORAGE_KEY, action.payload);
+    },
+    setCommandPaletteOpen(state, action: PayloadAction<boolean>) {
+      state.commandPaletteOpen = action.payload;
+    },
   },
 });
 
@@ -107,4 +212,9 @@ export const {
   setSystemTheme,
   setSelectedHostId,
   navigateToHost,
+  toggleRailCollapsed,
+  setRailCollapsed,
+  setActiveTenantId,
+  setDataMode,
+  setCommandPaletteOpen,
 } = uiShellSlice.actions;
