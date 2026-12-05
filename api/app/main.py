@@ -7,6 +7,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app.config import Settings, get_settings
+from app.routers import alerts as alerts_router
+from app.routers import hosts as hosts_router
+from app.routers import logs as logs_router
 from app.routers import metrics as metrics_router
 
 
@@ -20,11 +23,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=cfg.cors_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
 
     app.include_router(metrics_router.router)
+    app.include_router(logs_router.router)
+    app.include_router(hosts_router.router)
+    app.include_router(alerts_router.router)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:

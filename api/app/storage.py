@@ -79,6 +79,18 @@ WHERE s.tenant_id = %(tenant_id)s
 ORDER BY s.timestamp ASC
 """
 
+_QUERY_HOSTS_SQL = """
+SELECT
+    host_id,
+    max(updated_at) AS last_seen,
+    countDistinct(series_id) AS series_count
+FROM metrics_series FINAL
+WHERE tenant_id = %(tenant_id)s
+  AND updated_at >= %(since)s
+GROUP BY host_id
+ORDER BY host_id ASC
+"""
+
 
 class MetricPoint(BaseModel):
     timestamp: datetime
@@ -86,6 +98,21 @@ class MetricPoint(BaseModel):
     host_id: str
     metric_name: str
     unit: str
+
+
+class LogEntry(BaseModel):
+    timestamp: datetime
+    host_id: str
+    severity: str
+    source: str
+    body: str
+    attributes: dict[str, str]
+
+
+class HostSummary(BaseModel):
+    host_id: str
+    last_seen: datetime
+    series_count: int
 
 
 class TelemetryStorage(Protocol):
@@ -104,6 +131,22 @@ class TelemetryStorage(Protocol):
         host_id: str | None,
         since_ts: datetime,
     ) -> list[MetricPoint]: ...
+
+    async def query_logs(
+        self,
+        tenant_id: UUID,
+        host_id: str | None,
+        severity: str | None,
+        search: str | None,
+        window_minutes: int,
+        limit: int,
+    ) -> list[LogEntry]: ...
+
+    async def query_hosts(
+        self,
+        tenant_id: UUID,
+        window_minutes: int,
+    ) -> list[HostSummary]: ...
 
 
 class ClickHouseTelemetryStorage:
@@ -185,6 +228,95 @@ class ClickHouseTelemetryStorage:
         else:
             sql = _QUERY_SAMPLES_SINCE_SQL
         return await self._execute_query(sql, params)
+
+    def _execute_raw_sync(
+        self, sql: str, parameters: dict[str, Any]
+    ) -> list[tuple[Any, ...]]:
+        client = clickhouse_connect.get_client(
+            host=self._settings.ch_host,
+            port=self._settings.ch_port,
+            username=self._settings.ch_user,
+            password=self._settings.ch_password,
+            database=self._settings.ch_db,
+        )
+        try:
+            result = client.query(sql, parameters=parameters)
+            return list(result.result_rows)
+        finally:
+            client.close()
+
+    async def query_logs(
+        self,
+        tenant_id: UUID,
+        host_id: str | None,
+        severity: str | None,
+        search: str | None,
+        window_minutes: int,
+        limit: int,
+    ) -> list[LogEntry]:
+        since_ts = datetime.now(UTC) - timedelta(minutes=window_minutes)
+        clauses = ["tenant_id = %(tenant_id)s", "timestamp >= %(since)s"]
+        params: dict[str, Any] = {
+            "tenant_id": str(tenant_id),
+            "since": since_ts,
+            "limit": limit,
+        }
+        if host_id is not None:
+            clauses.append("host_id = %(host_id)s")
+            params["host_id"] = host_id
+        if severity is not None:
+            clauses.append("severity = %(severity)s")
+            params["severity"] = severity
+        if search is not None:
+            clauses.append("positionCaseInsensitive(body, %(search)s) > 0")
+            params["search"] = search
+
+        sql = (
+            "SELECT timestamp, host_id, severity, source, body, attributes "
+            "FROM logs WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY timestamp DESC LIMIT %(limit)s"
+        )
+        rows = await asyncio.to_thread(self._execute_raw_sync, sql, params)
+        entries: list[LogEntry] = []
+        for ts, h_id, sev, src, body, attrs in rows:
+            if isinstance(ts, datetime) and ts.tzinfo is None:
+                ts = ts.replace(tzinfo=UTC)
+            entries.append(
+                LogEntry(
+                    timestamp=ts,
+                    host_id=str(h_id),
+                    severity=str(sev),
+                    source=str(src),
+                    body=str(body),
+                    attributes=dict(attrs) if isinstance(attrs, dict) else {},
+                )
+            )
+        return entries
+
+    async def query_hosts(
+        self,
+        tenant_id: UUID,
+        window_minutes: int,
+    ) -> list[HostSummary]:
+        since_ts = datetime.now(UTC) - timedelta(minutes=window_minutes)
+        params: dict[str, Any] = {
+            "tenant_id": str(tenant_id),
+            "since": since_ts,
+        }
+        rows = await asyncio.to_thread(self._execute_raw_sync, _QUERY_HOSTS_SQL, params)
+        hosts: list[HostSummary] = []
+        for h_id, last_seen, series_count in rows:
+            if isinstance(last_seen, datetime) and last_seen.tzinfo is None:
+                last_seen = last_seen.replace(tzinfo=UTC)
+            hosts.append(
+                HostSummary(
+                    host_id=str(h_id),
+                    last_seen=last_seen,
+                    series_count=int(series_count),
+                )
+            )
+        return hosts
 
 
 def get_telemetry_storage(
