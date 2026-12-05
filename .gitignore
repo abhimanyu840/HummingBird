@@ -1,0 +1,41 @@
+# AI workspace scratch (plans and specs may be tracked if desired; scratch is always ignored)
+ai-workspace/scratch/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Rust
+target/
+
+# Go
+bin/
+*.exe
+
+# Node / React UI
+node_modules/
+dist/
+build/
+
+# Secrets & local state
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+
+# Generated dev PKI certs
+deploy/certs/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
