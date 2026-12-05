@@ -174,7 +174,7 @@ export function TopologyView() {
 
       {loading ? (
         activeTab === 'map' ? (
-          <ChartSkeleton label="Loading topology map" />
+          <ChartSkeleton />
         ) : (
           <TableSkeleton rows={5} label="Loading CMDB accuracy diff" />
         )

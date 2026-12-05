@@ -111,7 +111,7 @@ describe('@hummingbird/mfe-topology', () => {
     let resolveTopo!: (res: Response) => void;
     let resolveDiff!: (res: Response) => void;
 
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, _init?: RequestInit) => {
       const url = String(input);
       if (url === '/api/v1/topology') {
         return new Promise<Response>((resolve) => {
