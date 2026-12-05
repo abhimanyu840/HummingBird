@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID
@@ -114,7 +115,12 @@ class ClickHouseTelemetryStorage:
     async def _execute_query(
         self, sql: str, parameters: dict[str, Any]
     ) -> list[MetricPoint]:
-        client = await clickhouse_connect.get_async_client(
+        return await asyncio.to_thread(self._execute_query_sync, sql, parameters)
+
+    def _execute_query_sync(
+        self, sql: str, parameters: dict[str, Any]
+    ) -> list[MetricPoint]:
+        client = clickhouse_connect.get_client(
             host=self._settings.ch_host,
             port=self._settings.ch_port,
             username=self._settings.ch_user,
@@ -122,7 +128,7 @@ class ClickHouseTelemetryStorage:
             database=self._settings.ch_db,
         )
         try:
-            result = await client.query(sql, parameters=parameters)
+            result = client.query(sql, parameters=parameters)
             points: list[MetricPoint] = []
             for row in result.result_rows:
                 ts, val, h_id, m_name, unit = row
@@ -139,7 +145,7 @@ class ClickHouseTelemetryStorage:
                 )
             return points
         finally:
-            await client.close()
+            client.close()
 
     async def query_series(
         self,
