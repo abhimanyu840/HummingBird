@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+pub mod checks;
 pub mod updater;
 
 use std::future::Future;
@@ -8,8 +9,12 @@ use std::pin::Pin;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use agent_buffer::{BoundedSqliteBuffer, BufferError};
+use agent_logs::{LogRecord, LogTailer};
 use agent_metrics::{CollectedSample, MetricsError, MetricsSource};
-use agent_transport::proto::{envelope::Payload, Envelope, MetricBatch, MetricKind, MetricSample};
+use agent_transport::proto::{
+    envelope::Payload, Envelope, LogBatch, LogRecord as ProtoLogRecord, MetricBatch, MetricKind,
+    MetricSample,
+};
 use prost::Message;
 use prost_types::Timestamp;
 
@@ -26,6 +31,9 @@ pub struct AgentConfig {
     pub client_key_path: PathBuf,
     pub buffer_path: PathBuf,
     pub interval_secs: u64,
+    pub log_paths: Vec<PathBuf>,
+    pub allowed_log_roots: Vec<PathBuf>,
+    pub health_check: bool,
 }
 
 impl AgentConfig {
@@ -53,6 +61,9 @@ impl AgentConfig {
                 .and_then(|v| v.parse::<u64>().ok())
                 .filter(|&v| v > 0)
                 .unwrap_or(10),
+            log_paths: env_paths("HUMMINGBIRD_LOG_PATHS"),
+            allowed_log_roots: env_paths("HUMMINGBIRD_ALLOWED_LOG_ROOTS"),
+            health_check: false,
         };
 
         let mut args = std::env::args().skip(1);
@@ -107,12 +118,38 @@ impl AgentConfig {
                         }
                     }
                 }
+                "--log-path" => {
+                    if let Some(val) = args.next() {
+                        cfg.log_paths.push(PathBuf::from(val));
+                    }
+                }
+                "--allowed-log-root" => {
+                    if let Some(val) = args.next() {
+                        cfg.allowed_log_roots.push(PathBuf::from(val));
+                    }
+                }
+                "--health-check" => {
+                    cfg.health_check = true;
+                }
                 _ => {}
             }
         }
 
         cfg
     }
+}
+
+fn env_paths(key: &str) -> Vec<PathBuf> {
+    std::env::var(key)
+        .ok()
+        .map(|v| {
+            v.split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from)
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn env_or(key: &str, default: &str) -> String {
@@ -165,6 +202,56 @@ pub fn build_envelope(tenant_id: &str, host_id: &str, samples: Vec<CollectedSamp
             samples: proto_samples,
         })),
     }
+}
+
+pub fn build_log_envelope(tenant_id: &str, host_id: &str, records: Vec<LogRecord>) -> Envelope {
+    let sent_ms = records
+        .first()
+        .map(|r| r.timestamp_ms)
+        .unwrap_or_else(now_millis);
+
+    let proto_records = records
+        .into_iter()
+        .map(|r| ProtoLogRecord {
+            timestamp: Some(millis_to_timestamp(r.timestamp_ms)),
+            severity: r.severity as i32,
+            source: r.source,
+            body: r.body,
+            attributes: r.attributes,
+        })
+        .collect();
+
+    Envelope {
+        tenant_id: tenant_id.to_owned(),
+        host_id: host_id.to_owned(),
+        schema_version: 1,
+        sent_at: Some(millis_to_timestamp(sent_ms)),
+        payload: Some(Payload::Logs(LogBatch {
+            records: proto_records,
+        })),
+    }
+}
+
+pub fn run_log_tail_once(
+    config: &AgentConfig,
+    tailer: &LogTailer,
+    buffer: &mut BoundedSqliteBuffer,
+) -> usize {
+    if config.log_paths.is_empty() {
+        return 0;
+    }
+    let Ok(records) = tailer.tail_once(&config.log_paths, buffer) else {
+        return 0;
+    };
+    if records.is_empty() {
+        return 0;
+    }
+    let count = records.len();
+    let created_at_ms = records[0].timestamp_ms;
+    let envelope = build_log_envelope(&config.tenant_id, &config.host_id, records);
+    let bytes = envelope.encode_to_vec();
+    let _ = buffer.enqueue(created_at_ms, &bytes);
+    count
 }
 
 pub type ShipFuture<'a> = Pin<Box<dyn Future<Output = Result<(), String>> + 'a>>;
@@ -278,6 +365,7 @@ where
 mod tests {
     use super::*;
     use agent_buffer::BufferConfig;
+    use std::collections::HashMap;
 
     struct FakeMetrics {
         next_ts: i64,

@@ -3,11 +3,17 @@ name = "agent-core"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+default = []
+wasm-checks = ["dep:wasmi"]
+
 [dependencies]
 agent-buffer = { path = "../agent-buffer" }
+agent-logs = { path = "../agent-logs" }
 agent-metrics = { path = "../agent-metrics" }
 agent-transport = { path = "../agent-transport" }
 prost = "0.14.6"
 prost-types = "0.14.6"
 ring = "0.17.14"
 tokio = { version = "1.54.1", features = ["rt", "macros", "time", "signal", "process"] }
+wasmi = { version = "2.0.5", optional = true, default-features = false, features = ["validate"] }
