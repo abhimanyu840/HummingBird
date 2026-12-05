@@ -13,9 +13,12 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"math"
 	"math/big"
+	randv2 "math/rand/v2"
 	"net/url"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -92,6 +95,84 @@ func CheckScaleSLO(rate, minRate float64, acceptedCount, chDelta uint64) error {
 		return fmt.Errorf("zero-drop check failed: ClickHouse delta=%d != accepted=%d", chDelta, acceptedCount)
 	}
 	return nil
+}
+
+// ComputeLatencyPercentiles returns p50, p95, and p99 using nearest-rank over a sorted copy.
+func ComputeLatencyPercentiles(samples []time.Duration) (p50, p95, p99 time.Duration) {
+	n := len(samples)
+	if n == 0 {
+		return 0, 0, 0
+	}
+	sorted := make([]time.Duration, n)
+	copy(sorted, samples)
+	slices.Sort(sorted)
+
+	pick := func(q float64) time.Duration {
+		idx := int(math.Ceil(q*float64(n))) - 1
+		if idx < 0 {
+			idx = 0
+		}
+		if idx >= n {
+			idx = n - 1
+		}
+		return sorted[idx]
+	}
+	return pick(0.50), pick(0.95), pick(0.99)
+}
+
+// ComputeDropRate returns dropped / attempted, or 0.0 when attempted or dropped is 0.
+func ComputeDropRate(attempted, dropped uint64) float64 {
+	if attempted == 0 || dropped == 0 {
+		return 0.0
+	}
+	return float64(dropped) / float64(attempted)
+}
+
+// CheckSoakSLO validates that sustained RPS is within 95% of targetRPS and dropRate <= maxDropRate.
+func CheckSoakSLO(sustainedRPS, targetRPS, dropRate, maxDropRate float64) error {
+	if dropRate > maxDropRate {
+		return fmt.Errorf("soak drop rate %.6f exceeds max %.6f", dropRate, maxDropRate)
+	}
+	if targetRPS > 0 && sustainedRPS < targetRPS*0.95 {
+		return fmt.Errorf("sustained RPS %.2f is below 95%% of target %.2f", sustainedRPS, targetRPS)
+	}
+	return nil
+}
+
+type latencyReservoir struct {
+	mu      sync.Mutex
+	maxSize int
+	seen    uint64
+	samples []time.Duration
+}
+
+func newLatencyReservoir(maxSize int) *latencyReservoir {
+	return &latencyReservoir{
+		maxSize: maxSize,
+		samples: make([]time.Duration, 0, maxSize),
+	}
+}
+
+func (r *latencyReservoir) add(d time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.seen++
+	if len(r.samples) < r.maxSize {
+		r.samples = append(r.samples, d)
+		return
+	}
+	j := randv2.Uint64N(r.seen)
+	if j < uint64(r.maxSize) {
+		r.samples[j] = d
+	}
+}
+
+func (r *latencyReservoir) snapshot() []time.Duration {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]time.Duration, len(r.samples))
+	copy(out, r.samples)
+	return out
 }
 
 type caSigner struct {
@@ -287,6 +368,151 @@ func runPhase(ctx context.Context, hosts []HostIdentity, tlsConfigs []*tls.Confi
 	return accepted.Load(), elapsed, nil
 }
 
+func runSoak(
+	ctx context.Context,
+	hosts []HostIdentity,
+	tlsConfigs []*tls.Config,
+	gatewayAddr string,
+	workers int,
+	samplesPerBatch int,
+	duration time.Duration,
+	targetRPS float64,
+	maxDropRate float64,
+) error {
+	if workers <= 0 {
+		workers = 1
+	}
+	if samplesPerBatch <= 0 {
+		samplesPerBatch = 200
+	}
+
+	soakCtx, cancel := context.WithTimeout(ctx, duration)
+	defer cancel()
+
+	batchesPerSec := targetRPS / float64(samplesPerBatch)
+	perWorkerBatchesPerSec := batchesPerSec / float64(workers)
+	if perWorkerBatchesPerSec <= 0 {
+		perWorkerBatchesPerSec = 1
+	}
+	batchInterval := time.Duration(float64(time.Second) / perWorkerBatchesPerSec)
+	if batchInterval < time.Microsecond {
+		batchInterval = time.Microsecond
+	}
+
+	var attempted atomic.Uint64
+	var accepted atomic.Uint64
+	var dropped atomic.Uint64
+	reservoir := newLatencyReservoir(10_000)
+
+	start := time.Now()
+	progressDone := make(chan struct{})
+	go func() {
+		defer close(progressDone)
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-soakCtx.Done():
+				return
+			case <-ticker.C:
+				elapsed := time.Since(start)
+				att := attempted.Load()
+				acc := accepted.Load()
+				drp := dropped.Load()
+				p50, p95, p99 := ComputeLatencyPercentiles(reservoir.snapshot())
+				log.Printf("soak progress: elapsed=%s attempted=%d accepted=%d dropped=%d rps=%.2f drop_rate=%.6f p50=%s p95=%s p99=%s",
+					elapsed.Round(time.Second), att, acc, drp, ComputeMetricsRate(acc, elapsed), ComputeDropRate(att, drp), p50, p95, p99)
+			}
+		}
+	}()
+
+	var wg sync.WaitGroup
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(workerID int) {
+			defer wg.Done()
+			hostIdx := workerID % len(hosts)
+			conn, err := grpc.NewClient(gatewayAddr, grpc.WithTransportCredentials(credentials.NewTLS(tlsConfigs[hostIdx])))
+			if err != nil {
+				log.Printf("soak worker %d dial error: %v", workerID, err)
+				return
+			}
+			defer conn.Close()
+			client := ingestv1.NewIngestServiceClient(conn)
+
+			ticker := time.NewTicker(batchInterval)
+			defer ticker.Stop()
+
+			for {
+				select {
+				case <-soakCtx.Done():
+					return
+				case <-ticker.C:
+					h := hosts[hostIdx]
+					hostIdx = (hostIdx + workers) % len(hosts)
+					attempted.Add(uint64(samplesPerBatch))
+
+					rpcStart := time.Now()
+					rpcCtx, rpcCancel := context.WithTimeout(soakCtx, 10*time.Second)
+					stream, err := client.IngestStream(rpcCtx)
+					if err != nil {
+						rpcCancel()
+						if soakCtx.Err() == nil {
+							dropped.Add(uint64(samplesPerBatch))
+						}
+						continue
+					}
+					req := &ingestv1.IngestBatchRequest{
+						BatchId:  uuid.NewString(),
+						Envelope: BuildMetricBatchEnvelope(h.TenantID, h.HostID, samplesPerBatch, time.Now().UTC()),
+					}
+					if err := stream.Send(req); err != nil {
+						rpcCancel()
+						if soakCtx.Err() == nil {
+							dropped.Add(uint64(samplesPerBatch))
+						}
+						continue
+					}
+					resp, err := stream.CloseAndRecv()
+					rpcCancel()
+					if err != nil {
+						if soakCtx.Err() == nil {
+							dropped.Add(uint64(samplesPerBatch))
+						}
+						continue
+					}
+					reservoir.add(time.Since(rpcStart))
+					acc := resp.GetAcceptedCount()
+					accepted.Add(acc)
+					if acc < uint64(samplesPerBatch) {
+						dropped.Add(uint64(samplesPerBatch) - acc)
+					}
+				}
+			}
+		}(w)
+	}
+
+	wg.Wait()
+	<-progressDone
+	elapsed := time.Since(start)
+	att := attempted.Load()
+	acc := accepted.Load()
+	drp := dropped.Load()
+	sustainedRPS := ComputeMetricsRate(acc, elapsed)
+	dropRate := ComputeDropRate(att, drp)
+	p50, p95, p99 := ComputeLatencyPercentiles(reservoir.snapshot())
+
+	log.Printf("SOAK SUMMARY: duration=%s attempted=%d accepted=%d dropped=%d sustained_rps=%.2f drop_rate=%.6f p50=%s p95=%s p99=%s",
+		elapsed.Round(time.Millisecond), att, acc, drp, sustainedRPS, dropRate, p50, p95, p99)
+
+	if err := CheckSoakSLO(sustainedRPS, targetRPS, dropRate, maxDropRate); err != nil {
+		return err
+	}
+	log.Printf("SOAK PASS: sustained_rps=%.2f target_rps=%.2f drop_rate=%.6f (<= %.6f)",
+		sustainedRPS, targetRPS, dropRate, maxDropRate)
+	return nil
+}
+
 func main() {
 	numHosts := flag.Int("hosts", 1000, "Number of simulated distinct hosts")
 	samplesPerBatch := flag.Int("samples-per-batch", 200, "Samples per MetricBatch")
@@ -302,6 +528,9 @@ func main() {
 	chDSN := flag.String("ch-dsn", "clickhouse://default:dev_ch_pw@127.0.0.1:9000/hummingbird", "ClickHouse DSN")
 	verifyCH := flag.Bool("verify-clickhouse", false, "Verify ClickHouse metrics_samples delta equals accepted count")
 	settleTimeout := flag.Duration("settle-timeout", 45*time.Second, "Timeout waiting for ClickHouse to settle")
+	soakDuration := flag.Duration("duration", 0, "Optional soak test duration (e.g. 24h); 0s runs burst mode")
+	targetRPS := flag.Float64("target-rps", 500000, "Target metrics/sec in soak mode")
+	maxDropRate := flag.Float64("max-drop-rate", 0.001, "Maximum allowed drop rate in soak mode")
 	flag.Parse()
 
 	tenants := []string{
@@ -337,6 +566,15 @@ func main() {
 		tlsConfigs[i] = cfg
 	}
 	log.Printf("prepared %d simulated hosts across %d tenants", len(hosts), len(tenants))
+
+	if *soakDuration > 0 {
+		soakCtx, soakCancel := context.WithTimeout(context.Background(), *soakDuration+30*time.Second)
+		defer soakCancel()
+		if err := runSoak(soakCtx, hosts, tlsConfigs, *gatewayAddr, *workers, *samplesPerBatch, *soakDuration, *targetRPS, *maxDropRate); err != nil {
+			log.Fatalf("SOAK SLO FAILED: %v", err)
+		}
+		return
+	}
 
 	accepted, elapsed, err := runPhase(ctx, hosts, tlsConfigs, *gatewayAddr, *workers, *batchesPerHost, *samplesPerBatch)
 	if err != nil {

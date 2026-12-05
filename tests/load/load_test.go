@@ -67,3 +67,49 @@ func TestComputeMetricsRate(t *testing.T) {
 		t.Fatal("expected SLO failure when chDelta != acceptedCount")
 	}
 }
+
+func TestComputeLatencyPercentiles(t *testing.T) {
+	samples := make([]time.Duration, 100)
+	for i := 0; i < 100; i++ {
+		samples[i] = time.Duration(100-i) * time.Millisecond
+	}
+	p50, p95, p99 := ComputeLatencyPercentiles(samples)
+	if p50 != 50*time.Millisecond {
+		t.Fatalf("expected p50=50ms, got %s", p50)
+	}
+	if p95 != 95*time.Millisecond {
+		t.Fatalf("expected p95=95ms, got %s", p95)
+	}
+	if p99 != 99*time.Millisecond {
+		t.Fatalf("expected p99=99ms, got %s", p99)
+	}
+
+	p50Empty, p95Empty, p99Empty := ComputeLatencyPercentiles(nil)
+	if p50Empty != 0 || p95Empty != 0 || p99Empty != 0 {
+		t.Fatalf("expected 0 percentiles for empty slice, got %s %s %s", p50Empty, p95Empty, p99Empty)
+	}
+}
+
+func TestComputeDropRate(t *testing.T) {
+	if got := ComputeDropRate(0, 0); got != 0.0 {
+		t.Fatalf("expected 0.0 for attempted=0, got %f", got)
+	}
+	if got := ComputeDropRate(1000, 0); got != 0.0 {
+		t.Fatalf("expected 0.0 for dropped=0, got %f", got)
+	}
+	if got := ComputeDropRate(1000, 5); got != 0.005 {
+		t.Fatalf("expected 0.005, got %f", got)
+	}
+}
+
+func TestCheckSoakSLO(t *testing.T) {
+	if err := CheckSoakSLO(495_000, 500_000, 0.0005, 0.001); err != nil {
+		t.Fatalf("expected soak SLO pass within 5%% tolerance, got %v", err)
+	}
+	if err := CheckSoakSLO(500_000, 500_000, 0.002, 0.001); err == nil {
+		t.Fatal("expected soak SLO failure when dropRate > maxDropRate")
+	}
+	if err := CheckSoakSLO(400_000, 500_000, 0.0, 0.001); err == nil {
+		t.Fatal("expected soak SLO failure when sustainedRPS is below target tolerance")
+	}
+}
