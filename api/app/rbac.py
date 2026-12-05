@@ -1,0 +1,98 @@
+"""Route-level RBAC role and permission enforcement."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Coroutine
+from typing import Any
+
+from fastapi import Depends, HTTPException, status
+
+from app.auth import AuthContext, get_current_tenant
+
+VALID_ROLES: frozenset[str] = frozenset({"viewer", "operator", "admin", "auditor"})
+
+_VIEWER_PERMISSIONS: frozenset[str] = frozenset(
+    {
+        "metrics:read",
+        "logs:read",
+        "hosts:read",
+        "alerts:read",
+        "topology:read",
+        "incidents:read",
+        "rca:read",
+        "resolution:read",
+    }
+)
+
+_OPERATOR_PERMISSIONS: frozenset[str] = _VIEWER_PERMISSIONS | frozenset(
+    {
+        "alerts:write",
+        "incidents:write",
+        "rca:run",
+        "resolution:write",
+        "connectors:sync",
+    }
+)
+
+_AUDITOR_PERMISSIONS: frozenset[str] = _VIEWER_PERMISSIONS | frozenset(
+    {
+        "audit:read",
+    }
+)
+
+_ADMIN_PERMISSIONS: frozenset[str] = _OPERATOR_PERMISSIONS | _AUDITOR_PERMISSIONS | frozenset(
+    {
+        "sso:read",
+        "sso:write",
+        "roles:write",
+        "tokens:write",
+    }
+)
+
+ROLE_PERMISSIONS: dict[str, frozenset[str]] = {
+    "viewer": _VIEWER_PERMISSIONS,
+    "operator": _OPERATOR_PERMISSIONS,
+    "auditor": _AUDITOR_PERMISSIONS,
+    "admin": _ADMIN_PERMISSIONS,
+}
+
+
+def require_role(
+    *allowed_roles: str,
+) -> Callable[..., Coroutine[Any, Any, AuthContext]]:
+    """Return a FastAPI dependency that enforces membership in allowed_roles."""
+    allowed = frozenset(role.strip().lower() for role in allowed_roles)
+
+    async def _dependency(
+        auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    ) -> AuthContext:
+        if auth.role.lower() not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"Role '{auth.role}' is not authorized; "
+                    f"required one of: {', '.join(sorted(allowed))}"
+                ),
+            )
+        return auth
+
+    return _dependency
+
+
+def require_permission(
+    permission: str,
+) -> Callable[..., Coroutine[Any, Any, AuthContext]]:
+    """Return a FastAPI dependency that enforces a specific RBAC permission."""
+
+    async def _dependency(
+        auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    ) -> AuthContext:
+        perms = ROLE_PERMISSIONS.get(auth.role.lower(), frozenset())
+        if permission not in perms:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Missing required permission: {permission}",
+            )
+        return auth
+
+    return _dependency

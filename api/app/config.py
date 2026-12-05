@@ -20,6 +20,13 @@ class Settings:
     ch_db: str
     cors_origins: list[str]
     sse_poll_interval_seconds: float = 1.5
+    ai_provider: str = "disabled"
+    ai_base_url: str = ""
+    ai_model: str = ""
+    oidc_issuer: str = ""
+    oidc_audience: str = ""
+    oidc_jwks_url: str = ""
+    allow_private_sso_urls: bool = False
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -42,6 +49,16 @@ class Settings:
             sse_poll_interval_seconds=float(
                 os.environ.get("HUMMINGBIRD_SSE_POLL_INTERVAL", "1.5")
             ),
+            ai_provider=os.environ.get("HUMMINGBIRD_AI_PROVIDER", "disabled"),
+            ai_base_url=os.environ.get("HUMMINGBIRD_AI_BASE_URL", ""),
+            ai_model=os.environ.get("HUMMINGBIRD_AI_MODEL", ""),
+            oidc_issuer=os.environ.get("HUMMINGBIRD_OIDC_ISSUER", ""),
+            oidc_audience=os.environ.get("HUMMINGBIRD_OIDC_AUDIENCE", ""),
+            oidc_jwks_url=os.environ.get("HUMMINGBIRD_OIDC_JWKS_URL", ""),
+            allow_private_sso_urls=os.environ.get(
+                "HUMMINGBIRD_ALLOW_PRIVATE_SSO_URLS", "false"
+            ).lower()
+            in {"1", "true", "yes"},
         )
 
 
