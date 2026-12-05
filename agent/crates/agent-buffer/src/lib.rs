@@ -27,6 +27,14 @@ pub struct QueuedBatch {
     pub payload: Vec<u8>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LogOffset {
+    pub path: String,
+    pub file_id: String,
+    pub byte_offset: u64,
+    pub updated_at: i64,
+}
+
 #[derive(Debug)]
 pub enum BufferError {
     Sqlite(rusqlite::Error),
@@ -86,16 +94,7 @@ impl BoundedSqliteBuffer {
     }
 
     fn init(conn: Connection, config: BufferConfig) -> Result<Self, BufferError> {
-        conn.execute_batch(
-            "PRAGMA journal_mode=WAL;
-             PRAGMA synchronous=NORMAL;
-             PRAGMA busy_timeout=5000;
-             CREATE TABLE IF NOT EXISTS queue (
-                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                 created_at_ms INTEGER NOT NULL,
-                 payload BLOB NOT NULL
-             );",
-        )?;
+        init_schema(&conn)?;
         Ok(Self { conn, config })
     }
 
@@ -205,6 +204,99 @@ impl BoundedSqliteBuffer {
         )?;
         Ok(total.max(0) as usize)
     }
+
+    pub fn get_log_offset(&self, path: &str) -> Result<Option<LogOffset>, BufferError> {
+        get_log_offset_conn(&self.conn, path)
+    }
+
+    pub fn upsert_log_offset(&mut self, offset: &LogOffset) -> Result<(), BufferError> {
+        upsert_log_offset_conn(&self.conn, offset)
+    }
+
+    pub fn delete_log_offset(&mut self, path: &str) -> Result<usize, BufferError> {
+        let deleted = self
+            .conn
+            .execute("DELETE FROM log_offsets WHERE path = ?1", params![path])?;
+        Ok(deleted)
+    }
+}
+
+pub struct LogOffsetStore {
+    conn: Connection,
+}
+
+impl LogOffsetStore {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, BufferError> {
+        let conn = Connection::open(path)?;
+        init_schema(&conn)?;
+        Ok(Self { conn })
+    }
+
+    pub fn open_in_memory() -> Result<Self, BufferError> {
+        let conn = Connection::open_in_memory()?;
+        init_schema(&conn)?;
+        Ok(Self { conn })
+    }
+
+    pub fn get_offset(&self, path: &str) -> Result<Option<LogOffset>, BufferError> {
+        get_log_offset_conn(&self.conn, path)
+    }
+
+    pub fn upsert_offset(&mut self, offset: &LogOffset) -> Result<(), BufferError> {
+        upsert_log_offset_conn(&self.conn, offset)
+    }
+}
+
+fn init_schema(conn: &Connection) -> Result<(), BufferError> {
+    conn.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         PRAGMA synchronous=NORMAL;
+         PRAGMA busy_timeout=5000;
+         CREATE TABLE IF NOT EXISTS queue (
+             id INTEGER PRIMARY KEY AUTOINCREMENT,
+             created_at_ms INTEGER NOT NULL,
+             payload BLOB NOT NULL
+         );
+         CREATE TABLE IF NOT EXISTS log_offsets (
+             path TEXT PRIMARY KEY,
+             file_id TEXT NOT NULL,
+             byte_offset INTEGER NOT NULL,
+             updated_at INTEGER NOT NULL
+         );",
+    )?;
+    Ok(())
+}
+
+fn get_log_offset_conn(conn: &Connection, path: &str) -> Result<Option<LogOffset>, BufferError> {
+    let mut stmt = conn.prepare(
+        "SELECT path, file_id, byte_offset, updated_at FROM log_offsets WHERE path = ?1",
+    )?;
+    let mut rows = stmt.query(params![path])?;
+    if let Some(row) = rows.next()? {
+        let byte_offset: i64 = row.get(2)?;
+        Ok(Some(LogOffset {
+            path: row.get(0)?,
+            file_id: row.get(1)?,
+            byte_offset: byte_offset.max(0) as u64,
+            updated_at: row.get(3)?,
+        }))
+    } else {
+        Ok(None)
+    }
+}
+
+fn upsert_log_offset_conn(conn: &Connection, offset: &LogOffset) -> Result<(), BufferError> {
+    let byte_offset = i64::try_from(offset.byte_offset).unwrap_or(i64::MAX);
+    conn.execute(
+        "INSERT INTO log_offsets (path, file_id, byte_offset, updated_at)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(path) DO UPDATE SET
+             file_id = excluded.file_id,
+             byte_offset = excluded.byte_offset,
+             updated_at = excluded.updated_at",
+        params![offset.path, offset.file_id, byte_offset, offset.updated_at],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -273,5 +365,42 @@ mod tests {
         assert_eq!(remaining.len(), 1);
         assert_eq!(remaining[0].id, id3);
         assert_eq!(remaining[0].payload, b"third");
+    }
+
+    #[test]
+    fn persists_and_updates_log_offsets() {
+        let mut store = LogOffsetStore::open_in_memory().expect("open offset store");
+        assert_eq!(
+            store.get_offset("/var/log/app.log").expect("get missing"),
+            None
+        );
+
+        let initial = LogOffset {
+            path: "/var/log/app.log".to_owned(),
+            file_id: "1:100".to_owned(),
+            byte_offset: 512,
+            updated_at: 1_700_000_000_000,
+        };
+        store.upsert_offset(&initial).expect("upsert initial");
+
+        let loaded = store
+            .get_offset("/var/log/app.log")
+            .expect("get initial")
+            .expect("offset present");
+        assert_eq!(loaded, initial);
+
+        let rotated = LogOffset {
+            path: "/var/log/app.log".to_owned(),
+            file_id: "1:101".to_owned(),
+            byte_offset: 0,
+            updated_at: 1_700_000_005_000,
+        };
+        store.upsert_offset(&rotated).expect("upsert rotated");
+
+        let reloaded = store
+            .get_offset("/var/log/app.log")
+            .expect("get rotated")
+            .expect("rotated offset present");
+        assert_eq!(reloaded, rotated);
     }
 }

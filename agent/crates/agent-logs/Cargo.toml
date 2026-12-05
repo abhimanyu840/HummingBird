@@ -1,0 +1,7 @@
+[package]
+name = "agent-logs"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+agent-buffer = { path = "../agent-buffer" }

@@ -4,6 +4,7 @@ members = [
     "crates/agent-core",
     "crates/agent-metrics",
     "crates/agent-buffer",
+    "crates/agent-logs",
     "crates/agent-transport",
 ]
 
