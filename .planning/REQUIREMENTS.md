@@ -40,11 +40,11 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Self-Hosted AI, Tier-1 Connectors & Hardening (Phase 5)
 
-- [ ] **AI-02**: Deterministic topology + classical ML RCA engine (`ai/rca/`) produces ranked root-cause candidates with mandatory evidence paths
-- [ ] **AI-03**: Air-gapped LLM & RAG service (`ai/llm/`) supports vLLM (`v0.34.0` GPU) and Ollama (`v0.40.x` GGUF CPU fallback), `pgvector` retrieval, strict PII masking, and read-only validated queries
-- [ ] **CONN-02**: Read-only Dynatrace Environment v2 / Smartscape and ManageEngine OpManager REST connectors (`connectors/dynatrace/`, `connectors/manageengine/`) sync into the canonical model
-- [ ] **CONN-03**: Entity resolution engine (`connectors/resolution/`) merges entities by hostname/FQDN/IP/serial/cloud ID with confidence scores, source-of-truth rules, and manual merge/split UI
-- [ ] **SEC-01**: `api/` and `ui/` enforce OIDC/SAML SSO, granular RBAC, immutable admin/write-back audit logs, and an AI evidence drawer
+- [x] **AI-02**: Deterministic topology + classical ML RCA engine (`ai/rca/`) produces ranked root-cause candidates with mandatory evidence paths
+- [x] **AI-03**: Air-gapped LLM & RAG service (`ai/llm/`) supports vLLM (`v0.34.0` GPU) and Ollama (`v0.40.x` GGUF CPU fallback), `pgvector` retrieval, strict PII masking, and read-only validated queries
+- [x] **CONN-02**: Read-only Dynatrace Environment v2 / Smartscape and ManageEngine OpManager REST connectors (`connectors/dynatrace/`, `connectors/manageengine/`) sync into the canonical model
+- [x] **CONN-03**: Entity resolution engine (`connectors/resolution/`) merges entities by hostname/FQDN/IP/serial/cloud ID with confidence scores, source-of-truth rules, and manual merge/split UI
+- [x] **SEC-01**: `api/` and `ui/` enforce OIDC/SAML SSO, granular RBAC, immutable admin/write-back audit logs, and an AI evidence drawer
 
 ### Multi-Output Agent, PromQL & Air-Gapped Delivery (Phase 6)
 
@@ -94,11 +94,11 @@ Deferred to future release. Tracked but not in current roadmap.
 | INGEST-04 | Phase 4 | Complete |
 | AI-01 | Phase 4 | Complete |
 | UI-03 | Phase 4 | Complete |
-| AI-02 | Phase 5 | Pending |
-| AI-03 | Phase 5 | Pending |
-| CONN-02 | Phase 5 | Pending |
-| CONN-03 | Phase 5 | Pending |
-| SEC-01 | Phase 5 | Pending |
+| AI-02 | Phase 5 | Complete |
+| AI-03 | Phase 5 | Complete |
+| CONN-02 | Phase 5 | Complete |
+| CONN-03 | Phase 5 | Complete |
+| SEC-01 | Phase 5 | Complete |
 | EDGE-01 | Phase 6 | Pending |
 | API-02 | Phase 6 | Pending |
 | DELIV-01 | Phase 6 | Pending |
@@ -111,4 +111,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-12-05*
-*Last updated: 2026-12-05 after Phase 4 verification*
+*Last updated: 2026-12-05 after Phase 5 verification*

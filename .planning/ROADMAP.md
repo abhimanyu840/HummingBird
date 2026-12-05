@@ -10,7 +10,7 @@ End-to-end build of Hummingbird from shared contracts and multi-tenant data sche
 - [x] **Phase 2: Vertical Slice & Agent Footprint Gate** - End-to-end metric flow (Rust agent -> mTLS Go gateway -> Kafka -> writer -> ClickHouse -> FastAPI -> React ECharts) with <= 7 MB binary / <= 10 MB RSS gate (completed 2026-12-05)
 - [x] **Phase 3: MVP Host Collection, Agentless Collectors & Alerting** - Full Rust agent collectors/log tailing, Go agentless collectors (SNMP/WMI/SSH/K8s/Cloud), logs/events, alert evaluator, and 1,000-host load gate (completed 2026-12-05)
 - [x] **Phase 4: Unified Topology, Alert Correlation & ServiceNow CMDB** - Canonical OTel entity model, read-only ServiceNow CMDB sync, OTLP/Prometheus ingest, alert storm correlation, and Cytoscape.js topology UI (completed 2026-12-05)
-- [ ] **Phase 5: Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening** - Deterministic + ML RCA, air-gapped vLLM/Ollama RAG with PII masking, Dynatrace + ManageEngine connectors, entity resolution, and SSO/RBAC/audit
+- [x] **Phase 5: Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening** - Deterministic + ML RCA, air-gapped vLLM/Ollama RAG with PII masking, Dynatrace + ManageEngine connectors, entity resolution, and SSO/RBAC/audit (completed 2026-12-05)
 - [ ] **Phase 6: Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery** - Feature-flagged agent outputs, PromQL API, single Helm chart (k8s/OpenShift/RKE2/k3s + Lite), and offline air-gap bundle + 24h 500k metrics/sec soak test
 
 ## Phase Details
@@ -100,9 +100,13 @@ Plans:
   2. Dynatrace Environment v2 / Smartscape and ManageEngine OpManager connectors sync read-only entities/metrics into the canonical model.
   3. Entity resolution merges multi-source entities with confidence scores, source-of-truth rules, and manual merge/split UI.
   4. OIDC/SAML SSO, granular RBAC, immutable audit logs, and cross-tenant security tests pass.
-**Plans:** 0 plans
+**Plans:** 5/5 plans executed
 Plans:
-- [ ] TBD (run `/gsd-plan-phase 5` to break down)
+- [x] 05-01-PLAN.md — Postgres `00005_rca_resolution_enterprise.sql`, Dynatrace & ManageEngine connectors, and weighted entity resolution (`CONN-02`, `CONN-03`)
+- [x] 05-02-PLAN.md — Deterministic upstream BFS + ClickHouse z-score/EWMA RCA (`ai/rca/`) and PII-masked, citation-verified LLM/RAG (`ai/llm/`) (`AI-02`, `AI-03`)
+- [x] 05-03-PLAN.md — OIDC/SAML SSO, RBAC, immutable `audit_logs` writer, and RCA/Resolution/Enterprise FastAPI routers (`SEC-01`)
+- [x] 05-04-PLAN.md — AI Evidence Drawer (`mfe-incidents`) and `@hummingbird/mfe-admin` (`#/admin`) for Resolution, Audit Logs, and SSO (`SEC-01`, `CONN-03`, `AI-02`)
+- [x] 05-05-PLAN.md — Postgres `00005` RLS + `audit_logs` immutability tests, live Podman Compose E2E (`verify-phase5-ai-enterprise.ps1`), and CI verification (`AI-02`, `AI-03`, `CONN-02`, `CONN-03`, `SEC-01`)
 
 ### Phase 6: Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery
 **Goal:** Complete multi-output Rust agent feature flags, PromQL compatibility, single Helm chart (including Lite profile), and offline air-gap bundle verified at 500k metrics/sec.
@@ -126,5 +130,5 @@ Plans:
 | 2. Vertical Slice & Agent Footprint Gate | 5/5 | Complete | 2026-12-05 |
 | 3. MVP Host Collection, Agentless Collectors & Alerting | 5/5 | Complete | 2026-12-05 |
 | 4. Unified Topology, Alert Correlation & ServiceNow CMDB | 5/5 | Complete | 2026-12-05 |
-| 5. Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening | 0/TBD | Not started | - |
+| 5. Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening | 5/5 | Complete | 2026-12-05 |
 | 6. Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery | 0/TBD | Not started | - |
