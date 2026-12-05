@@ -1,16 +1,28 @@
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "kafka")]
+pub mod kafka;
+#[cfg(feature = "otlp")]
+pub mod otlp;
+#[cfg(feature = "prom-remote-write")]
+pub mod prom_remote_write;
 pub mod sink;
 
+#[cfg(feature = "kafka")]
+pub use kafka::{KafkaSink, KafkaSinkConfig};
+#[cfg(feature = "otlp")]
+pub use otlp::{OtlpSink, OtlpSinkConfig};
+#[cfg(feature = "prom-remote-write")]
+pub use prom_remote_write::{PromRemoteWriteConfig, PromRemoteWriteSink};
+#[cfg(feature = "native-grpc")]
+pub use sink::NativeGrpcSink;
 #[cfg(feature = "file")]
 pub use sink::{FileSink, FileSinkConfig};
 #[cfg(feature = "http")]
 pub use sink::{HttpSink, HttpSinkConfig};
-#[cfg(feature = "native-grpc")]
-pub use sink::NativeGrpcSink;
+pub use sink::{OutputSink, SinkFuture};
 #[cfg(feature = "syslog")]
 pub use sink::{SyslogSink, SyslogSinkConfig};
-pub use sink::{OutputSink, SinkFuture};
 
 use std::fmt;
 use std::path::PathBuf;

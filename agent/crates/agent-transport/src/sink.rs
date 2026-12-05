@@ -136,7 +136,8 @@ impl FileSink {
         let current_len = fs::metadata(&self.config.path)
             .map(|m| m.len())
             .unwrap_or(0);
-        if current_len > 0 && current_len.saturating_add(bytes.len() as u64) > self.config.max_file_bytes
+        if current_len > 0
+            && current_len.saturating_add(bytes.len() as u64) > self.config.max_file_bytes
         {
             rotate_file(&self.config.path, self.config.max_rotated_files)?;
         }
@@ -442,7 +443,10 @@ pub async fn http_post_bytes(
         tokio::spawn(async move {
             let _ = conn.await;
         });
-        let resp = sender.send_request(req).await.map_err(|err| err.to_string())?;
+        let resp = sender
+            .send_request(req)
+            .await
+            .map_err(|err| err.to_string())?;
         resp.status()
     } else {
         let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tcp))
@@ -451,7 +455,10 @@ pub async fn http_post_bytes(
         tokio::spawn(async move {
             let _ = conn.await;
         });
-        let resp = sender.send_request(req).await.map_err(|err| err.to_string())?;
+        let resp = sender
+            .send_request(req)
+            .await
+            .map_err(|err| err.to_string())?;
         resp.status()
     };
 

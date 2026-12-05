@@ -3,18 +3,22 @@
 use std::time::Duration;
 
 use agent_buffer::{BoundedSqliteBuffer, BufferConfig};
-use agent_core::{
-    run_log_tail_once_for, run_once_multi, updater, AgentConfig, TickError,
-};
+use agent_core::{run_log_tail_once_for, run_once_multi, updater, AgentConfig, TickError};
 use agent_logs::{LogTailer, LogTailerConfig};
 use agent_metrics::SysinfoSource;
 use agent_transport::OutputSink;
+#[cfg(feature = "native-grpc")]
+use agent_transport::{ConfigClient, MtlsConfig, NativeGrpcSink};
 #[cfg(feature = "file")]
 use agent_transport::{FileSink, FileSinkConfig};
 #[cfg(feature = "http")]
 use agent_transport::{HttpSink, HttpSinkConfig};
-#[cfg(feature = "native-grpc")]
-use agent_transport::{ConfigClient, MtlsConfig, NativeGrpcSink};
+#[cfg(feature = "kafka")]
+use agent_transport::{KafkaSink, KafkaSinkConfig};
+#[cfg(feature = "otlp")]
+use agent_transport::{OtlpSink, OtlpSinkConfig};
+#[cfg(feature = "prom-remote-write")]
+use agent_transport::{PromRemoteWriteConfig, PromRemoteWriteSink};
 #[cfg(feature = "syslog")]
 use agent_transport::{SyslogSink, SyslogSinkConfig};
 
@@ -109,6 +113,45 @@ fn build_sinks(config: &AgentConfig) -> Vec<Box<dyn OutputSink>> {
                         url: config.outputs.http_url.clone(),
                         bearer_token: config.outputs.http_bearer_token.clone(),
                         ca_cert_path: config.outputs.http_ca_cert_path.clone(),
+                    }) {
+                        sinks.push(Box::new(sink));
+                    }
+                }
+            }
+            #[cfg(feature = "otlp")]
+            "otlp" => {
+                if !config.outputs.otlp_endpoint.is_empty() {
+                    if let Ok(sink) = OtlpSink::new(OtlpSinkConfig {
+                        dest_id: "otlp".to_owned(),
+                        endpoint: config.outputs.otlp_endpoint.clone(),
+                        bearer_token: config.outputs.otlp_bearer_token.clone(),
+                        ca_cert_path: config.outputs.http_ca_cert_path.clone(),
+                    }) {
+                        sinks.push(Box::new(sink));
+                    }
+                }
+            }
+            #[cfg(feature = "prom-remote-write")]
+            "prom-remote-write" => {
+                if !config.outputs.prom_remote_write_url.is_empty() {
+                    if let Ok(sink) = PromRemoteWriteSink::new(PromRemoteWriteConfig {
+                        dest_id: "prom-remote-write".to_owned(),
+                        url: config.outputs.prom_remote_write_url.clone(),
+                        bearer_token: config.outputs.prom_bearer_token.clone(),
+                        ca_cert_path: config.outputs.http_ca_cert_path.clone(),
+                    }) {
+                        sinks.push(Box::new(sink));
+                    }
+                }
+            }
+            #[cfg(feature = "kafka")]
+            "kafka" => {
+                if !config.outputs.kafka_brokers.is_empty() {
+                    if let Ok(sink) = KafkaSink::new(KafkaSinkConfig {
+                        dest_id: "kafka".to_owned(),
+                        brokers: config.outputs.kafka_brokers.clone(),
+                        topic: config.outputs.kafka_topic.clone(),
+                        partition: 0,
                     }) {
                         sinks.push(Box::new(sink));
                     }

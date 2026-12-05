@@ -654,8 +654,7 @@ mod tests {
             dest_id: "native-grpc".to_owned(),
         };
 
-        let mut sinks: Vec<Box<dyn OutputSink>> =
-            vec![Box::new(failing_sink), Box::new(file_sink)];
+        let mut sinks: Vec<Box<dyn OutputSink>> = vec![Box::new(failing_sink), Box::new(file_sink)];
 
         let report = run_once_multi(&config, &mut metrics, &mut buffer, &mut sinks)
             .await

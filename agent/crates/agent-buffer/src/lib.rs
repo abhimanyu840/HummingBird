@@ -307,9 +307,7 @@ fn init_schema(conn: &Connection) -> Result<(), BufferError> {
             "ALTER TABLE queue ADD COLUMN dest_id TEXT NOT NULL DEFAULT 'native-grpc';",
         )?;
     }
-    conn.execute_batch(
-        "CREATE INDEX IF NOT EXISTS idx_queue_dest_id ON queue(dest_id, id);",
-    )?;
+    conn.execute_batch("CREATE INDEX IF NOT EXISTS idx_queue_dest_id ON queue(dest_id, id);")?;
     Ok(())
 }
 
