@@ -12,6 +12,7 @@ from app.routers import enterprise as enterprise_router
 from app.routers import hosts as hosts_router
 from app.routers import logs as logs_router
 from app.routers import metrics as metrics_router
+from app.routers import promql as promql_router
 from app.routers import rca as rca_router
 from app.routers import resolution as resolution_router
 from app.routers import topology as topology_router
@@ -32,6 +33,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
 
     app.include_router(metrics_router.router)
+    app.include_router(promql_router.router)
     app.include_router(logs_router.router)
     app.include_router(hosts_router.router)
     app.include_router(alerts_router.router)
