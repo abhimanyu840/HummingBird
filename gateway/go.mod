@@ -10,6 +10,7 @@ replace (
 require (
 	github.com/abhimanyu840/HummingBird/proto/gen/go v0.0.0
 	github.com/abhimanyu840/HummingBird/storage v0.0.0-00010101000000-000000000000
+	github.com/golang/snappy v1.0.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/twmb/franz-go v1.22.4
