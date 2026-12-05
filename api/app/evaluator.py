@@ -17,6 +17,7 @@ import clickhouse_connect
 import httpx
 import psycopg
 
+from ai.correlation.engine import AlertFiring, correlate_alert_firing
 from app.config import Settings, get_settings
 from app.ssrf import SSRFValidationError, validate_webhook_url
 
@@ -200,38 +201,32 @@ async def evaluate_once(
                                 if not op_fn(val, float(threshold)):
                                     continue
 
-                                dedup_key = f"rule:{rule_id}:host:{host_id}"
                                 title = f"{rule_name} on {host_id}"
                                 summary = (
                                     f"{agg}({metric_name})={val:.4g} {op_str} "
                                     f"{float(threshold):.4g} over {int(win_s)}s"
                                 )
-                                cur.execute(
-                                    """
-                                    INSERT INTO incidents (
-                                        tenant_id, title, status, severity, host_id,
-                                        summary, rule_id, dedup_key
-                                    )
-                                    VALUES (%s, %s, 'open', %s, %s, %s, %s, %s)
-                                    ON CONFLICT (tenant_id, dedup_key) WHERE status = 'open'
-                                    DO NOTHING
-                                    RETURNING id
-                                    """,
-                                    (
-                                        tenant_id,
-                                        title,
-                                        str(sev),
-                                        host_id,
-                                        summary,
-                                        rule_id,
-                                        dedup_key,
-                                    ),
+                                firing = AlertFiring(
+                                    rule_id=rule_id,
+                                    host_id=host_id,
+                                    metric_name=str(metric_name),
+                                    value=val,
+                                    threshold=float(threshold),
+                                    severity=str(sev),
+                                    title=title,
+                                    summary=summary,
+                                    fired_at=eval_now,
                                 )
-                                inserted = cur.fetchone()
-                                if inserted is None:
+                                corr = correlate_alert_firing(
+                                    cur,
+                                    tenant_id,
+                                    firing,
+                                    window_seconds=300,
+                                )
+                                if not corr.created:
                                     continue
 
-                                incident_id = str(inserted[0])
+                                incident_id = corr.incident_id
                                 payload = {
                                     "incident_id": incident_id,
                                     "tenant_id": tenant_id,
