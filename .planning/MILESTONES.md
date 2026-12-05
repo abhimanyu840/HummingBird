@@ -1,5 +1,19 @@
 # Milestones
 
+## v2.1 Agent Power & Optimization (Shipped: 2026-12-06)
+
+**Phases completed:** 4 phases (Phase 1–4 in `ai-workspace/plans/hummingbird-agent-v2-milestone-plan.md`)
+**Scope:** Rust host agent optimization, expanded Windows/Linux telemetry, feature-flagged direct ClickHouse/Postgres sinks, and end-to-end live SSE push streaming (`agent` -> `gateway` -> `api` -> `ui`).
+
+**Key accomplishments:**
+- Completed `/rea` PE import & metadata audit across 5 competitor agents (`fluent-bit.exe` 16.10 MiB, `windows_exporter.exe` 31.55 MiB, `vector.exe` 146.56 MiB, `telegraf.exe` 323.21 MiB, `otelcol-contrib.exe` 366.58 MiB) vs. Hummingbird `agent-core.exe`.
+- Split fast (10s) vs. slow (60s process/service) cadences, switched top-N process selection to O(N) `select_nth_unstable_by` without pre-truncate `String` allocations, and added `HUMMINGBIRD_MAX_MEM_MB` / `HUMMINGBIRD_MAX_CPU_PCT` guardrails.
+- Expanded Windows (`GetDiskFreeSpaceExW`, `GetIfTable2`) and Linux (`/proc/loadavg`, `/proc/net/dev`) host metrics with zero new Cargo dependencies (`2.73 MiB` release binary).
+- Added optional feature-flagged `clickhouse-http` (`RowBinary` + deterministic UUIDv5 `series_id`) and `postgres` (`pgwire` v3 + MD5 auth) sinks (`2.76 MiB` with both enabled, zero new crates).
+- Wired `gateway/` `live.Hub` + `live.TapSink` (`/v1/live/stream`), `api/` `/api/v1/metrics/stream?source=gateway` SSE relay with ClickHouse fallback, and `ui/` `Live Push` toggle + new metric selectors.
+
+---
+
 ## v1.0 MVP (Shipped: 2026-12-06)
 
 **Phases completed:** 6 phases, 27 plans, 18 tasks

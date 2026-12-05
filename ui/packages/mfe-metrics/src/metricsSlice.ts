@@ -1,12 +1,13 @@
 import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit';
 import { rootReducer } from '@hummingbird/shell';
-import type { MetricPoint, StreamStatus, TimeWindow } from './metricsApi';
+import type { MetricPoint, StreamSource, StreamStatus, TimeWindow } from './metricsApi';
 
 export const MAX_CHART_POINTS = 2000;
 
 export interface MetricsState {
   metricName: string;
   windowRange: TimeWindow;
+  streamSource: StreamSource;
   points: MetricPoint[];
   loading: boolean;
   streamStatus: StreamStatus;
@@ -16,6 +17,7 @@ export interface MetricsState {
 const initialState: MetricsState = {
   metricName: 'system.cpu.utilization',
   windowRange: '15m',
+  streamSource: 'gateway',
   points: [],
   loading: true,
   streamStatus: 'connecting',
@@ -31,6 +33,9 @@ export const metricsSlice = createSlice({
     },
     setWindowRange(state, action: PayloadAction<TimeWindow>) {
       state.windowRange = action.payload;
+    },
+    setStreamSource(state, action: PayloadAction<StreamSource>) {
+      state.streamSource = action.payload;
     },
     setLoading(state, action: PayloadAction<boolean>) {
       state.loading = action.payload;
@@ -68,6 +73,7 @@ export const injectedMetricsReducer = metricsSlice.injectInto(rootReducer);
 export const {
   setMetricName,
   setWindowRange,
+  setStreamSource,
   setLoading,
   setBackfill,
   appendSample,

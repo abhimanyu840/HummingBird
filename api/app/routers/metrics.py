@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterable
 from datetime import UTC, datetime
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter, Depends, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
@@ -52,12 +54,65 @@ async def query_metrics(
     )
 
 
+async def _relay_gateway_live_stream(
+    request: Request,
+    tenant_id: str,
+    metric_name: str,
+    host_id: str | None,
+) -> AsyncIterable[ServerSentEvent]:
+    settings = getattr(request.app.state, "settings", None)
+    base_url = getattr(settings, "gateway_live_url", "http://127.0.0.1:4318")
+    internal_key = getattr(settings, "gateway_live_internal_key", "")
+    if not base_url:
+        return
+
+    params: dict[str, str] = {"tenant_id": tenant_id, "metric_name": metric_name}
+    if host_id:
+        params["host_id"] = host_id
+
+    headers: dict[str, str] = {"Accept": "text/event-stream"}
+    if internal_key:
+        headers["X-Internal-Live-Key"] = internal_key
+    elif auth_hdr := request.headers.get("Authorization"):
+        headers["Authorization"] = auth_hdr
+
+    async with (
+        httpx.AsyncClient(timeout=None) as client,
+        client.stream("GET", f"{base_url}/v1/live/stream", params=params, headers=headers) as resp,
+    ):
+        resp.raise_for_status()
+        event_name = "message"
+        data_lines: list[str] = []
+        async for line in resp.aiter_lines():
+            if await request.is_disconnected():
+                return
+            if line == "":
+                if data_lines and event_name == "sample":
+                    raw = "\n".join(data_lines)
+                    try:
+                        payload = json.loads(raw)
+                        yield ServerSentEvent(
+                            data=payload,
+                            event="sample",
+                            id=str(payload.get("timestamp", "")),
+                        )
+                    except json.JSONDecodeError:
+                        pass
+                event_name = "message"
+                data_lines.clear()
+            elif line.startswith("event:"):
+                event_name = line[6:].strip()
+            elif line.startswith("data:"):
+                data_lines.append(line[5:].lstrip())
+
+
 @router.get("/stream", response_class=EventSourceResponse)
 async def stream_metrics(
     request: Request,
     metric_name: str = "system.cpu.utilization",
     host_id: str | None = None,
     since: datetime | None = None,
+    source: Literal["clickhouse", "gateway"] = "clickhouse",
     auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
     storage: TelemetryStorage = Depends(get_telemetry_storage),  # noqa: B008
 ) -> AsyncIterable[ServerSentEvent]:
@@ -67,6 +122,17 @@ async def stream_metrics(
         last_ts = last_ts.replace(tzinfo=UTC)
 
     yield ServerSentEvent(comment="connected")
+
+    if source == "gateway":
+        try:
+            async for evt in _relay_gateway_live_stream(
+                request, str(auth.tenant_id), metric_name, host_id
+            ):
+                yield evt
+            if await request.is_disconnected():
+                return
+        except Exception:
+            yield ServerSentEvent(comment="gateway-unavailable-fallback-clickhouse")
 
     while not await request.is_disconnected():
         samples = await storage.query_samples_since(

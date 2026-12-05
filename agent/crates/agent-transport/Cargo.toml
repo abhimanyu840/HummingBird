@@ -20,6 +20,8 @@ http = [
 otlp = ["http", "dep:opentelemetry-proto"]
 prom-remote-write = ["http", "dep:snap"]
 kafka = ["dep:rskafka"]
+clickhouse-http = ["http"]
+postgres = []
 
 [dependencies]
 prost = "0.14.6"

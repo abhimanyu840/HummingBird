@@ -14,13 +14,19 @@ import {
   useAppDispatch,
   useAppSelector,
 } from '@hummingbird/shell';
-import { fetchMetricsQuery, streamMetrics, type TimeWindow } from './metricsApi';
+import {
+  fetchMetricsQuery,
+  streamMetrics,
+  type StreamSource,
+  type TimeWindow,
+} from './metricsApi';
 import {
   appendSample,
   setBackfill,
   setLoading,
   setMetricName,
   setQueryError,
+  setStreamSource,
   setStreamStatus,
   setWindowRange,
 } from './metricsSlice';
@@ -30,9 +36,17 @@ import { metricsStyles } from './metrics.stylex';
 const METRIC_OPTIONS = [
   { name: 'system.cpu.utilization', unit: '%' },
   { name: 'system.memory.utilization', unit: '%' },
+  { name: 'system.disk.utilization', unit: '%' },
+  { name: 'system.network.rx_bytes_per_sec', unit: 'bytes/s' },
+  { name: 'system.network.tx_bytes_per_sec', unit: 'bytes/s' },
+  { name: 'system.load.1m', unit: 'load' },
 ] as const;
 
 const TIME_WINDOWS: TimeWindow[] = ['15m', '1h', '6h'];
+const STREAM_SOURCES: { id: StreamSource; label: string }[] = [
+  { id: 'gateway', label: 'Live Push' },
+  { id: 'clickhouse', label: 'ClickHouse' },
+];
 
 export function MetricsView() {
   const dispatch = useAppDispatch();
@@ -45,6 +59,7 @@ export function MetricsView() {
   const metricsState = useAppSelector((s) => s.metrics);
   const metricName = metricsState?.metricName ?? METRIC_OPTIONS[0].name;
   const windowRange = metricsState?.windowRange ?? '15m';
+  const streamSource = metricsState?.streamSource ?? 'gateway';
   const points = metricsState?.points ?? [];
   const loading = metricsState?.loading ?? true;
   const streamStatus = metricsState?.streamStatus ?? 'connecting';
@@ -79,7 +94,12 @@ export function MetricsView() {
 
         const lastTimestamp = backfill.at(-1)?.timestamp;
         await streamMetrics(
-          { metric_name: metricName, host_id: trimmedHost, since: lastTimestamp },
+          {
+            metric_name: metricName,
+            host_id: trimmedHost,
+            since: lastTimestamp,
+            source: streamSource,
+          },
           token,
           (sample) => {
             if (active) {
@@ -108,7 +128,7 @@ export function MetricsView() {
       active = false;
       controller.abort();
     };
-  }, [dispatch, metricName, hostId, windowRange, token]);
+  }, [dispatch, metricName, hostId, windowRange, streamSource, token]);
 
   const statusTone =
     streamStatus === 'live' ? 'ok' : streamStatus === 'connecting' ? 'warn' : 'crit';
@@ -155,6 +175,23 @@ export function MetricsView() {
                     onClick={() => dispatch(setWindowRange(w))}
                   >
                     {w}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            <div {...stylex.props(metricsStyles.label)}>
+              <span>Stream</span>
+              <div role="group" aria-label="Stream source" {...stylex.props(metricsStyles.windowRow)}>
+                {STREAM_SOURCES.map((src) => (
+                  <Button
+                    key={src.id}
+                    type="button"
+                    variant={streamSource === src.id ? 'primary' : 'secondary'}
+                    aria-pressed={streamSource === src.id}
+                    onClick={() => dispatch(setStreamSource(src.id))}
+                  >
+                    {src.label}
                   </Button>
                 ))}
               </div>

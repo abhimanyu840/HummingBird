@@ -12,6 +12,8 @@ http = ["agent-transport/http"]
 otlp = ["agent-transport/otlp"]
 prom-remote-write = ["agent-transport/prom-remote-write"]
 kafka = ["agent-transport/kafka"]
+clickhouse-http = ["agent-transport/clickhouse-http"]
+postgres = ["agent-transport/postgres"]
 wasm-checks = ["dep:wasmi"]
 
 [dependencies]

@@ -18,10 +18,15 @@ Deliver accurate, deterministic-first topology correlation and root-cause analys
 - ✓ **TOPO-01, CONN-01, INGEST-04, AI-01, UI-03**: Canonical OTel model + ServiceNow CMDB incremental sync, gateway OTLP gRPC/HTTP + Prometheus remote-write with dual auth, 5m + 2-hop topology alert correlation (`100 -> 2` incidents), and `@hummingbird/mfe-topology` Cytoscape.js + CMDB Diff UI — v1.0 (Phase 4)
 - ✓ **AI-02..03, CONN-02..03, SEC-01**: Deterministic BFS + z-score/EWMA RCA, air-gapped vLLM/Ollama/template RAG with PII masking & citation stripping, Dynatrace + ManageEngine connectors, weighted entity resolution merge/split, OIDC/SAML SSO + RBAC + immutable `audit_logs` trigger, and AI Evidence Drawer + `@hummingbird/mfe-admin` — v1.0 (Phase 5)
 - ✓ **EDGE-01, API-02, DELIV-01..02**: Multi-output Rust agent (`native-grpc`, `file`, `syslog`, `http` default at `2.70 MB` / `7.65 MB` + opt-in `otlp`, `prom-remote-write`, `kafka`), Grafana-compatible PromQL API over ClickHouse rollups, single Helm chart (`standard`/`lite`/`openshift`) validated via `alpine/helm`, and `deploy/airgap/` bundle builder + CycloneDX 1.5 SBOM + 500k/sec soak harness — v1.0 (Phase 6)
+- ✓ **AGENT-V2-01..04**: Fast/slow cadence split + O(N) top-N process scan + CPU/RAM guardrails (`HUMMINGBIRD_MAX_MEM_MB`, `HUMMINGBIRD_MAX_CPU_PCT`), Windows/Linux disk + network + load metrics, optional feature-flagged `clickhouse-http` (`RowBinary`) & `postgres` (`pgwire` v3) direct DB sinks (`2.76 MiB` release binary, zero new crates), and live SSE push streaming (`agent` -> `gateway` `live.Hub` -> `api` relay -> `ui` `Live Push`) — v2.1 (2026-12-06)
 
 ### Active
 
-(None yet — define in `/gsd-new-milestone`)
+- **SAAS-01 (Charcoal SaaS Shell & Design System):** Charcoal-black (`#121417`) dark theme + Alabaster light theme, self-hosted `@fontsource/plus-jakarta-sans` & `@fontsource/jetbrains-mono`, collapsible left rail, `Cmd+K` command palette, tenant/workspace switcher, SSO/token sign-in modal, and Live vs. MNC Pitch Demo mode (`#/overview` default).
+- **SAAS-02 (Connections & Data Sources Backend):** Postgres `00006_saas_connections.sql` (`FORCE ROW LEVEL SECURITY`) + FastAPI `/api/v1/connections/*` & `/api/v1/overview` for DB connections, connector configs, live connection tests, agent enrollment tokens, and AI engine settings.
+- **SAAS-03 (Babylon.js 3D Fleet & Topology Twins):** Tree-shaken `@babylonjs/core` ES6 `BabylonCanvas` with WebGL2/2D fallback & `prefers-reduced-motion`, powering the 3D Fleet Cluster Twin (`#/overview`) and 3D Service/Infrastructure Topology & Blast-Radius Twin (`#/topology`, with 2D Cytoscape toggle).
+- **SAAS-04 (Connections & Data Sources Hub UI):** `@hummingbird/mfe-connections` (`#/connections`) covering Databases & Storage (ClickHouse, Postgres, Valkey, SeaweedFS), Enterprise Connectors & Agentless Collectors, Host Agent Onboarding Wizard, and AI/LLM Engine config.
+- **SAAS-05 (PromQL Studio & Operational MFE Polish):** PromQL query editor in `@hummingbird/mfe-metrics` wired to `api/app/routers/promql.py` + Charcoal SaaS polish, accessible responsive tables, and native `<dialog>`/`popover` drawers across `mfe-hosts`, `mfe-logs`, `mfe-alerts`, `mfe-incidents`, and `mfe-admin`.
 
 ### Out of Scope
 

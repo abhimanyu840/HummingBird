@@ -1,19 +1,19 @@
 ---
 gsd_state_version: "1.0"
-status: Awaiting next milestone
-stopped_at: Verified Phase 6 complete (6/6 phases, 28/28 v1 requirements)
-last_updated: "2026-12-05T19:03:31.211Z"
+status: Milestone v2.0 planned — ready for Phase 7
+stopped_at: Planned v2.0 Enterprise SaaS UI, 3D Topology & Connections Hub (Phases 7–11)
+last_updated: "2026-12-06T01:58:00Z"
 last_activity: 2026-12-06
-last_activity_desc: Milestone v1.0 completed and archived
-state_head: 03682ec07952e8621f6bc97c5e62a271532734f4
+last_activity_desc: Milestone v2.0 researched, designed, and roadmap initialized (Phases 7–11)
+state_head: f6cad0c
 progress:
-  total_phases: 6
-  completed_phases: 6
-  total_plans: 27
-  completed_plans: 27
-  percent: 100
-current_phase: 6
-current_phase_name: Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery
+  total_phases: 5
+  completed_phases: 0
+  total_plans: 0
+  completed_plans: 0
+  percent: 0
+current_phase: 7
+current_phase_name: Charcoal SaaS Design System, App Shell & Auth Experience
 ---
 
 # Project State
@@ -93,6 +93,7 @@ Last activity: 2026-12-06 — Milestone v1.0 completed and archived
 - Phase 4: Added OTel-aligned `connectors/canonical/` and read-only `connectors/servicenow/` (`sys_updated_on` watermark + webhook + `MockServiceNowServer` + FQDN/hostname/IP host merge under RLS); added `gateway/` `DualAuthenticator` (mTLS SPIFFE SAN or SHA-256 Bearer via `resolve_api_token`), OTLP gRPC (`:4317`)/HTTP (`:4318`), and Snappy + `protowire` Prometheus `/api/v1/write`; added Postgres `00004_topology_correlation.sql` (`incident_alerts`, `connector_watermarks` with `FORCE ROW LEVEL SECURITY`), 5m + 2-hop BFS `ai/correlation/`, `api/app/routers/topology.py`, and `@hummingbird/mfe-topology` (`cytoscape@3.35.0`) at `#/topology`; verified `35/35` pytest, `gateway/` `go test ./...`, `ui/` build (`668` modules), and live Compose E2E (`100` alerts -> `2` incidents, `100` `incident_alerts` evidence rows).
 - Phase 5: Added Postgres `00005_rca_resolution_enterprise.sql` (`rca_results`, `entity_source_records`, `entity_merge_links`, `entity_resolution_candidates`, `sso_providers` with `FORCE ROW LEVEL SECURITY` + `trg_audit_logs_immutable`); added read-only `connectors/dynatrace/`, `connectors/manageengine/`, and weighted `connectors/resolution/` (`1.0/0.90/0.85/0.65`, `servicenow > dynatrace > manageengine > agent`); added deterministic upstream BFS + ClickHouse z-score/EWMA `ai/rca/` and PII-masked, citation-verified `ai/llm/` (`VLLMProvider`, `OllamaProvider`, `DeterministicTemplateProvider`, `pgvector` HNSW); added OIDC RS256/ES256 JWT/JWKS + SAML 2.0 XML-DSig (`defusedxml` + `cryptography`), 4-role RBAC, `append_audit_log`, and `rca`/`resolution`/`enterprise` routers; added `AiEvidenceDrawer` (`mfe-incidents`) and `@hummingbird/mfe-admin` (`#/admin`); verified `55/55` pytest, `9/9` vitest, `675`-module Vite build, `rls_test.go` (6/6 live), and offline Compose E2E (`verify-phase5-ai-enterprise.ps1`).
 - Phase 6: Added `dest_id`-partitioned SQLite WAL queues in `agent-buffer` and async `OutputSink` trait in `agent-transport` (default `native-grpc`/`file`/`syslog`/`http` via `hyper` + `tokio-rustls`; opt-in `otlp`, `prom-remote-write` via `snap`, `kafka` via pure-Rust `rskafka`), preserving `2.7 MB` release binary / `7.65 MB` idle `WorkingSet64`; added pure-Python PromQL lexer/parser/compiler (`api/app/promql/`, `api/app/routers/promql.py`) routing to `metrics_samples`/`metrics_1m`/`metrics_5m`/`metrics_1h` with `tenant_id` binding (`27 passed`); added single Helm chart (`deploy/helm/hummingbird/`) for `standard` (Strimzi KRaft), `lite` (no Kafka), and `openshift` (`restricted-v2`) validated via `alpine/helm`; added `deploy/airgap/` bundle builder + CycloneDX 1.5 SBOM + `install-airgap.sh`, `--duration`/`--target-rps` soak mode in `tests/load/` (`6/6` Go tests), and `.github/workflows/ci.yml` Helm/air-gap/all-features gates.
+- v2.1 Agent Power & Optimization (2026-12-06): Split fast (10s) vs. slow (60s process/service) cadences and switched top-N process scan to O(N) `select_nth_unstable_by` without pre-truncate `String` allocations; enforced `HUMMINGBIRD_MAX_MEM_MB` (default `10`) & `HUMMINGBIRD_MAX_CPU_PCT` (default `2.0`) via `self_rss_bytes()`; added Windows (`GetDiskFreeSpaceExW`, `GetIfTable2`) and Linux (`/proc/loadavg`, `/proc/net/dev`) host metrics (`2.73 MiB` default binary); added optional feature-flagged `clickhouse-http` (`RowBinary` + UUIDv5) and `postgres` (`pgwire` v3 + MD5) sinks (`2.76 MiB` binary, zero new crates); added `gateway/` `live.Hub` + `live.TapSink` (`/v1/live/stream`), `api/` `/api/v1/metrics/stream?source=gateway` relay with ClickHouse fallback, and `ui/` `Live Push` toggle + new metric selectors.
 
 ### Pending Todos
 

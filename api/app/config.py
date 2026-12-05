@@ -20,6 +20,8 @@ class Settings:
     ch_db: str
     cors_origins: list[str]
     sse_poll_interval_seconds: float = 1.5
+    gateway_live_url: str = "http://127.0.0.1:4318"
+    gateway_live_internal_key: str = ""
     ai_provider: str = "disabled"
     ai_base_url: str = ""
     ai_model: str = ""
@@ -49,6 +51,10 @@ class Settings:
             sse_poll_interval_seconds=float(
                 os.environ.get("HUMMINGBIRD_SSE_POLL_INTERVAL", "1.5")
             ),
+            gateway_live_url=os.environ.get(
+                "HUMMINGBIRD_GATEWAY_LIVE_URL", "http://127.0.0.1:4318"
+            ).rstrip("/"),
+            gateway_live_internal_key=os.environ.get("HUMMINGBIRD_LIVE_INTERNAL_KEY", ""),
             ai_provider=os.environ.get("HUMMINGBIRD_AI_PROVIDER", "disabled"),
             ai_base_url=os.environ.get("HUMMINGBIRD_AI_BASE_URL", ""),
             ai_model=os.environ.get("HUMMINGBIRD_AI_MODEL", ""),

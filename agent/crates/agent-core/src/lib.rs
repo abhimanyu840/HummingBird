@@ -38,6 +38,13 @@ pub struct OutputConfig {
     pub prom_bearer_token: Option<String>,
     pub kafka_brokers: Vec<String>,
     pub kafka_topic: String,
+    pub clickhouse_url: String,
+    pub clickhouse_database: String,
+    pub clickhouse_user: Option<String>,
+    pub clickhouse_password: Option<String>,
+    pub postgres_dsn: String,
+    pub postgres_metrics_table: String,
+    pub postgres_logs_table: String,
 }
 
 impl Default for OutputConfig {
@@ -58,6 +65,13 @@ impl Default for OutputConfig {
             prom_bearer_token: None,
             kafka_brokers: Vec::new(),
             kafka_topic: "hummingbird.telemetry".to_owned(),
+            clickhouse_url: String::new(),
+            clickhouse_database: "default".to_owned(),
+            clickhouse_user: None,
+            clickhouse_password: None,
+            postgres_dsn: String::new(),
+            postgres_metrics_table: "telemetry_samples".to_owned(),
+            postgres_logs_table: "telemetry_logs".to_owned(),
         }
     }
 }
@@ -73,6 +87,9 @@ pub struct AgentConfig {
     pub client_key_path: PathBuf,
     pub buffer_path: PathBuf,
     pub interval_secs: u64,
+    pub process_interval_ticks: u64,
+    pub max_memory_mb: u64,
+    pub max_cpu_pct: f64,
     pub log_paths: Vec<PathBuf>,
     pub allowed_log_roots: Vec<PathBuf>,
     pub health_check: bool,
@@ -104,6 +121,16 @@ impl AgentConfig {
                 .and_then(|v| v.parse::<u64>().ok())
                 .filter(|&v| v > 0)
                 .unwrap_or(10),
+            process_interval_ticks: env_u64("HUMMINGBIRD_PROCESS_INTERVAL_TICKS", 6),
+            max_memory_mb: std::env::var("HUMMINGBIRD_MAX_MEM_MB")
+                .ok()
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(10),
+            max_cpu_pct: std::env::var("HUMMINGBIRD_MAX_CPU_PCT")
+                .ok()
+                .and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| v.is_finite() && *v >= 0.0)
+                .unwrap_or(2.0),
             log_paths: env_paths("HUMMINGBIRD_LOG_PATHS"),
             allowed_log_roots: env_paths("HUMMINGBIRD_ALLOWED_LOG_ROOTS"),
             health_check: false,
@@ -128,6 +155,16 @@ impl AgentConfig {
                 prom_bearer_token: env_opt("HUMMINGBIRD_PROM_RW_BEARER_TOKEN"),
                 kafka_brokers: env_list("HUMMINGBIRD_KAFKA_BROKERS", &[]),
                 kafka_topic: env_or("HUMMINGBIRD_KAFKA_TOPIC", "hummingbird.telemetry"),
+                clickhouse_url: env_or("HUMMINGBIRD_CLICKHOUSE_URL", ""),
+                clickhouse_database: env_or("HUMMINGBIRD_CLICKHOUSE_DB", "default"),
+                clickhouse_user: env_opt("HUMMINGBIRD_CLICKHOUSE_USER"),
+                clickhouse_password: env_opt("HUMMINGBIRD_CLICKHOUSE_PASSWORD"),
+                postgres_dsn: env_or("HUMMINGBIRD_POSTGRES_DSN", ""),
+                postgres_metrics_table: env_or(
+                    "HUMMINGBIRD_POSTGRES_METRICS_TABLE",
+                    "telemetry_samples",
+                ),
+                postgres_logs_table: env_or("HUMMINGBIRD_POSTGRES_LOGS_TABLE", "telemetry_logs"),
             },
         };
 

@@ -1,12 +1,14 @@
 #![forbid(unsafe_code)]
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use agent_buffer::{BoundedSqliteBuffer, BufferConfig};
 use agent_core::{run_log_tail_once_for, run_once_multi, updater, AgentConfig, TickError};
 use agent_logs::{LogTailer, LogTailerConfig};
-use agent_metrics::SysinfoSource;
+use agent_metrics::{self_rss_bytes, SysinfoSource};
 use agent_transport::OutputSink;
+#[cfg(feature = "clickhouse-http")]
+use agent_transport::{ClickHouseHttpConfig, ClickHouseHttpSink};
 #[cfg(feature = "native-grpc")]
 use agent_transport::{ConfigClient, MtlsConfig, NativeGrpcSink};
 #[cfg(feature = "file")]
@@ -17,6 +19,8 @@ use agent_transport::{HttpSink, HttpSinkConfig};
 use agent_transport::{KafkaSink, KafkaSinkConfig};
 #[cfg(feature = "otlp")]
 use agent_transport::{OtlpSink, OtlpSinkConfig};
+#[cfg(feature = "postgres")]
+use agent_transport::{PostgresSink, PostgresSinkConfig};
 #[cfg(feature = "prom-remote-write")]
 use agent_transport::{PromRemoteWriteConfig, PromRemoteWriteSink};
 #[cfg(feature = "syslog")]
@@ -157,6 +161,35 @@ fn build_sinks(config: &AgentConfig) -> Vec<Box<dyn OutputSink>> {
                     }
                 }
             }
+            #[cfg(feature = "clickhouse-http")]
+            "clickhouse-http" => {
+                if !config.outputs.clickhouse_url.is_empty() {
+                    if let Ok(sink) = ClickHouseHttpSink::new(ClickHouseHttpConfig {
+                        dest_id: "clickhouse-http".to_owned(),
+                        url: config.outputs.clickhouse_url.clone(),
+                        database: config.outputs.clickhouse_database.clone(),
+                        user: config.outputs.clickhouse_user.clone(),
+                        password: config.outputs.clickhouse_password.clone(),
+                        ca_cert_path: config.outputs.http_ca_cert_path.clone(),
+                    }) {
+                        sinks.push(Box::new(sink));
+                    }
+                }
+            }
+            #[cfg(feature = "postgres")]
+            "postgres" => {
+                if !config.outputs.postgres_dsn.is_empty() {
+                    if let Ok(sink) = PostgresSink::new(PostgresSinkConfig {
+                        dest_id: "postgres".to_owned(),
+                        dsn: config.outputs.postgres_dsn.clone(),
+                        metrics_table: config.outputs.postgres_metrics_table.clone(),
+                        logs_table: config.outputs.postgres_logs_table.clone(),
+                        auto_create_tables: true,
+                    }) {
+                        sinks.push(Box::new(sink));
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -187,7 +220,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = updater::cleanup_old_binary(&exe_path);
     }
 
-    let mut metrics = SysinfoSource::new();
+    let mut metrics =
+        SysinfoSource::new().with_process_interval_ticks(config.process_interval_ticks);
     let mut buffer = BoundedSqliteBuffer::open(&config.buffer_path, BufferConfig::default())?;
     let mut sinks = build_sinks(&config);
     let mut poller = RemoteConfigPoller::new(&config);
@@ -236,13 +270,30 @@ async fn run_agent_loop(
                 break;
             }
             _ = interval.tick() => {
-                if let Some(t) = tailer {
-                    let _ = run_log_tail_once_for(config, t, buffer, &dest_refs);
+                let tick_start = Instant::now();
+                let mem_over_cap = config.max_memory_mb > 0
+                    && self_rss_bytes().is_some_and(|rss| rss > config.max_memory_mb * 1024 * 1024);
+
+                if !mem_over_cap {
+                    if let Some(t) = tailer {
+                        let _ = run_log_tail_once_for(config, t, buffer, &dest_refs);
+                    }
                 }
                 let _ = run_once_multi(config, metrics, buffer, sinks).await;
                 tick_count = tick_count.wrapping_add(1);
-                if tick_count % 6 == 1 && config.interval_secs < 60 {
+                if !mem_over_cap && tick_count % 6 == 1 && config.interval_secs < 60 {
                     poller.poll(&config.tenant_id, &config.host_id).await;
+                }
+
+                if config.max_cpu_pct > 0.0 {
+                    let elapsed = tick_start.elapsed();
+                    let budget = Duration::from_secs_f64(
+                        (config.interval_secs as f64) * (config.max_cpu_pct / 100.0),
+                    );
+                    if elapsed > budget {
+                        let backoff = (elapsed - budget).min(Duration::from_secs(5));
+                        tokio::time::sleep(backoff).await;
+                    }
                 }
             }
         }

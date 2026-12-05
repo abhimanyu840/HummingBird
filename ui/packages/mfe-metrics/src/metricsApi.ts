@@ -2,6 +2,7 @@ import { fetchEventSource } from '@microsoft/fetch-event-source';
 
 export type TimeWindow = '15m' | '1h' | '6h';
 export type StreamStatus = 'connecting' | 'live' | 'error';
+export type StreamSource = 'gateway' | 'clickhouse';
 
 export interface MetricPoint {
   timestamp: string;
@@ -21,6 +22,7 @@ export interface MetricsStreamParams {
   metric_name: string;
   host_id?: string;
   since?: string;
+  source?: StreamSource;
 }
 
 interface MetricsQueryResponse {
@@ -79,6 +81,7 @@ export async function streamMetrics(
     metric_name: params.metric_name,
     host_id: params.host_id,
     since: params.since,
+    source: params.source,
   });
 
   onStatus('connecting');

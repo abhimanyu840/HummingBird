@@ -34,13 +34,33 @@ pub trait MetricsSource: Send {
     fn collect(&mut self) -> Result<Vec<CollectedSample>, MetricsError>;
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct HostSnapshot {
+    pub cpu_pct: f64,
+    pub mem_pct: f64,
+    pub disk_used_pct: Option<f64>,
+    pub disk_free_bytes: Option<u64>,
+    pub disk_total_bytes: Option<u64>,
+    pub net_rx_bytes_per_sec: f64,
+    pub net_tx_bytes_per_sec: f64,
+    pub load_1m: Option<f64>,
+}
+
 #[cfg(target_os = "windows")]
 mod platform {
     #![allow(unsafe_code)]
 
     use std::mem::size_of;
+    use std::time::Instant;
 
     use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::NetworkManagement::IpHelper::{
+        FreeMibTable, GetIfTable2, MIB_IF_TABLE2,
+    };
+    use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives,
+    };
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
         TH32CS_SNAPPROCESS,
@@ -58,7 +78,10 @@ mod platform {
         GetSystemTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
-    use super::MetricsError;
+    use super::{HostSnapshot, MetricsError};
+
+    const DRIVE_FIXED_TYPE: u32 = 3;
+    const IF_TYPE_SOFTWARE_LOOPBACK: u32 = 24;
 
     #[derive(Debug, Clone)]
     pub struct ProcessSample {
@@ -92,12 +115,63 @@ mod platform {
 
     pub struct PlatformSource {
         prev_cpu: Option<CpuTimes>,
+        prev_net: Option<(u64, u64, Instant)>,
     }
 
     impl PlatformSource {
         pub fn new() -> Self {
             let prev_cpu = read_cpu_times().ok();
-            Self { prev_cpu }
+            let prev_net = read_net_octets()
+                .ok()
+                .map(|(rx, tx)| (rx, tx, Instant::now()));
+            Self { prev_cpu, prev_net }
+        }
+
+        pub fn sample_host_metrics(&mut self) -> Result<HostSnapshot, MetricsError> {
+            let (cpu_pct, mem_pct) = self.sample_cpu_and_memory()?;
+            let (disk_total_bytes, disk_free_bytes) = read_fixed_disk_space().unwrap_or((0, 0));
+            let disk_used_pct = if disk_total_bytes > 0 {
+                let used = disk_total_bytes.saturating_sub(disk_free_bytes);
+                Some(((used as f64 / disk_total_bytes as f64) * 100.0).clamp(0.0, 100.0))
+            } else {
+                None
+            };
+
+            let (net_rx_bytes_per_sec, net_tx_bytes_per_sec) = self.sample_net_rates();
+
+            Ok(HostSnapshot {
+                cpu_pct,
+                mem_pct,
+                disk_used_pct,
+                disk_free_bytes: (disk_total_bytes > 0).then_some(disk_free_bytes),
+                disk_total_bytes: (disk_total_bytes > 0).then_some(disk_total_bytes),
+                net_rx_bytes_per_sec,
+                net_tx_bytes_per_sec,
+                load_1m: None,
+            })
+        }
+
+        fn sample_net_rates(&mut self) -> (f64, f64) {
+            let Ok((rx, tx)) = read_net_octets() else {
+                return (0.0, 0.0);
+            };
+            let now = Instant::now();
+            let rates = match self.prev_net {
+                Some((prev_rx, prev_tx, prev_t)) => {
+                    let secs = now.duration_since(prev_t).as_secs_f64();
+                    if secs > 0.0 {
+                        (
+                            rx.saturating_sub(prev_rx) as f64 / secs,
+                            tx.saturating_sub(prev_tx) as f64 / secs,
+                        )
+                    } else {
+                        (0.0, 0.0)
+                    }
+                }
+                None => (0.0, 0.0),
+            };
+            self.prev_net = Some((rx, tx, now));
+            rates
         }
 
         pub fn sample_cpu_and_memory(&mut self) -> Result<(f64, f64), MetricsError> {
@@ -128,9 +202,7 @@ mod platform {
             top_n: usize,
             watched_services: &[String],
         ) -> Result<(usize, Vec<ProcessSample>, Vec<ServiceSample>), MetricsError> {
-            let (total_count, mut procs) = enumerate_processes()?;
-            procs.sort_by(|a, b| b.rss_bytes.cmp(&a.rss_bytes));
-            procs.truncate(top_n);
+            let (total_count, procs) = enumerate_processes(top_n)?;
             let services = enumerate_services(watched_services, top_n);
             Ok((total_count, procs, services))
         }
@@ -141,7 +213,7 @@ mod platform {
         String::from_utf16_lossy(&slice[..len])
     }
 
-    fn enumerate_processes() -> Result<(usize, Vec<ProcessSample>), MetricsError> {
+    fn enumerate_processes(top_n: usize) -> Result<(usize, Vec<ProcessSample>), MetricsError> {
         // SAFETY: Creating a process snapshot with TH32CS_SNAPPROCESS requires no pointers.
         let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
         if snap == INVALID_HANDLE_VALUE {
@@ -160,24 +232,51 @@ mod platform {
             return Ok((0, Vec::new()));
         }
 
+        struct RawProc {
+            pid: u32,
+            rss_bytes: u64,
+            exe_file: [u16; 260],
+        }
+
         let mut total = 0usize;
-        let mut list = Vec::new();
+        let mut raw = Vec::with_capacity(256);
         loop {
             total += 1;
             let pid = entry.th32ProcessID;
-            let name = utf16_z_to_string(&entry.szExeFile);
             let rss_bytes = query_process_rss(pid).unwrap_or(0);
-            list.push(ProcessSample {
+            raw.push(RawProc {
                 pid,
-                name,
                 rss_bytes,
+                exe_file: entry.szExeFile,
             });
             // SAFETY: `entry` is initialized and valid for writes.
             if unsafe { Process32NextW(snap, &mut entry) } == 0 {
                 break;
             }
         }
-        Ok((total, list))
+
+        if top_n == 0 || raw.is_empty() {
+            return Ok((total, Vec::new()));
+        }
+        if raw.len() > top_n {
+            raw.select_nth_unstable_by(top_n - 1, |a, b| b.rss_bytes.cmp(&a.rss_bytes));
+            raw.truncate(top_n);
+        }
+        raw.sort_by(|a, b| b.rss_bytes.cmp(&a.rss_bytes));
+
+        let procs = raw
+            .into_iter()
+            .map(|r| ProcessSample {
+                pid: r.pid,
+                name: utf16_z_to_string(&r.exe_file),
+                rss_bytes: r.rss_bytes,
+            })
+            .collect();
+        Ok((total, procs))
+    }
+
+    pub(super) fn self_rss_bytes() -> Option<u64> {
+        query_process_rss(std::process::id())
     }
 
     fn query_process_rss(pid: u32) -> Option<u64> {
@@ -357,11 +456,75 @@ mod platform {
             Ok(0.0)
         }
     }
+
+    fn read_fixed_disk_space() -> Result<(u64, u64), MetricsError> {
+        // SAFETY: GetLogicalDrives takes no pointers and returns a bitmask of drive letters.
+        let mask = unsafe { GetLogicalDrives() };
+        let mut total_all = 0u64;
+        let mut free_all = 0u64;
+
+        for idx in 0..26u32 {
+            if (mask & (1u32 << idx)) == 0 {
+                continue;
+            }
+            let letter = b'A' + (idx as u8);
+            let root: [u16; 4] = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+            // SAFETY: `root` is a null-terminated 4-element UTF-16 drive root path.
+            if unsafe { GetDriveTypeW(root.as_ptr()) } != DRIVE_FIXED_TYPE {
+                continue;
+            }
+            let mut free_avail = 0u64;
+            let mut total_bytes = 0u64;
+            let mut total_free = 0u64;
+            // SAFETY: `root` is valid and all 3 u64 out-pointers are stack-allocated.
+            let ok = unsafe {
+                GetDiskFreeSpaceExW(
+                    root.as_ptr(),
+                    &mut free_avail,
+                    &mut total_bytes,
+                    &mut total_free,
+                )
+            };
+            if ok != 0 {
+                total_all = total_all.saturating_add(total_bytes);
+                free_all = free_all.saturating_add(total_free);
+            }
+        }
+        Ok((total_all, free_all))
+    }
+
+    fn read_net_octets() -> Result<(u64, u64), MetricsError> {
+        let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+        // SAFETY: `table` is a valid out-pointer; Windows allocates it and FreeMibTable frees it.
+        let status = unsafe { GetIfTable2(&mut table) };
+        if status != 0 || table.is_null() {
+            return Err(MetricsError::CollectionError(
+                "GetIfTable2 failed".to_owned(),
+            ));
+        }
+        let (mut rx, mut tx) = (0u64, 0u64);
+        // SAFETY: `table` is non-null and `NumEntries` bounds the `Table` array.
+        unsafe {
+            let num = (*table).NumEntries as usize;
+            let rows = std::slice::from_raw_parts((*table).Table.as_ptr(), num);
+            for row in rows {
+                if row.Type == IF_TYPE_SOFTWARE_LOOPBACK || row.OperStatus != IfOperStatusUp {
+                    continue;
+                }
+                rx = rx.saturating_add(row.InOctets);
+                tx = tx.saturating_add(row.OutOctets);
+            }
+            FreeMibTable(table.cast());
+        }
+        Ok((rx, tx))
+    }
 }
 
 #[cfg(not(target_os = "windows"))]
 mod platform {
-    use super::MetricsError;
+    use std::time::Instant;
+
+    use super::{HostSnapshot, MetricsError};
 
     #[derive(Debug, Clone, Copy, Default)]
     struct ProcCpuTimes {
@@ -371,12 +534,56 @@ mod platform {
 
     pub struct PlatformSource {
         prev_cpu: Option<ProcCpuTimes>,
+        prev_net: Option<(u64, u64, Instant)>,
     }
 
     impl PlatformSource {
         pub fn new() -> Self {
             let prev_cpu = read_proc_stat().ok();
-            Self { prev_cpu }
+            let prev_net = read_proc_net_dev()
+                .ok()
+                .map(|(rx, tx)| (rx, tx, Instant::now()));
+            Self { prev_cpu, prev_net }
+        }
+
+        pub fn sample_host_metrics(&mut self) -> Result<HostSnapshot, MetricsError> {
+            let (cpu_pct, mem_pct) = self.sample_cpu_and_memory()?;
+            let (net_rx_bytes_per_sec, net_tx_bytes_per_sec) = self.sample_net_rates();
+            let load_1m = read_proc_loadavg().ok();
+
+            Ok(HostSnapshot {
+                cpu_pct,
+                mem_pct,
+                disk_used_pct: None,
+                disk_free_bytes: None,
+                disk_total_bytes: None,
+                net_rx_bytes_per_sec,
+                net_tx_bytes_per_sec,
+                load_1m,
+            })
+        }
+
+        fn sample_net_rates(&mut self) -> (f64, f64) {
+            let Ok((rx, tx)) = read_proc_net_dev() else {
+                return (0.0, 0.0);
+            };
+            let now = Instant::now();
+            let rates = match self.prev_net {
+                Some((prev_rx, prev_tx, prev_t)) => {
+                    let secs = now.duration_since(prev_t).as_secs_f64();
+                    if secs > 0.0 {
+                        (
+                            rx.saturating_sub(prev_rx) as f64 / secs,
+                            tx.saturating_sub(prev_tx) as f64 / secs,
+                        )
+                    } else {
+                        (0.0, 0.0)
+                    }
+                }
+                None => (0.0, 0.0),
+            };
+            self.prev_net = Some((rx, tx, now));
+            rates
         }
 
         pub fn sample_cpu_and_memory(&mut self) -> Result<(f64, f64), MetricsError> {
@@ -405,9 +612,7 @@ mod platform {
             top_n: usize,
             watched_services: &[String],
         ) -> Result<(usize, Vec<ProcessSample>, Vec<ServiceSample>), MetricsError> {
-            let (total_count, mut procs) = enumerate_proc_processes()?;
-            procs.sort_by(|a, b| b.rss_bytes.cmp(&a.rss_bytes));
-            procs.truncate(top_n);
+            let (total_count, procs) = enumerate_proc_processes(top_n)?;
             let services = watched_services
                 .iter()
                 .map(|svc| {
@@ -435,9 +640,9 @@ mod platform {
         pub running: bool,
     }
 
-    fn enumerate_proc_processes() -> Result<(usize, Vec<ProcessSample>), MetricsError> {
+    fn enumerate_proc_processes(top_n: usize) -> Result<(usize, Vec<ProcessSample>), MetricsError> {
         let mut total = 0usize;
-        let mut list = Vec::new();
+        let mut raw: Vec<(u32, u64)> = Vec::with_capacity(256);
         let entries = std::fs::read_dir("/proc")
             .map_err(|err| MetricsError::CollectionError(err.to_string()))?;
         for entry in entries.flatten() {
@@ -449,22 +654,38 @@ mod platform {
                 continue;
             };
             total += 1;
-            let comm = std::fs::read_to_string(entry.path().join("comm"))
-                .unwrap_or_else(|_| name_str.to_owned())
-                .trim()
-                .to_owned();
             let rss_bytes = std::fs::read_to_string(entry.path().join("statm"))
                 .ok()
                 .and_then(|s| s.split_whitespace().nth(1)?.parse::<u64>().ok())
                 .map(|pages| pages.saturating_mul(4096))
                 .unwrap_or(0);
-            list.push(ProcessSample {
-                pid,
-                name: comm,
-                rss_bytes,
-            });
+            raw.push((pid, rss_bytes));
         }
-        Ok((total, list))
+
+        if top_n == 0 || raw.is_empty() {
+            return Ok((total, Vec::new()));
+        }
+        if raw.len() > top_n {
+            raw.select_nth_unstable_by(top_n - 1, |a, b| b.1.cmp(&a.1));
+            raw.truncate(top_n);
+        }
+        raw.sort_by(|a, b| b.1.cmp(&a.1));
+
+        let procs = raw
+            .into_iter()
+            .map(|(pid, rss_bytes)| {
+                let comm = std::fs::read_to_string(format!("/proc/{pid}/comm"))
+                    .unwrap_or_else(|_| pid.to_string())
+                    .trim()
+                    .to_owned();
+                ProcessSample {
+                    pid,
+                    name: comm,
+                    rss_bytes,
+                }
+            })
+            .collect();
+        Ok((total, procs))
     }
 
     fn read_proc_stat() -> Result<ProcCpuTimes, MetricsError> {
@@ -515,12 +736,47 @@ mod platform {
             )),
         }
     }
+
+    fn read_proc_loadavg() -> Result<f64, MetricsError> {
+        let content = std::fs::read_to_string("/proc/loadavg")
+            .map_err(|err| MetricsError::CollectionError(err.to_string()))?;
+        content
+            .split_whitespace()
+            .next()
+            .and_then(|v| v.parse::<f64>().ok())
+            .ok_or_else(|| MetricsError::CollectionError("unexpected /proc/loadavg".to_owned()))
+    }
+
+    fn read_proc_net_dev() -> Result<(u64, u64), MetricsError> {
+        let content = std::fs::read_to_string("/proc/net/dev")
+            .map_err(|err| MetricsError::CollectionError(err.to_string()))?;
+        let (mut rx_total, mut tx_total) = (0u64, 0u64);
+        for line in content.lines().skip(2) {
+            let Some((iface, rest)) = line.split_once(':') else {
+                continue;
+            };
+            if iface.trim() == "lo" {
+                continue;
+            }
+            let cols: Vec<u64> = rest
+                .split_whitespace()
+                .filter_map(|v| v.parse::<u64>().ok())
+                .collect();
+            if cols.len() >= 9 {
+                rx_total = rx_total.saturating_add(cols[0]);
+                tx_total = tx_total.saturating_add(cols[8]);
+            }
+        }
+        Ok((rx_total, tx_total))
+    }
 }
 
 pub struct NativeMetricsSource {
     inner: platform::PlatformSource,
     top_n_processes: usize,
     watched_services: Vec<String>,
+    process_interval_ticks: u64,
+    tick_counter: u64,
 }
 
 pub type SysinfoSource = NativeMetricsSource;
@@ -537,7 +793,14 @@ impl NativeMetricsSource {
             inner: platform::PlatformSource::new(),
             top_n_processes: 5,
             watched_services: Vec::new(),
+            process_interval_ticks: 6,
+            tick_counter: 0,
         }
+    }
+
+    pub fn with_process_interval_ticks(mut self, ticks: u64) -> Self {
+        self.process_interval_ticks = ticks.max(1);
+        self
     }
 
     pub fn with_process_and_service_config(
@@ -548,6 +811,8 @@ impl NativeMetricsSource {
             inner: platform::PlatformSource::new(),
             top_n_processes,
             watched_services,
+            process_interval_ticks: 6,
+            tick_counter: 0,
         }
     }
 
@@ -604,30 +869,102 @@ impl MetricsSource for NativeMetricsSource {
             .map_err(|err| MetricsError::ClockError(err.to_string()))?
             .as_millis() as i64;
 
-        let (cpu_pct, mem_pct) = self.inner.sample_cpu_and_memory()?;
+        let snap = self.inner.sample_host_metrics()?;
 
         let mut samples = vec![
             CollectedSample {
                 metric_name: "system.cpu.utilization".to_owned(),
                 unit: "percent".to_owned(),
-                value: cpu_pct,
+                value: snap.cpu_pct,
                 timestamp_ms,
                 labels: HashMap::new(),
             },
             CollectedSample {
                 metric_name: "system.memory.utilization".to_owned(),
                 unit: "percent".to_owned(),
-                value: mem_pct,
+                value: snap.mem_pct,
+                timestamp_ms,
+                labels: HashMap::new(),
+            },
+            CollectedSample {
+                metric_name: "system.network.rx_bytes_per_sec".to_owned(),
+                unit: "bytes/s".to_owned(),
+                value: snap.net_rx_bytes_per_sec,
+                timestamp_ms,
+                labels: HashMap::new(),
+            },
+            CollectedSample {
+                metric_name: "system.network.tx_bytes_per_sec".to_owned(),
+                unit: "bytes/s".to_owned(),
+                value: snap.net_tx_bytes_per_sec,
                 timestamp_ms,
                 labels: HashMap::new(),
             },
         ];
 
-        if let Ok(mut proc_samples) = self.collect_process_and_service_metrics(timestamp_ms) {
-            samples.append(&mut proc_samples);
+        if let Some(disk_pct) = snap.disk_used_pct {
+            samples.push(CollectedSample {
+                metric_name: "system.disk.utilization".to_owned(),
+                unit: "percent".to_owned(),
+                value: disk_pct,
+                timestamp_ms,
+                labels: HashMap::new(),
+            });
+        }
+        if let Some(disk_free) = snap.disk_free_bytes {
+            samples.push(CollectedSample {
+                metric_name: "system.disk.free_bytes".to_owned(),
+                unit: "bytes".to_owned(),
+                value: disk_free as f64,
+                timestamp_ms,
+                labels: HashMap::new(),
+            });
+        }
+        if let Some(disk_total) = snap.disk_total_bytes {
+            samples.push(CollectedSample {
+                metric_name: "system.disk.total_bytes".to_owned(),
+                unit: "bytes".to_owned(),
+                value: disk_total as f64,
+                timestamp_ms,
+                labels: HashMap::new(),
+            });
+        }
+        if let Some(load_1m) = snap.load_1m {
+            samples.push(CollectedSample {
+                metric_name: "system.load.1m".to_owned(),
+                unit: "load".to_owned(),
+                value: load_1m,
+                timestamp_ms,
+                labels: HashMap::new(),
+            });
+        }
+
+        let should_collect_procs = self
+            .tick_counter
+            .is_multiple_of(self.process_interval_ticks);
+        self.tick_counter = self.tick_counter.wrapping_add(1);
+        if should_collect_procs {
+            if let Ok(mut proc_samples) = self.collect_process_and_service_metrics(timestamp_ms) {
+                samples.append(&mut proc_samples);
+            }
         }
 
         Ok(samples)
+    }
+}
+
+/// Returns the current agent process's resident set size (RSS) in bytes, if available.
+pub fn self_rss_bytes() -> Option<u64> {
+    #[cfg(target_os = "windows")]
+    {
+        platform::self_rss_bytes()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        std::fs::read_to_string("/proc/self/statm")
+            .ok()
+            .and_then(|s| s.split_whitespace().nth(1)?.parse::<u64>().ok())
+            .map(|pages| pages.saturating_mul(4096))
     }
 }
 
@@ -677,5 +1014,68 @@ mod tests {
             .filter(|s| s.metric_name == "host.process.memory_bytes")
             .count();
         assert!(proc_mem_count <= 3);
+    }
+
+    #[test]
+    fn fast_slow_cadence_skips_process_scan_on_intermediate_ticks() {
+        let mut source = NativeMetricsSource::new().with_process_interval_ticks(3);
+        let tick0 = source.collect().expect("tick 0");
+        assert!(tick0
+            .iter()
+            .any(|s| s.metric_name == "host.processes.count"));
+
+        let tick1 = source.collect().expect("tick 1");
+        assert!(!tick1
+            .iter()
+            .any(|s| s.metric_name == "host.processes.count"));
+        assert!(tick1
+            .iter()
+            .any(|s| s.metric_name == "system.network.rx_bytes_per_sec"));
+        assert!(tick1
+            .iter()
+            .any(|s| s.metric_name == "system.network.tx_bytes_per_sec"));
+
+        let tick2 = source.collect().expect("tick 2");
+        assert!(!tick2
+            .iter()
+            .any(|s| s.metric_name == "host.processes.count"));
+
+        let tick3 = source.collect().expect("tick 3");
+        assert!(tick3
+            .iter()
+            .any(|s| s.metric_name == "host.processes.count"));
+    }
+
+    #[test]
+    fn emits_disk_and_network_metrics() {
+        let mut source = NativeMetricsSource::new();
+        let samples = source.collect().expect("collect metrics");
+
+        let rx = samples
+            .iter()
+            .find(|s| s.metric_name == "system.network.rx_bytes_per_sec")
+            .expect("net rx present");
+        assert!(rx.value.is_finite() && rx.value >= 0.0);
+
+        let tx = samples
+            .iter()
+            .find(|s| s.metric_name == "system.network.tx_bytes_per_sec")
+            .expect("net tx present");
+        assert!(tx.value.is_finite() && tx.value >= 0.0);
+
+        #[cfg(target_os = "windows")]
+        {
+            let disk = samples
+                .iter()
+                .find(|s| s.metric_name == "system.disk.utilization")
+                .expect("disk utilization present on Windows");
+            assert!(disk.value.is_finite() && (0.0..=100.0).contains(&disk.value));
+        }
+    }
+
+    #[test]
+    fn self_rss_bytes_returns_nonzero() {
+        let rss = self_rss_bytes().expect("self rss available");
+        assert!(rss > 0);
     }
 }

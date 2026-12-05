@@ -1,17 +1,25 @@
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "clickhouse-http")]
+pub mod clickhouse;
 #[cfg(feature = "kafka")]
 pub mod kafka;
 #[cfg(feature = "otlp")]
 pub mod otlp;
+#[cfg(feature = "postgres")]
+pub mod postgres;
 #[cfg(feature = "prom-remote-write")]
 pub mod prom_remote_write;
 pub mod sink;
 
+#[cfg(feature = "clickhouse-http")]
+pub use clickhouse::{ClickHouseHttpConfig, ClickHouseHttpSink};
 #[cfg(feature = "kafka")]
 pub use kafka::{KafkaSink, KafkaSinkConfig};
 #[cfg(feature = "otlp")]
 pub use otlp::{OtlpSink, OtlpSinkConfig};
+#[cfg(feature = "postgres")]
+pub use postgres::{PostgresSink, PostgresSinkConfig};
 #[cfg(feature = "prom-remote-write")]
 pub use prom_remote_write::{PromRemoteWriteConfig, PromRemoteWriteSink};
 #[cfg(feature = "native-grpc")]

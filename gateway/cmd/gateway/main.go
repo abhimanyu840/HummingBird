@@ -18,6 +18,7 @@ import (
 	"github.com/abhimanyu840/HummingBird/gateway/internal/auth"
 	"github.com/abhimanyu840/HummingBird/gateway/internal/config"
 	"github.com/abhimanyu840/HummingBird/gateway/internal/ingest"
+	"github.com/abhimanyu840/HummingBird/gateway/internal/live"
 	"github.com/abhimanyu840/HummingBird/gateway/internal/otlp"
 	"github.com/abhimanyu840/HummingBird/gateway/internal/promwrite"
 	"github.com/abhimanyu840/HummingBird/gateway/internal/sink"
@@ -94,13 +95,16 @@ func main() {
 		}
 	}()
 
+	liveHub := live.NewHub()
+	tappedSink := live.NewTapSink(s, liveHub)
+
 	// 1. Existing mTLS gRPC ingest/config server (:9443).
 	lis, err := net.Listen("tcp", listenAddr)
 	if err != nil {
 		log.Fatalf("listen %s: %v", listenAddr, err)
 	}
 	grpcServer := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsCfg)))
-	ingestv1.RegisterIngestServiceServer(grpcServer, ingest.NewServer(s))
+	ingestv1.RegisterIngestServiceServer(grpcServer, ingest.NewServer(tappedSink))
 	ingestv1.RegisterConfigServiceServer(grpcServer, config.NewServer(nil))
 
 	// 2. OTLP gRPC server (:4317), optional TLS/mTLS or plaintext with Bearer auth.
@@ -120,15 +124,16 @@ func main() {
 		otlpGRPCOpts = append(otlpGRPCOpts, grpc.Creds(credentials.NewTLS(otlpTLSConfig)))
 	}
 	otlpGRPCServer := grpc.NewServer(otlpGRPCOpts...)
-	otlpSrv := otlp.NewServer(dualAuth, s)
+	otlpSrv := otlp.NewServer(dualAuth, tappedSink)
 	metricsv1.RegisterMetricsServiceServer(otlpGRPCServer, otlpSrv.MetricsService())
 	logsv1.RegisterLogsServiceServer(otlpGRPCServer, otlpSrv.LogsService())
 
-	// 3. Combined OTLP HTTP + Prometheus remote-write HTTP server (:4318).
+	// 3. Combined OTLP HTTP + Prometheus remote-write + Live SSE HTTP server (:4318).
 	httpMux := http.NewServeMux()
 	otlpSrv.RegisterHTTP(httpMux)
-	promHandler := promwrite.NewHandler(dualAuth, s)
+	promHandler := promwrite.NewHandler(dualAuth, tappedSink)
 	promHandler.RegisterHTTP(httpMux)
+	liveHub.RegisterHTTP(httpMux, dualAuth)
 	httpMux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
