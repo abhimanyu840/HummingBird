@@ -5,11 +5,18 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	ingestv1 "github.com/abhimanyu840/HummingBird/proto/gen/go/hummingbird/ingest/v1"
 	"github.com/abhimanyu840/HummingBird/storage/writer"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/protobuf/proto"
+)
+
+const (
+	TopicMetrics = "hummingbird.metrics.v1"
+	TopicLogs    = "hummingbird.logs.v1"
+	TopicEvents  = "hummingbird.events.v1"
 )
 
 // Sink abstracts telemetry publication for standard (Kafka) and lite (direct) modes.
@@ -72,15 +79,39 @@ func NewSink(ctx context.Context, cfg Config) (Sink, error) {
 	}
 }
 
-// KafkaSink publishes serialized Protobuf Envelope bytes to Kafka.
+// KafkaSink publishes serialized Protobuf Envelope bytes to Kafka topics by payload type.
 type KafkaSink struct {
 	client *kgo.Client
 	topic  string
 }
 
+// TopicForEnvelope returns the target Kafka topic for an Envelope payload.
+func (k *KafkaSink) TopicForEnvelope(env *ingestv1.Envelope) (string, error) {
+	if env == nil {
+		return "", fmt.Errorf("cannot route nil envelope")
+	}
+	switch env.Payload.(type) {
+	case *ingestv1.Envelope_Metrics:
+		if k != nil && k.topic != "" {
+			return k.topic, nil
+		}
+		return TopicMetrics, nil
+	case *ingestv1.Envelope_Logs:
+		return TopicLogs, nil
+	case *ingestv1.Envelope_Events, *ingestv1.Envelope_Heartbeat:
+		return TopicEvents, nil
+	default:
+		return "", fmt.Errorf("unsupported envelope payload type %T", env.Payload)
+	}
+}
+
 func (k *KafkaSink) Publish(ctx context.Context, env *ingestv1.Envelope) error {
 	if env == nil {
 		return fmt.Errorf("cannot publish nil envelope")
+	}
+	topic, err := k.TopicForEnvelope(env)
+	if err != nil {
+		return err
 	}
 	payload, err := proto.Marshal(env)
 	if err != nil {
@@ -88,19 +119,23 @@ func (k *KafkaSink) Publish(ctx context.Context, env *ingestv1.Envelope) error {
 	}
 
 	rec := &kgo.Record{
-		Topic: k.topic,
+		Topic: topic,
 		Key:   []byte(env.GetTenantId() + ":" + env.GetHostId()),
 		Value: payload,
 	}
 	if err := k.client.ProduceSync(ctx, rec).FirstErr(); err != nil {
-		return fmt.Errorf("produce to Kafka topic %s: %w", k.topic, err)
+		return fmt.Errorf("produce to Kafka topic %s: %w", topic, err)
 	}
 	return nil
 }
 
 func (k *KafkaSink) Close() error {
 	if k.client != nil {
+		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		err := k.client.Flush(flushCtx)
 		k.client.Close()
+		return err
 	}
 	return nil
 }

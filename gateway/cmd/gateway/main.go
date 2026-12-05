@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/abhimanyu840/HummingBird/gateway/internal/config"
 	"github.com/abhimanyu840/HummingBird/gateway/internal/ingest"
 	"github.com/abhimanyu840/HummingBird/gateway/internal/sink"
 	ingestv1 "github.com/abhimanyu840/HummingBird/proto/gen/go/hummingbird/ingest/v1"
@@ -75,6 +76,7 @@ func main() {
 
 	grpcServer := grpc.NewServer(grpc.Creds(credentials.NewTLS(tlsCfg)))
 	ingestv1.RegisterIngestServiceServer(grpcServer, ingest.NewServer(s))
+	ingestv1.RegisterConfigServiceServer(grpcServer, config.NewServer(nil))
 
 	go func() {
 		<-ctx.Done()

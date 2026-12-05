@@ -12,6 +12,8 @@ type noopInserter struct{}
 
 func (noopInserter) InsertSeries(context.Context, []writer.SeriesRow) error  { return nil }
 func (noopInserter) InsertSamples(context.Context, []writer.SampleRow) error { return nil }
+func (noopInserter) InsertLogs(context.Context, []writer.LogRow) error       { return nil }
+func (noopInserter) InsertEvents(context.Context, []writer.EventRow) error   { return nil }
 
 func TestNewSinkSelectsBackend(t *testing.T) {
 	t.Run("kafka backend", func(t *testing.T) {
@@ -70,5 +72,48 @@ func TestLiteSinkPublish(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("LiteSink.Publish failed: %v", err)
+	}
+}
+
+func TestKafkaSinkTopicRouting(t *testing.T) {
+	ks := &KafkaSink{topic: TopicMetrics}
+
+	cases := []struct {
+		name string
+		env  *ingestv1.Envelope
+		want string
+	}{
+		{
+			name: "metrics",
+			env:  &ingestv1.Envelope{Payload: &ingestv1.Envelope_Metrics{Metrics: &ingestv1.MetricBatch{}}},
+			want: TopicMetrics,
+		},
+		{
+			name: "logs",
+			env:  &ingestv1.Envelope{Payload: &ingestv1.Envelope_Logs{Logs: &ingestv1.LogBatch{}}},
+			want: TopicLogs,
+		},
+		{
+			name: "events",
+			env:  &ingestv1.Envelope{Payload: &ingestv1.Envelope_Events{Events: &ingestv1.EventBatch{}}},
+			want: TopicEvents,
+		},
+		{
+			name: "heartbeat",
+			env:  &ingestv1.Envelope{Payload: &ingestv1.Envelope_Heartbeat{Heartbeat: &ingestv1.Heartbeat{}}},
+			want: TopicEvents,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ks.TopicForEnvelope(tc.env)
+			if err != nil {
+				t.Fatalf("TopicForEnvelope(%s) error: %v", tc.name, err)
+			}
+			if got != tc.want {
+				t.Fatalf("got topic %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

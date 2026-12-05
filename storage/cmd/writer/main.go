@@ -25,7 +25,16 @@ func main() {
 	defer cancel()
 
 	brokersEnv := envOrDefault("HUMMINGBIRD_KAFKA_BROKERS", "127.0.0.1:9092")
-	topic := envOrDefault("HUMMINGBIRD_KAFKA_TOPIC", "hummingbird.metrics.v1")
+	topicsEnv := envOrDefault("HUMMINGBIRD_KAFKA_TOPICS", os.Getenv("HUMMINGBIRD_KAFKA_TOPIC"))
+	if topicsEnv == "" {
+		topicsEnv = "hummingbird.metrics.v1,hummingbird.logs.v1,hummingbird.events.v1"
+	}
+	var topics []string
+	for _, t := range strings.Split(topicsEnv, ",") {
+		if trimmed := strings.TrimSpace(t); trimmed != "" {
+			topics = append(topics, trimmed)
+		}
+	}
 	group := envOrDefault("HUMMINGBIRD_KAFKA_GROUP", "hummingbird-writer-v1")
 	chDSN := envOrDefault("HUMMINGBIRD_CH_DSN", "clickhouse://default:dev_ch_pw@127.0.0.1:9000/hummingbird")
 
@@ -41,7 +50,7 @@ func main() {
 	client, err := kgo.NewClient(
 		kgo.SeedBrokers(brokers...),
 		kgo.ConsumerGroup(group),
-		kgo.ConsumeTopics(topic),
+		kgo.ConsumeTopics(topics...),
 		kgo.DisableAutoCommit(),
 	)
 	if err != nil {
@@ -49,7 +58,7 @@ func main() {
 	}
 	defer client.Close()
 
-	log.Printf("storage writer started (brokers=%s topic=%s group=%s)", brokersEnv, topic, group)
+	log.Printf("storage writer started (brokers=%s topics=%v group=%s)", brokersEnv, topics, group)
 
 	for {
 		if ctx.Err() != nil {
@@ -87,17 +96,33 @@ func main() {
 			continue
 		}
 
-		inserted, err := bw.WriteEnvelopes(ctx, envs)
+		// Use a bounded shutdown context if ctx was canceled so in-flight batches drain cleanly.
+		writeCtx := ctx
+		var shutdownCancel context.CancelFunc
+		if ctx.Err() != nil {
+			writeCtx, shutdownCancel = context.WithTimeout(context.Background(), 10*time.Second)
+		}
+
+		inserted, err := bw.WriteEnvelopes(writeCtx, envs)
 		if err != nil {
+			if shutdownCancel != nil {
+				shutdownCancel()
+			}
 			log.Printf("ClickHouse write failed (offsets not committed): %v", err)
 			continue
 		}
 
-		if err := client.CommitUncommittedOffsets(ctx); err != nil {
+		if err := client.CommitUncommittedOffsets(writeCtx); err != nil {
+			if shutdownCancel != nil {
+				shutdownCancel()
+			}
 			log.Printf("commit Kafka offsets failed: %v", err)
 			continue
 		}
-		log.Printf("flushed %d samples from %d envelopes to ClickHouse", inserted, len(envs))
+		if shutdownCancel != nil {
+			shutdownCancel()
+		}
+		log.Printf("flushed %d records from %d envelopes to ClickHouse", inserted, len(envs))
 	}
 }
 

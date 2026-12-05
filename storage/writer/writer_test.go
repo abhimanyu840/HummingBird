@@ -32,6 +32,8 @@ type recordedSample struct {
 type mockInserter struct {
 	series  []recordedSeries
 	samples []recordedSample
+	logs    []LogRow
+	events  []EventRow
 	err     error
 }
 
@@ -67,6 +69,22 @@ func (m *mockInserter) InsertSamples(_ context.Context, rows []SampleRow) error 
 			CounterValue: r.CounterValue,
 		})
 	}
+	return nil
+}
+
+func (m *mockInserter) InsertLogs(_ context.Context, rows []LogRow) error {
+	if m.err != nil {
+		return m.err
+	}
+	m.logs = append(m.logs, rows...)
+	return nil
+}
+
+func (m *mockInserter) InsertEvents(_ context.Context, rows []EventRow) error {
+	if m.err != nil {
+		return m.err
+	}
+	m.events = append(m.events, rows...)
 	return nil
 }
 
@@ -157,5 +175,89 @@ func TestBatchWriterInvalidTenantUUID(t *testing.T) {
 
 	if _, err := bw.WriteEnvelopes(context.Background(), []*ingestv1.Envelope{env}); err == nil {
 		t.Fatal("expected error for invalid tenant_id UUID, got nil")
+	}
+}
+
+func TestBatchWriterWriteLogsEventsAndHeartbeat(t *testing.T) {
+	mock := &mockInserter{}
+	bw := NewBatchWriter(mock)
+
+	ts := time.Date(2026, 12, 5, 11, 0, 0, 0, time.UTC)
+	tenantID := "00000000-0000-0000-0000-000000000001"
+
+	logEnv := &ingestv1.Envelope{
+		TenantId: tenantID,
+		HostId:   "host-01",
+		SentAt:   timestamppb.New(ts),
+		Payload: &ingestv1.Envelope_Logs{
+			Logs: &ingestv1.LogBatch{
+				Records: []*ingestv1.LogRecord{
+					{
+						Timestamp:  timestamppb.New(ts),
+						Severity:   ingestv1.LogSeverity_LOG_SEVERITY_ERROR,
+						Source:     "/var/log/syslog",
+						Body:       "disk full",
+						Attributes: map[string]string{"unit": "systemd"},
+					},
+				},
+			},
+		},
+	}
+
+	eventEnv := &ingestv1.Envelope{
+		TenantId: tenantID,
+		HostId:   "host-01",
+		SentAt:   timestamppb.New(ts),
+		Payload: &ingestv1.Envelope_Events{
+			Events: &ingestv1.EventBatch{
+				Events: []*ingestv1.EventRecord{
+					{
+						EventId:    "evt-1",
+						Timestamp:  timestamppb.New(ts),
+						Source:     "snmp",
+						EventType:  "link_down",
+						Severity:   "critical",
+						Summary:    "eth0 link down",
+						Attributes: map[string]string{"iface": "eth0"},
+					},
+				},
+			},
+		},
+	}
+
+	hbEnv := &ingestv1.Envelope{
+		TenantId: tenantID,
+		HostId:   "host-01",
+		SentAt:   timestamppb.New(ts),
+		Payload: &ingestv1.Envelope_Heartbeat{
+			Heartbeat: &ingestv1.Heartbeat{
+				AgentVersion:  "0.1.0",
+				UptimeSeconds: 120,
+				HostLabels:    map[string]string{"os": "linux"},
+			},
+		},
+	}
+
+	n, err := bw.WriteEnvelopes(context.Background(), []*ingestv1.Envelope{logEnv, eventEnv, hbEnv})
+	if err != nil {
+		t.Fatalf("WriteEnvelopes failed: %v", err)
+	}
+	if n != 3 {
+		t.Fatalf("got count %d, want 3", n)
+	}
+	if len(mock.logs) != 1 {
+		t.Fatalf("got %d logs, want 1", len(mock.logs))
+	}
+	if mock.logs[0].Severity != "error" || mock.logs[0].Body != "disk full" || mock.logs[0].Source != "/var/log/syslog" {
+		t.Fatalf("unexpected log row: %+v", mock.logs[0])
+	}
+	if len(mock.events) != 2 {
+		t.Fatalf("got %d events, want 2", len(mock.events))
+	}
+	if mock.events[0].EventID != "evt-1" || mock.events[0].EventType != "link_down" || mock.events[0].Summary != "eth0 link down" {
+		t.Fatalf("unexpected event row: %+v", mock.events[0])
+	}
+	if mock.events[1].EventType != "heartbeat" || mock.events[1].Severity != "info" {
+		t.Fatalf("unexpected heartbeat event row: %+v", mock.events[1])
 	}
 }

@@ -40,10 +40,36 @@ type SampleRow struct {
 	CounterValue uint64
 }
 
+// LogRow represents a row in ClickHouse logs.
+type LogRow struct {
+	TenantID   uuid.UUID
+	HostID     string
+	Timestamp  time.Time
+	Severity   string
+	Source     string
+	Body       string
+	Attributes map[string]string
+}
+
+// EventRow represents a row in ClickHouse events.
+type EventRow struct {
+	TenantID   uuid.UUID
+	EventID    string
+	HostID     string
+	Timestamp  time.Time
+	Source     string
+	EventType  string
+	Severity   string
+	Summary    string
+	Attributes map[string]string
+}
+
 // BatchInserter abstracts ClickHouse batch insertion for unit testing.
 type BatchInserter interface {
 	InsertSeries(ctx context.Context, rows []SeriesRow) error
 	InsertSamples(ctx context.Context, rows []SampleRow) error
+	InsertLogs(ctx context.Context, rows []LogRow) error
+	InsertEvents(ctx context.Context, rows []EventRow) error
 }
 
 // ClickHouseInserter implements BatchInserter using clickhouse-go/v2 PrepareBatch.
@@ -119,6 +145,56 @@ func (c *ClickHouseInserter) InsertSamples(ctx context.Context, rows []SampleRow
 	return nil
 }
 
+func (c *ClickHouseInserter) InsertLogs(ctx context.Context, rows []LogRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	batch, err := c.conn.PrepareBatch(ctx, "INSERT INTO logs (tenant_id, host_id, timestamp, severity, source, body, attributes)")
+	if err != nil {
+		return fmt.Errorf("prepare logs batch: %w", err)
+	}
+	defer batch.Close()
+
+	for _, r := range rows {
+		attrs := r.Attributes
+		if attrs == nil {
+			attrs = map[string]string{}
+		}
+		if err := batch.Append(r.TenantID, r.HostID, r.Timestamp, r.Severity, r.Source, r.Body, attrs); err != nil {
+			return fmt.Errorf("append logs row: %w", err)
+		}
+	}
+	if err := batch.Send(); err != nil {
+		return fmt.Errorf("send logs batch: %w", err)
+	}
+	return nil
+}
+
+func (c *ClickHouseInserter) InsertEvents(ctx context.Context, rows []EventRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	batch, err := c.conn.PrepareBatch(ctx, "INSERT INTO events (tenant_id, event_id, host_id, timestamp, source, event_type, severity, summary, attributes)")
+	if err != nil {
+		return fmt.Errorf("prepare events batch: %w", err)
+	}
+	defer batch.Close()
+
+	for _, r := range rows {
+		attrs := r.Attributes
+		if attrs == nil {
+			attrs = map[string]string{}
+		}
+		if err := batch.Append(r.TenantID, r.EventID, r.HostID, r.Timestamp, r.Source, r.EventType, r.Severity, r.Summary, attrs); err != nil {
+			return fmt.Errorf("append events row: %w", err)
+		}
+	}
+	if err := batch.Send(); err != nil {
+		return fmt.Errorf("send events batch: %w", err)
+	}
+	return nil
+}
+
 // ComputeSeriesID derives a deterministic UUIDv5 from tenant, host, metric name, and sorted labels.
 func ComputeSeriesID(tenantID, hostID, metricName string, labels map[string]string) uuid.UUID {
 	var b strings.Builder
@@ -163,7 +239,7 @@ func NewBatchWriter(inserter BatchInserter) *BatchWriter {
 	}
 }
 
-// WriteEnvelopes converts metric Envelopes into ClickHouse series and sample batches.
+// WriteEnvelopes converts metric, log, event, and heartbeat Envelopes into ClickHouse batches.
 func (w *BatchWriter) WriteEnvelopes(ctx context.Context, envs []*ingestv1.Envelope) (int, error) {
 	if len(envs) == 0 {
 		return 0, nil
@@ -171,6 +247,8 @@ func (w *BatchWriter) WriteEnvelopes(ctx context.Context, envs []*ingestv1.Envel
 
 	var seriesRows []SeriesRow
 	var sampleRows []SampleRow
+	var logRows []LogRow
+	var eventRows []EventRow
 	batchSeen := make(map[uuid.UUID]struct{})
 	now := time.Now().UTC()
 
@@ -183,50 +261,104 @@ func (w *BatchWriter) WriteEnvelopes(ctx context.Context, envs []*ingestv1.Envel
 			return 0, fmt.Errorf("invalid tenant_id %q: %w", env.GetTenantId(), err)
 		}
 
-		mb := env.GetMetrics()
-		if mb == nil {
-			continue
+		envTS := now
+		if env.GetSentAt() != nil {
+			envTS = env.GetSentAt().AsTime().UTC()
 		}
 
-		for _, s := range mb.GetSamples() {
-			if s == nil {
-				continue
-			}
-			seriesID := ComputeSeriesID(tenantUUID.String(), env.GetHostId(), s.GetMetricName(), s.GetLabels())
-
-			if !w.isSeriesSeen(seriesID) {
-				if _, ok := batchSeen[seriesID]; !ok {
-					batchSeen[seriesID] = struct{}{}
-					labelsCopy := make(map[string]string, len(s.GetLabels()))
-					for k, v := range s.GetLabels() {
-						labelsCopy[k] = v
-					}
-					seriesRows = append(seriesRows, SeriesRow{
-						TenantID:   tenantUUID,
-						SeriesID:   seriesID,
-						HostID:     env.GetHostId(),
-						MetricName: s.GetMetricName(),
-						Unit:       s.GetUnit(),
-						Kind:       metricKindString(s.GetKind()),
-						Labels:     labelsCopy,
-						UpdatedAt:  now,
-					})
+		if mb := env.GetMetrics(); mb != nil {
+			for _, s := range mb.GetSamples() {
+				if s == nil {
+					continue
 				}
-			}
+				seriesID := ComputeSeriesID(tenantUUID.String(), env.GetHostId(), s.GetMetricName(), s.GetLabels())
 
-			ts := now
-			if s.GetTimestamp() != nil {
-				ts = s.GetTimestamp().AsTime().UTC()
-			} else if env.GetSentAt() != nil {
-				ts = env.GetSentAt().AsTime().UTC()
-			}
+				if !w.isSeriesSeen(seriesID) {
+					if _, ok := batchSeen[seriesID]; !ok {
+						batchSeen[seriesID] = struct{}{}
+						seriesRows = append(seriesRows, SeriesRow{
+							TenantID:   tenantUUID,
+							SeriesID:   seriesID,
+							HostID:     env.GetHostId(),
+							MetricName: s.GetMetricName(),
+							Unit:       s.GetUnit(),
+							Kind:       metricKindString(s.GetKind()),
+							Labels:     copyStringMap(s.GetLabels()),
+							UpdatedAt:  now,
+						})
+					}
+				}
 
-			sampleRows = append(sampleRows, SampleRow{
-				TenantID:     tenantUUID,
-				SeriesID:     seriesID,
-				Timestamp:    ts,
-				Value:        s.GetValue(),
-				CounterValue: s.GetCounterValue(),
+				ts := envTS
+				if s.GetTimestamp() != nil {
+					ts = s.GetTimestamp().AsTime().UTC()
+				}
+
+				sampleRows = append(sampleRows, SampleRow{
+					TenantID:     tenantUUID,
+					SeriesID:     seriesID,
+					Timestamp:    ts,
+					Value:        s.GetValue(),
+					CounterValue: s.GetCounterValue(),
+				})
+			}
+		}
+
+		if lb := env.GetLogs(); lb != nil {
+			for _, r := range lb.GetRecords() {
+				if r == nil {
+					continue
+				}
+				ts := envTS
+				if r.GetTimestamp() != nil {
+					ts = r.GetTimestamp().AsTime().UTC()
+				}
+				logRows = append(logRows, LogRow{
+					TenantID:   tenantUUID,
+					HostID:     env.GetHostId(),
+					Timestamp:  ts,
+					Severity:   logSeverityString(r.GetSeverity()),
+					Source:     r.GetSource(),
+					Body:       r.GetBody(),
+					Attributes: copyStringMap(r.GetAttributes()),
+				})
+			}
+		}
+
+		if eb := env.GetEvents(); eb != nil {
+			for _, e := range eb.GetEvents() {
+				if e == nil {
+					continue
+				}
+				ts := envTS
+				if e.GetTimestamp() != nil {
+					ts = e.GetTimestamp().AsTime().UTC()
+				}
+				eventRows = append(eventRows, EventRow{
+					TenantID:   tenantUUID,
+					EventID:    e.GetEventId(),
+					HostID:     env.GetHostId(),
+					Timestamp:  ts,
+					Source:     e.GetSource(),
+					EventType:  e.GetEventType(),
+					Severity:   e.GetSeverity(),
+					Summary:    e.GetSummary(),
+					Attributes: copyStringMap(e.GetAttributes()),
+				})
+			}
+		}
+
+		if hb := env.GetHeartbeat(); hb != nil {
+			eventRows = append(eventRows, EventRow{
+				TenantID:   tenantUUID,
+				EventID:    fmt.Sprintf("hb-%s-%d", env.GetHostId(), envTS.UnixMilli()),
+				HostID:     env.GetHostId(),
+				Timestamp:  envTS,
+				Source:     "agent",
+				EventType:  "heartbeat",
+				Severity:   "info",
+				Summary:    fmt.Sprintf("heartbeat version=%s uptime=%ds", hb.GetAgentVersion(), hb.GetUptimeSeconds()),
+				Attributes: copyStringMap(hb.GetHostLabels()),
 			})
 		}
 	}
@@ -244,7 +376,19 @@ func (w *BatchWriter) WriteEnvelopes(ctx context.Context, envs []*ingestv1.Envel
 		}
 	}
 
-	return len(sampleRows), nil
+	if len(logRows) > 0 {
+		if err := w.inserter.InsertLogs(ctx, logRows); err != nil {
+			return 0, err
+		}
+	}
+
+	if len(eventRows) > 0 {
+		if err := w.inserter.InsertEvents(ctx, eventRows); err != nil {
+			return 0, err
+		}
+	}
+
+	return len(sampleRows) + len(logRows) + len(eventRows), nil
 }
 
 func (w *BatchWriter) isSeriesSeen(id uuid.UUID) bool {
@@ -274,4 +418,31 @@ func metricKindString(k ingestv1.MetricKind) string {
 	default:
 		return "unspecified"
 	}
+}
+
+func logSeverityString(s ingestv1.LogSeverity) string {
+	switch s {
+	case ingestv1.LogSeverity_LOG_SEVERITY_TRACE:
+		return "trace"
+	case ingestv1.LogSeverity_LOG_SEVERITY_DEBUG:
+		return "debug"
+	case ingestv1.LogSeverity_LOG_SEVERITY_INFO:
+		return "info"
+	case ingestv1.LogSeverity_LOG_SEVERITY_WARN:
+		return "warn"
+	case ingestv1.LogSeverity_LOG_SEVERITY_ERROR:
+		return "error"
+	case ingestv1.LogSeverity_LOG_SEVERITY_FATAL:
+		return "fatal"
+	default:
+		return "unspecified"
+	}
+}
+
+func copyStringMap(src map[string]string) map[string]string {
+	dst := make(map[string]string, len(src))
+	for k, v := range src {
+		dst[k] = v
+	}
+	return dst
 }

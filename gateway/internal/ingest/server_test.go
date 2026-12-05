@@ -142,4 +142,56 @@ func TestIngestBatchAuthAndPublish(t *testing.T) {
 			t.Fatalf("expected 0 published envelopes, got %d", len(spy.published))
 		}
 	})
+
+	t.Run("accepts LogBatch and EventBatch payloads", func(t *testing.T) {
+		spy := &spySink{}
+		srv := NewServer(spy)
+		ctx := mTLSPeerCtx(tenantA, hostA)
+
+		resp, err := srv.IngestBatch(ctx, &ingestv1.IngestBatchRequest{
+			BatchId: "b-logs",
+			Envelope: &ingestv1.Envelope{
+				TenantId: tenantA,
+				HostId:   hostA,
+				Payload: &ingestv1.Envelope_Logs{
+					Logs: &ingestv1.LogBatch{
+						Records: []*ingestv1.LogRecord{
+							{Body: "line 1"},
+							{Body: "line 2"},
+						},
+					},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("IngestBatch logs failed: %v", err)
+		}
+		if resp.GetAcceptedCount() != 1 {
+			t.Fatalf("got accepted_count %d, want 1", resp.GetAcceptedCount())
+		}
+
+		resp2, err := srv.IngestBatch(ctx, &ingestv1.IngestBatchRequest{
+			BatchId: "b-events",
+			Envelope: &ingestv1.Envelope{
+				TenantId: tenantA,
+				HostId:   hostA,
+				Payload: &ingestv1.Envelope_Events{
+					Events: &ingestv1.EventBatch{
+						Events: []*ingestv1.EventRecord{
+							{EventId: "e1", Summary: "up"},
+						},
+					},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("IngestBatch events failed: %v", err)
+		}
+		if resp2.GetAcceptedCount() != 1 {
+			t.Fatalf("got accepted_count %d, want 1", resp2.GetAcceptedCount())
+		}
+		if len(spy.published) != 2 {
+			t.Fatalf("expected 2 published envelopes, got %d", len(spy.published))
+		}
+	})
 }
