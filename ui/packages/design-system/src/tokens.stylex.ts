@@ -1,39 +1,41 @@
 import * as stylex from '@stylexjs/stylex';
 
 export const tokens = stylex.defineVars({
-  bgCanvas: '#090d16',
-  bgSurface: '#111827',
-  bgSurfaceElevated: '#162032',
-  bgSurfaceHover: '#1d293d',
-  bgInput: '#0d1422',
-  bgSkeletonBase: '#172030',
-  bgSkeletonHighlight: '#24324a',
+  bgCanvas: '#121417',
+  bgSurface: '#181B20',
+  bgSurfaceElevated: '#1E2228',
+  bgSurfaceHover: '#262B33',
+  bgInput: '#0F1114',
+  bgSkeletonBase: '#1E2228',
+  bgSkeletonHighlight: '#2A2F38',
 
-  borderSubtle: '#1f2937',
-  borderStrong: '#334155',
+  borderSubtle: '#2A2F38',
+  borderStrong: '#3A414D',
 
-  textPrimary: '#f1f5f9',
-  textSecondary: '#cbd5e1',
-  textMuted: '#94a3b8',
-  textOnAccent: '#04121d',
+  textPrimary: '#F3F5F7',
+  textSecondary: '#B8C0CC',
+  textMuted: '#8B94A3',
+  textOnAccent: '#04121D',
 
-  accentPrimary: '#38bdf8',
-  accentPrimaryHover: '#7dd3fc',
-  accentSoft: 'rgba(56, 189, 248, 0.14)',
+  accentPrimary: '#14B8A6',
+  accentPrimaryHover: '#2DD4BF',
+  accentSoft: 'rgba(20, 184, 166, 0.14)',
+  accentSecondary: '#3B82F6',
+  accentSecondarySoft: 'rgba(59, 130, 246, 0.14)',
 
-  statusOk: '#10b981',
+  statusOk: '#10B981',
   statusOkSoft: 'rgba(16, 185, 129, 0.14)',
-  statusWarn: '#f59e0b',
+  statusWarn: '#F59E0B',
   statusWarnSoft: 'rgba(245, 158, 11, 0.15)',
-  statusCrit: '#ef4444',
+  statusCrit: '#EF4444',
   statusCritSoft: 'rgba(239, 68, 68, 0.15)',
 
-  chartGrid: '#1e293b',
-  chartAxis: '#475569',
-  chartTooltipBg: '#0f172a',
+  chartGrid: '#242933',
+  chartAxis: '#64748B',
+  chartTooltipBg: '#1E2228',
 
   fontSans:
-    'Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    '"Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   fontMono:
     '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
 
