@@ -3,5 +3,5 @@ name = "agent-metrics"
 version = "0.1.0"
 edition = "2021"
 
-[dependencies]
-sysinfo = { version = "0.38.4", default-features = false, features = ["system"] }
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_System_SystemInformation", "Win32_System_Threading"] }
