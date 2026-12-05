@@ -54,6 +54,7 @@ jobs:
           cache-dependency-path: |
             proto/gen/go/go.sum
             storage/go.sum
+            gateway/go.sum
 
       - name: Vet and test proto/gen/go
         working-directory: proto/gen/go
@@ -66,6 +67,12 @@ jobs:
         run: |
           go vet ./...
           go test -short -race -v ./...
+
+      - name: Vet and test gateway
+        working-directory: gateway
+        run: |
+          go vet ./...
+          go test -race -v ./...
 
   storage-integration:
     name: Storage Integration (ClickHouse + PostgreSQL RLS)
@@ -160,7 +167,7 @@ jobs:
           pytest
 
   ui:
-    name: Frontend UI (npm ci, lint, test)
+    name: Frontend UI (npm ci, lint, test, build)
     if: hashFiles('ui/package.json') != ''
     runs-on: ubuntu-latest
     steps:
@@ -174,9 +181,10 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
 
-      - name: Install, lint, and test
+      - name: Install, lint, test, and build
         working-directory: ui
         run: |
           npm ci
           npm run lint
           npm test
+          npm run build
