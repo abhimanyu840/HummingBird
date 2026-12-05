@@ -1,0 +1,44 @@
+apiVersion: hummingbird.io/v1
+kind: AirgapModelCatalog
+metadata:
+  name: hummingbird-gguf-models
+  runtime:
+    primary: vllm-v0.34.0
+    cpuFallback: ollama-v0.40.x
+
+hardwareBaselines:
+  cpuOnly:
+    minRamGB: 16
+    recommendedRamGB: 32
+    maxConcurrentInferences: 2
+    note: "Runs Q4_K_M 7B/8B GGUF models via Ollama CPU fallback"
+  gpuSingle:
+    minVramGB: 16
+    recommendedVramGB: 24
+    maxConcurrentInferences: 16
+    note: "Runs 8B-14B Q4_K_M or AWQ models via vLLM v0.34.0"
+
+models:
+  - id: rca-summarizer-8b
+    family: llama-3.1-8b-instruct
+    format: gguf
+    quantization: Q4_K_M
+    filename: llama-3.1-8b-instruct.Q4_K_M.gguf
+    approxSizeBytes: 4920739200
+    minRamGB: 8
+    minVramGB: 6
+    purpose: "Deterministic RCA incident summarization & cited evidence explanation"
+    sha256: "VERIFY_ON_DOWNLOAD_REPLACE_BEFORE_AIRGAP_SHIP"
+    required: true
+
+  - id: embed-nomic-v1.5
+    family: nomic-embed-text-v1.5
+    format: gguf
+    quantization: Q8_0
+    filename: nomic-embed-text-v1.5.Q8_0.gguf
+    approxSizeBytes: 146000000
+    minRamGB: 1
+    minVramGB: 1
+    purpose: "Air-gapped pgvector runbook & past-incident RAG embeddings (768-dim)"
+    sha256: "VERIFY_ON_DOWNLOAD_REPLACE_BEFORE_AIRGAP_SHIP"
+    required: true

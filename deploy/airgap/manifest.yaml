@@ -1,0 +1,90 @@
+apiVersion: hummingbird.io/v1
+kind: AirgapBundleManifest
+metadata:
+  name: hummingbird-airgap-bundle
+  version: "0.1.0"
+  appVersion: "0.1.0"
+  targetInstallMinutes: 30
+
+helmChart:
+  path: deploy/helm/hummingbird
+  name: hummingbird
+  version: "0.1.0"
+  profiles:
+    - standard
+    - lite
+    - openshift
+
+ociImages:
+  infrastructure:
+    - name: apache/kafka
+      image: docker.io/apache/kafka:4.3.2
+      profile: standard
+      tarball: images/kafka-4.3.2.tar
+    - name: clickhouse/clickhouse-server
+      image: docker.io/clickhouse/clickhouse-server:26.8.55-alpine
+      profile: all
+      tarball: images/clickhouse-server-26.8.55-alpine.tar
+    - name: pgvector/pgvector
+      image: docker.io/pgvector/pgvector:0.8.7-pg19-trixie
+      profile: all
+      tarball: images/pgvector-0.8.7-pg19-trixie.tar
+    - name: valkey/valkey
+      image: docker.io/valkey/valkey:9.2.1-alpine
+      profile: all
+      tarball: images/valkey-9.2.1-alpine.tar
+    - name: chrislusf/seaweedfs
+      image: docker.io/chrislusf/seaweedfs:4.56
+      profile: standard
+      tarball: images/seaweedfs-4.56.tar
+  hummingbird:
+    - name: hummingbird/gateway
+      image: hummingbird/gateway:0.1.0
+      profile: all
+      tarball: images/hummingbird-gateway-0.1.0.tar
+    - name: hummingbird/storage-writer
+      image: hummingbird/storage-writer:0.1.0
+      profile: all
+      tarball: images/hummingbird-storage-writer-0.1.0.tar
+    - name: hummingbird/collectors
+      image: hummingbird/collectors:0.1.0
+      profile: all
+      tarball: images/hummingbird-collectors-0.1.0.tar
+    - name: hummingbird/api
+      image: hummingbird/api:0.1.0
+      profile: all
+      tarball: images/hummingbird-api-0.1.0.tar
+    - name: hummingbird/ui
+      image: hummingbird/ui:0.1.0
+      profile: all
+      tarball: images/hummingbird-ui-0.1.0.tar
+
+languageCaches:
+  pythonWheels:
+    requirementsFile: api/requirements.txt
+    targetDir: caches/python-wheels
+  cargoVendor:
+    manifestPath: agent/Cargo.toml
+    lockfile: agent/Cargo.lock
+    targetDir: caches/cargo-vendor
+  goModules:
+    modFiles:
+      - proto/gen/go/go.mod
+      - storage/go.mod
+      - gateway/go.mod
+      - collectors/go.mod
+      - tests/go.mod
+    targetDir: caches/go-mod-cache
+  npmPackages:
+    lockfile: ui/package-lock.json
+    targetDir: caches/npm-cache
+
+aiModels:
+  manifest: gguf-models.yaml
+  targetDir: models/gguf
+
+supplyChain:
+  sbom: sbom.cdx.json
+  sbomFormat: CycloneDX-1.5-JSON
+  checksums: checksums.sha256
+  checksumAlgorithm: SHA-256
