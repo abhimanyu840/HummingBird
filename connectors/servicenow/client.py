@@ -1,0 +1,297 @@
+"""Async ServiceNow Table API client with watermark pagination, 429 backoff, and SSRF guard."""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import logging
+import random
+import socket
+from collections.abc import Awaitable, Callable
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+from pydantic import BaseModel, Field
+
+logger = logging.getLogger("hummingbird.connectors.servicenow")
+
+DEFAULT_CI_FIELDS: tuple[str, ...] = (
+    "sys_id",
+    "name",
+    "fqdn",
+    "host_name",
+    "ip_address",
+    "sys_class_name",
+    "operational_status",
+    "sys_updated_on",
+)
+
+DEFAULT_REL_FIELDS: tuple[str, ...] = (
+    "sys_id",
+    "parent",
+    "child",
+    "type",
+    "sys_updated_on",
+)
+
+
+class ServiceNowSSRFError(ValueError):
+    """Raised when a ServiceNow instance URL fails SSRF validation."""
+
+
+class ServiceNowClientError(RuntimeError):
+    """Raised when ServiceNow Table API requests fail after retries."""
+
+
+def _validate_instance_url(url: str, *, allow_private: bool) -> str:
+    """Validate ServiceNow instance_url using api/app/ssrf.py or an equivalent fallback."""
+    try:
+        from app.ssrf import SSRFValidationError, validate_webhook_url  # type: ignore[import-not-found]
+    except ImportError:
+        try:
+            from api.app.ssrf import (  # type: ignore[import-not-found]
+                SSRFValidationError,
+                validate_webhook_url,
+            )
+        except ImportError:
+            return _fallback_validate_url(url, allow_private=allow_private)
+
+    try:
+        return validate_webhook_url(url, allow_private=allow_private)
+    except SSRFValidationError as exc:
+        raise ServiceNowSSRFError(str(exc)) from exc
+
+
+def _fallback_validate_url(url: str, *, allow_private: bool) -> str:
+    raw = (url or "").strip()
+    if not raw:
+        raise ServiceNowSSRFError("ServiceNow instance URL is required")
+    parsed = urlparse(raw)
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https"):
+        raise ServiceNowSSRFError(f"Unsupported ServiceNow URL scheme {scheme!r}")
+    hostname = parsed.hostname
+    if not hostname:
+        raise ServiceNowSSRFError("ServiceNow URL must include a hostname")
+    if allow_private:
+        return raw
+    port = parsed.port or (443 if scheme == "https" else 80)
+    try:
+        addr_infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise ServiceNowSSRFError(
+            f"Unable to resolve ServiceNow hostname {hostname!r}: {exc}"
+        ) from exc
+    if not addr_infos:
+        raise ServiceNowSSRFError(f"No DNS records returned for {hostname!r}")
+    for info in addr_infos:
+        ip_str = info[4][0].split("%", 1)[0]
+        ip_obj = ipaddress.ip_address(ip_str)
+        if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+            ip_obj = ip_obj.ipv4_mapped
+        if (
+            ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_private
+            or ip_obj.is_unspecified
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+        ):
+            raise ServiceNowSSRFError(
+                f"ServiceNow target {hostname!r} resolves to disallowed IP {ip_obj}"
+            )
+    return raw
+
+
+class ServiceNowConfig(BaseModel):
+    """Configuration for read-only ServiceNow CMDB polling."""
+
+    instance_url: str = Field(min_length=1)
+    bearer_token: str | None = Field(default=None, repr=False)
+    username: str | None = None
+    password: str | None = Field(default=None, repr=False)
+    allow_private: bool = False
+    timeout_seconds: float = Field(default=15.0, gt=0.0, le=120.0)
+    max_retries: int = Field(default=3, ge=0, le=10)
+    max_retry_sleep_seconds: float = Field(default=10.0, gt=0.0, le=60.0)
+    page_limit: int = Field(default=500, ge=1, le=1000)
+    max_pages: int = Field(default=100, ge=1, le=1000)
+
+
+class ServiceNowClient:
+    """Async read-only client for ServiceNow Table API."""
+
+    def __init__(
+        self,
+        config: ServiceNowConfig,
+        *,
+        transport: httpx.AsyncBaseTransport | None = None,
+        sleep_fn: Callable[[float], Awaitable[None]] | None = None,
+    ) -> None:
+        self.config = config
+        self._base_url = _validate_instance_url(
+            config.instance_url,
+            allow_private=config.allow_private,
+        ).rstrip("/")
+        self._transport = transport
+        self._sleep = sleep_fn or asyncio.sleep
+        self._client: httpx.AsyncClient | None = None
+
+    async def __aenter__(self) -> ServiceNowClient:
+        headers: dict[str, str] = {"Accept": "application/json"}
+        if self.config.bearer_token:
+            headers["Authorization"] = f"Bearer {self.config.bearer_token}"
+
+        auth: tuple[str, str] | None = None
+        if not self.config.bearer_token and self.config.username and self.config.password:
+            auth = (self.config.username, self.config.password)
+
+        self._client = httpx.AsyncClient(
+            base_url=self._base_url,
+            headers=headers,
+            auth=auth,
+            timeout=self.config.timeout_seconds,
+            transport=self._transport,
+        )
+        return self
+
+    async def __aexit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
+
+    def _compute_retry_delay(self, response: httpx.Response, attempt: int) -> float:
+        retry_after_raw = response.headers.get("Retry-After")
+        base_delay: float | None = None
+        if retry_after_raw is not None:
+            try:
+                parsed = float(retry_after_raw.strip())
+                if parsed >= 0.0:
+                    base_delay = parsed
+            except ValueError:
+                base_delay = None
+
+        if base_delay is None:
+            base_delay = 0.5 * (2**attempt)
+
+        jitter = random.uniform(0.0, 0.25)
+        return min(base_delay + jitter, self.config.max_retry_sleep_seconds)
+
+    async def _get_with_retry(
+        self,
+        path: str,
+        params: dict[str, str | int],
+    ) -> list[dict[str, Any]]:
+        if self._client is None:
+            raise RuntimeError("ServiceNowClient must be used as an async context manager")
+
+        for attempt in range(self.config.max_retries + 1):
+            response = await self._client.get(path, params=params)
+            if response.status_code == 429:
+                if attempt >= self.config.max_retries:
+                    raise ServiceNowClientError(
+                        f"ServiceNow rate limit exceeded after {self.config.max_retries} retries"
+                    )
+                delay = self._compute_retry_delay(response, attempt)
+                logger.warning(
+                    "ServiceNow HTTP 429 on %s; retrying in %.2fs (attempt %d/%d)",
+                    path,
+                    delay,
+                    attempt + 1,
+                    self.config.max_retries,
+                )
+                await self._sleep(delay)
+                continue
+
+            if response.status_code >= 500 and attempt < self.config.max_retries:
+                delay = min(0.5 * (2**attempt), self.config.max_retry_sleep_seconds)
+                logger.warning(
+                    "ServiceNow HTTP %d on %s; retrying in %.2fs",
+                    response.status_code,
+                    path,
+                    delay,
+                )
+                await self._sleep(delay)
+                continue
+
+            response.raise_for_status()
+            payload = response.json()
+            result = payload.get("result", [])
+            if not isinstance(result, list):
+                raise ServiceNowClientError(
+                    "Unexpected ServiceNow response: 'result' is not a list"
+                )
+            return [row for row in result if isinstance(row, dict)]
+
+        raise ServiceNowClientError("ServiceNow request failed")
+
+    async def fetch_table_incremental(
+        self,
+        table: str,
+        watermark: str | None = None,
+        *,
+        fields: tuple[str, ...] | list[str] | None = None,
+        limit: int | None = None,
+        max_pages: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch rows incrementally from /api/now/table/{table} using sys_updated_on watermark."""
+        page_size = min(limit or self.config.page_limit, 1000)
+        page_cap = max_pages or self.config.max_pages
+
+        query = (
+            f"sys_updated_on>={watermark}^ORDERBYsys_updated_on"
+            if watermark
+            else "ORDERBYsys_updated_on"
+        )
+
+        rows: list[dict[str, Any]] = []
+        offset = 0
+        for _ in range(page_cap):
+            params: dict[str, str | int] = {
+                "sysparm_limit": page_size,
+                "sysparm_offset": offset,
+                "sysparm_query": query,
+            }
+            if fields:
+                params["sysparm_fields"] = ",".join(fields)
+
+            page = await self._get_with_retry(f"/api/now/table/{table}", params)
+            rows.extend(page)
+            if len(page) < page_size:
+                break
+            offset += page_size
+
+        return rows
+
+    async def fetch_cis(
+        self,
+        watermark: str | None = None,
+        *,
+        limit: int | None = None,
+        max_pages: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch incremental cmdb_ci records."""
+        return await self.fetch_table_incremental(
+            "cmdb_ci",
+            watermark=watermark,
+            fields=DEFAULT_CI_FIELDS,
+            limit=limit,
+            max_pages=max_pages,
+        )
+
+    async def fetch_relationships(
+        self,
+        watermark: str | None = None,
+        *,
+        limit: int | None = None,
+        max_pages: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Fetch incremental cmdb_rel_ci records."""
+        return await self.fetch_table_incremental(
+            "cmdb_rel_ci",
+            watermark=watermark,
+            fields=DEFAULT_REL_FIELDS,
+            limit=limit,
+            max_pages=max_pages,
+        )
