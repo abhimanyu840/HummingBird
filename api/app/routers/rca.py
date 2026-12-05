@@ -62,7 +62,6 @@ class PostgresRcaStore:
         self, tenant_id: UUID, incident_id: UUID, settings: Settings
     ) -> Any:
         import clickhouse_connect
-
         from ai.rca.engine import DeterministicRcaEngine, PostgresClickHouseRcaFetcher
 
         ch_client: Any = None
@@ -157,7 +156,9 @@ class PostgresRcaStore:
                     "id": str(row[0]),
                     "incident_id": str(row[1]),
                     "root_cause_entity_id": str(row[2]) if row[2] is not None else None,
-                    "candidates": row[3] if isinstance(row[3], list) else json.loads(row[3] or "[]"),
+                    "candidates": (
+                        row[3] if isinstance(row[3], list) else json.loads(row[3] or "[]")
+                    ),
                     "evidence_ids": (
                         row[4] if isinstance(row[4], list) else json.loads(row[4] or "[]")
                     ),
@@ -236,12 +237,13 @@ async def run_incident_rca(
     return result
 
 
+_ANY_ROLE = require_role("viewer", "operator", "admin", "auditor")
+
+
 @router.get("/incidents/{incident_id}/rca")
 async def get_incident_rca(
     incident_id: UUID,
-    auth: AuthContext = Depends(  # noqa: B008
-        require_role("viewer", "operator", "admin", "auditor")
-    ),
+    auth: AuthContext = Depends(_ANY_ROLE),  # noqa: B008
     store: RcaStore = Depends(get_rca_store),  # noqa: B008
 ) -> dict[str, Any]:
     result = await store.get_latest_rca(auth.tenant_id, incident_id)

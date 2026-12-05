@@ -209,12 +209,13 @@ def get_resolution_store(settings: Settings = Depends(get_settings)) -> Resoluti
     return PostgresResolutionStore(settings.pg_app_dsn)
 
 
+_ANY_ROLE = require_role("viewer", "operator", "admin", "auditor")
+
+
 @router.get("/resolution/candidates")
 async def list_resolution_candidates(
     candidate_status: str = Query(default="pending", pattern="^(pending|merged|rejected)$"),
-    auth: AuthContext = Depends(  # noqa: B008
-        require_role("viewer", "operator", "admin", "auditor")
-    ),
+    auth: AuthContext = Depends(_ANY_ROLE),  # noqa: B008
     store: ResolutionStore = Depends(get_resolution_store),  # noqa: B008
 ) -> dict[str, Any]:
     return await store.list_candidates_and_links(
