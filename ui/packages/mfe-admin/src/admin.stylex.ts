@@ -1,0 +1,107 @@
+import * as stylex from '@stylexjs/stylex';
+import { tokens } from '@hummingbird/design-system/tokens.stylex';
+
+export const adminStyles = stylex.create({
+  stack: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spaceLg,
+  },
+  toolbar: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spaceMd,
+  },
+  title: {
+    margin: 0,
+    fontSize: '16px',
+    fontWeight: 700,
+    color: tokens.textPrimary,
+  },
+  sectionTitle: {
+    margin: 0,
+    fontSize: '14px',
+    fontWeight: 700,
+    color: tokens.textPrimary,
+  },
+  tabRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: tokens.spaceSm,
+  },
+  cardRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spaceMd,
+  },
+  itemTitle: {
+    margin: 0,
+    fontSize: '14px',
+    fontWeight: 600,
+    color: tokens.textPrimary,
+  },
+  itemMeta: {
+    margin: '4px 0 0',
+    fontSize: '12px',
+    fontFamily: tokens.fontMono,
+    fontVariantNumeric: 'tabular-nums',
+    color: tokens.textMuted,
+  },
+  actions: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: tokens.spaceSm,
+  },
+  formGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+    gap: tokens.spaceSm,
+    marginTop: tokens.spaceMd,
+  },
+  fieldLabel: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spaceXs,
+    fontSize: '12px',
+    fontWeight: 600,
+    color: tokens.textSecondary,
+  },
+  errorBanner: {
+    padding: tokens.spaceMd,
+    borderRadius: tokens.radiusMd,
+    backgroundColor: tokens.statusCritSoft,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: tokens.statusCrit,
+    color: tokens.statusCrit,
+    fontSize: '13px',
+  },
+  th: {
+    paddingBlock: '10px',
+    paddingInline: tokens.spaceMd,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: tokens.borderSubtle,
+    color: tokens.textSecondary,
+    fontWeight: 600,
+    fontSize: '12px',
+  },
+  td: {
+    paddingBlock: '10px',
+    paddingInline: tokens.spaceMd,
+    borderBottomWidth: '1px',
+    borderBottomStyle: 'solid',
+    borderBottomColor: tokens.borderSubtle,
+    color: tokens.textPrimary,
+    fontSize: '13px',
+  },
+  monoCell: {
+    fontFamily: tokens.fontMono,
+    fontVariantNumeric: 'tabular-nums',
+    fontSize: '12px',
+  },
+});
