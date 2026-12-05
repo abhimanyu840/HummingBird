@@ -32,11 +32,11 @@ Requirements for initial release. Each maps to roadmap phases.
 
 ### Unified Topology & ServiceNow CMDB (Phase 4)
 
-- [ ] **TOPO-01**: Canonical OTel-aligned entity/relationship/alert/ticket model (`connectors/canonical/`) normalizes multi-source inventory
-- [ ] **CONN-01**: Read-only ServiceNow CMDB connector (`connectors/servicenow/`) syncs CIs and relationships incrementally into Postgres
-- [ ] **INGEST-04**: `gateway/` supports OTLP gRPC/HTTP ingestion and Prometheus remote-scrape/receive endpoints
-- [ ] **AI-01**: Time-window + topology-proximity correlation (`ai/correlation/`) collapses alert storms (100 raw alerts -> <= 5 incidents with evidence links)
-- [ ] **UI-03**: `ui/` renders an interactive Cytoscape.js (`3.35.0`) unified topology map and CMDB accuracy diff view
+- [x] **TOPO-01**: Canonical OTel-aligned entity/relationship/alert/ticket model (`connectors/canonical/`) normalizes multi-source inventory
+- [x] **CONN-01**: Read-only ServiceNow CMDB connector (`connectors/servicenow/`) syncs CIs and relationships incrementally into Postgres
+- [x] **INGEST-04**: `gateway/` supports OTLP gRPC/HTTP ingestion and Prometheus remote-scrape/receive endpoints
+- [x] **AI-01**: Time-window + topology-proximity correlation (`ai/correlation/`) collapses alert storms (100 raw alerts -> <= 5 incidents with evidence links)
+- [x] **UI-03**: `ui/` renders an interactive Cytoscape.js (`3.35.0`) unified topology map and CMDB accuracy diff view
 
 ### Self-Hosted AI, Tier-1 Connectors & Hardening (Phase 5)
 
@@ -89,11 +89,11 @@ Deferred to future release. Tracked but not in current roadmap.
 | ALERT-01 | Phase 3 | Complete |
 | UI-02 | Phase 3 | Complete |
 | SCALE-01 | Phase 3 | Complete |
-| TOPO-01 | Phase 4 | Pending |
-| CONN-01 | Phase 4 | Pending |
-| INGEST-04 | Phase 4 | Pending |
-| AI-01 | Phase 4 | Pending |
-| UI-03 | Phase 4 | Pending |
+| TOPO-01 | Phase 4 | Complete |
+| CONN-01 | Phase 4 | Complete |
+| INGEST-04 | Phase 4 | Complete |
+| AI-01 | Phase 4 | Complete |
+| UI-03 | Phase 4 | Complete |
 | AI-02 | Phase 5 | Pending |
 | AI-03 | Phase 5 | Pending |
 | CONN-02 | Phase 5 | Pending |
@@ -111,4 +111,4 @@ Deferred to future release. Tracked but not in current roadmap.
 
 ---
 *Requirements defined: 2026-12-05*
-*Last updated: 2026-12-05 after Phase 3 verification*
+*Last updated: 2026-12-05 after Phase 4 verification*

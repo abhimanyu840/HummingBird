@@ -9,7 +9,7 @@ End-to-end build of Hummingbird from shared contracts and multi-tenant data sche
 - [x] **Phase 1: Foundations, Contracts & Dev Stack** - Canonical Protobuf contracts, ClickHouse & Postgres+pgvector migrations, Podman Compose dev stack, and CI workflow (completed 2026-12-04)
 - [x] **Phase 2: Vertical Slice & Agent Footprint Gate** - End-to-end metric flow (Rust agent -> mTLS Go gateway -> Kafka -> writer -> ClickHouse -> FastAPI -> React ECharts) with <= 7 MB binary / <= 10 MB RSS gate (completed 2026-12-05)
 - [x] **Phase 3: MVP Host Collection, Agentless Collectors & Alerting** - Full Rust agent collectors/log tailing, Go agentless collectors (SNMP/WMI/SSH/K8s/Cloud), logs/events, alert evaluator, and 1,000-host load gate (completed 2026-12-05)
-- [ ] **Phase 4: Unified Topology, Alert Correlation & ServiceNow CMDB** - Canonical OTel entity model, read-only ServiceNow CMDB sync, OTLP/Prometheus ingest, alert storm correlation, and Cytoscape.js topology UI
+- [x] **Phase 4: Unified Topology, Alert Correlation & ServiceNow CMDB** - Canonical OTel entity model, read-only ServiceNow CMDB sync, OTLP/Prometheus ingest, alert storm correlation, and Cytoscape.js topology UI (completed 2026-12-05)
 - [ ] **Phase 5: Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening** - Deterministic + ML RCA, air-gapped vLLM/Ollama RAG with PII masking, Dynatrace + ManageEngine connectors, entity resolution, and SSO/RBAC/audit
 - [ ] **Phase 6: Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery** - Feature-flagged agent outputs, PromQL API, single Helm chart (k8s/OpenShift/RKE2/k3s + Lite), and offline air-gap bundle + 24h 500k metrics/sec soak test
 
@@ -81,13 +81,13 @@ Plans:
   2. `gateway/` ingests OTLP gRPC/HTTP and Prometheus remote-scrape/receive metrics.
   3. 100 correlated raw alerts collapse into <= 5 incidents with topology/time-window evidence links.
   4. `ui/` renders an interactive Cytoscape.js topology graph and CMDB accuracy diff view.
-**Plans:** 5 plans
+**Plans:** 5/5 plans executed
 Plans:
-- [ ] 04-01-PLAN.md — Canonical OTel inventory model (`connectors/canonical/`) and ServiceNow CMDB incremental connector (`connectors/servicenow/`) (`TOPO-01`, `CONN-01`)
-- [ ] 04-02-PLAN.md — Go `gateway/` OTLP gRPC (`:4317`), OTLP HTTP (`:4318`), Prometheus remote-write (`POST /api/v1/write`), and dual-auth (`INGEST-04`)
-- [ ] 04-03-PLAN.md — Postgres `00004_topology_correlation.sql`, 5m + 2-hop alert correlation (`ai/correlation/`), and `api/` topology/CMDB-diff/ServiceNow routes (`AI-01`)
-- [ ] 04-04-PLAN.md — Cytoscape.js `3.35.0` `@hummingbird/mfe-topology` (`#/topology`) + CMDB Accuracy Diff tab (`UI-03`)
-- [ ] 04-05-PLAN.md — Postgres RLS tests, live Podman Compose Phase 4 E2E (`scripts/verify-phase4-topology.ps1`), and CI updates
+- [x] 04-01-PLAN.md — Canonical OTel inventory model (`connectors/canonical/`) and ServiceNow CMDB incremental connector (`connectors/servicenow/`) (`TOPO-01`, `CONN-01`)
+- [x] 04-02-PLAN.md — Go `gateway/` OTLP gRPC (`:4317`), OTLP HTTP (`:4318`), Prometheus remote-write (`POST /api/v1/write`), and dual-auth (`INGEST-04`)
+- [x] 04-03-PLAN.md — Postgres `00004_topology_correlation.sql`, 5m + 2-hop alert correlation (`ai/correlation/`), and `api/` topology/CMDB-diff/ServiceNow routes (`AI-01`)
+- [x] 04-04-PLAN.md — Cytoscape.js `3.35.0` `@hummingbird/mfe-topology` (`#/topology`) + CMDB Accuracy Diff tab (`UI-03`)
+- [x] 04-05-PLAN.md — Postgres RLS tests, live Podman Compose Phase 4 E2E (`scripts/verify-phase4-topology.ps1`), and CI updates
 
 ### Phase 5: Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening
 **Goal:** Deliver deterministic + classical ML RCA, air-gapped vLLM/Ollama RAG explanations, Dynatrace and ManageEngine connectors, entity resolution, and enterprise SSO/RBAC/audit controls.
@@ -100,13 +100,9 @@ Plans:
   2. Dynatrace Environment v2 / Smartscape and ManageEngine OpManager connectors sync read-only entities/metrics into the canonical model.
   3. Entity resolution merges multi-source entities with confidence scores, source-of-truth rules, and manual merge/split UI.
   4. OIDC/SAML SSO, granular RBAC, immutable audit logs, and cross-tenant security tests pass.
-**Plans:** 5 plans
+**Plans:** 0 plans
 Plans:
-- [ ] 04-01-PLAN.md — Canonical OTel inventory model (`connectors/canonical/`) and ServiceNow CMDB incremental connector (`connectors/servicenow/`) (`TOPO-01`, `CONN-01`)
-- [ ] 04-02-PLAN.md — Go `gateway/` OTLP gRPC (`:4317`), OTLP HTTP (`:4318`), Prometheus remote-write (`POST /api/v1/write`), and dual-auth (`INGEST-04`)
-- [ ] 04-03-PLAN.md — Postgres `00004_topology_correlation.sql`, 5m + 2-hop alert correlation (`ai/correlation/`), and `api/` topology/CMDB-diff/ServiceNow routes (`AI-01`)
-- [ ] 04-04-PLAN.md — Cytoscape.js `3.35.0` `@hummingbird/mfe-topology` (`#/topology`) + CMDB Accuracy Diff tab (`UI-03`)
-- [ ] 04-05-PLAN.md — Postgres RLS tests, live Podman Compose Phase 4 E2E (`scripts/verify-phase4-topology.ps1`), and CI updates
+- [ ] TBD (run `/gsd-plan-phase 5` to break down)
 
 ### Phase 6: Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery
 **Goal:** Complete multi-output Rust agent feature flags, PromQL compatibility, single Helm chart (including Lite profile), and offline air-gap bundle verified at 500k metrics/sec.
@@ -118,13 +114,9 @@ Plans:
   2. `api/` serves PromQL-compatible queries backed by ClickHouse rollups.
   3. Disconnected k3s/k8s install from `deploy/airgap/` bundle succeeds in under 30 minutes via `deploy/helm/`.
   4. 10,000-host (~500k metrics/sec) soak test passes for 24h.
-**Plans:** 5 plans
+**Plans:** 0 plans
 Plans:
-- [ ] 04-01-PLAN.md — Canonical OTel inventory model (`connectors/canonical/`) and ServiceNow CMDB incremental connector (`connectors/servicenow/`) (`TOPO-01`, `CONN-01`)
-- [ ] 04-02-PLAN.md — Go `gateway/` OTLP gRPC (`:4317`), OTLP HTTP (`:4318`), Prometheus remote-write (`POST /api/v1/write`), and dual-auth (`INGEST-04`)
-- [ ] 04-03-PLAN.md — Postgres `00004_topology_correlation.sql`, 5m + 2-hop alert correlation (`ai/correlation/`), and `api/` topology/CMDB-diff/ServiceNow routes (`AI-01`)
-- [ ] 04-04-PLAN.md — Cytoscape.js `3.35.0` `@hummingbird/mfe-topology` (`#/topology`) + CMDB Accuracy Diff tab (`UI-03`)
-- [ ] 04-05-PLAN.md — Postgres RLS tests, live Podman Compose Phase 4 E2E (`scripts/verify-phase4-topology.ps1`), and CI updates
+- [ ] TBD (run `/gsd-plan-phase 6` to break down)
 
 ## Progress
 
@@ -133,6 +125,6 @@ Plans:
 | 1. Foundations, Contracts & Dev Stack | 3/3 | Complete | 2026-12-04 |
 | 2. Vertical Slice & Agent Footprint Gate | 5/5 | Complete | 2026-12-05 |
 | 3. MVP Host Collection, Agentless Collectors & Alerting | 5/5 | Complete | 2026-12-05 |
-| 4. Unified Topology, Alert Correlation & ServiceNow CMDB | 0/5 | Planned | - |
+| 4. Unified Topology, Alert Correlation & ServiceNow CMDB | 5/5 | Complete | 2026-12-05 |
 | 5. Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening | 0/TBD | Not started | - |
 | 6. Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery | 0/TBD | Not started | - |
