@@ -1,18 +1,59 @@
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import stylex from '@stylexjs/unplugin';
 
-export default defineConfig({
-  plugins: [react()],
-  server: {
-    proxy: {
-      '/api': {
-        target: 'http://127.0.0.1:8000',
-        changeOrigin: true,
+function fromRoot(relPath: string): string {
+  return decodeURIComponent(new URL(relPath, import.meta.url).pathname).replace(
+    /^\/([A-Za-z]:)/,
+    '$1',
+  );
+}
+
+const rootDir = fromRoot('.');
+
+const aliases = {
+  '@hummingbird/design-system/tokens.stylex': fromRoot('./packages/design-system/src/tokens.stylex.ts'),
+  '@hummingbird/design-system/themes.stylex': fromRoot('./packages/design-system/src/themes.stylex.ts'),
+  '@hummingbird/design-system': fromRoot('./packages/design-system/src/index.ts'),
+  '@hummingbird/shell': fromRoot('./packages/shell/src/index.ts'),
+  '@hummingbird/mfe-metrics': fromRoot('./packages/mfe-metrics/src/index.ts'),
+  '@hummingbird/mfe-hosts': fromRoot('./packages/mfe-hosts/src/index.ts'),
+  '@hummingbird/mfe-logs': fromRoot('./packages/mfe-logs/src/index.ts'),
+  '@hummingbird/mfe-alerts': fromRoot('./packages/mfe-alerts/src/index.ts'),
+  '@hummingbird/mfe-incidents': fromRoot('./packages/mfe-incidents/src/index.ts'),
+  '@hummingbird/mfe-topology': fromRoot('./packages/mfe-topology/src/index.ts'),
+};
+
+export default defineConfig(({ mode }) => {
+  const isTest = mode === 'test';
+  return {
+    plugins: [
+      stylex.vite({
+        devMode: isTest ? 'off' : 'full',
+        aliases,
+        unstable_moduleResolution: {
+          type: 'commonJS',
+          rootDir,
+        },
+      }),
+      react(),
+    ],
+    resolve: {
+      alias: aliases,
+    },
+    server: {
+      proxy: {
+        '/api': {
+          target: 'http://127.0.0.1:8000',
+          changeOrigin: true,
+        },
       },
     },
-  },
-  test: {
-    environment: 'jsdom',
-    globals: true,
-  },
+    test: {
+      environment: 'jsdom',
+      globals: true,
+      setupFiles: ['./packages/shell/src/vitest.setup.ts'],
+      include: ['packages/**/*.test.{ts,tsx}'],
+    },
+  };
 });
