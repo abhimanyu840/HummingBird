@@ -1,8 +1,11 @@
 {
   "name": "hummingbird-ui",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
@@ -11,11 +14,17 @@
   },
   "dependencies": {
     "@microsoft/fetch-event-source": "^2.0.1",
+    "@reduxjs/toolkit": "^2.16.0",
+    "@stylexjs/stylex": "^0.19.2",
+    "cytoscape": "^3.35.0",
     "echarts": "^6.1.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-redux": "^9.3.1"
   },
   "devDependencies": {
+    "@stylexjs/babel-plugin": "^0.19.2",
+    "@stylexjs/unplugin": "^0.19.2",
     "@testing-library/jest-dom": "^6.6.0",
     "@testing-library/react": "^16.3.0",
     "@types/react": "^19.1.0",
