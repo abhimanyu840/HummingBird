@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
+pub mod updater;
+
 use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -148,7 +149,7 @@ pub fn build_envelope(tenant_id: &str, host_id: &str, samples: Vec<CollectedSamp
             metric_name: s.metric_name,
             unit: s.unit,
             kind: MetricKind::Gauge as i32,
-            labels: HashMap::new(),
+            labels: s.labels,
             timestamp: Some(millis_to_timestamp(s.timestamp_ms)),
             value: s.value,
             counter_value: 0,
@@ -290,6 +291,7 @@ mod tests {
                 unit: "percent".to_owned(),
                 value: (self.next_ts / 1000) as f64,
                 timestamp_ms: self.next_ts,
+                labels: HashMap::new(),
             }])
         }
     }

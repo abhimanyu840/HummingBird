@@ -1,5 +1,6 @@
 #![deny(unsafe_code)]
 
+use std::collections::HashMap;
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -9,6 +10,7 @@ pub struct CollectedSample {
     pub unit: String,
     pub value: f64,
     pub timestamp_ms: i64,
+    pub labels: HashMap<String, String>,
 }
 
 #[derive(Debug)]
@@ -38,11 +40,45 @@ mod platform {
 
     use std::mem::size_of;
 
-    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::Services::{
+        CloseServiceHandle, EnumServicesStatusExW, OpenSCManagerW, ENUM_SERVICE_STATUS_PROCESSW,
+        SC_ENUM_PROCESS_INFO, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_RUNNING, SERVICE_STATE_ALL,
+        SERVICE_WIN32,
+    };
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-    use windows_sys::Win32::System::Threading::GetSystemTimes;
+    use windows_sys::Win32::System::Threading::{
+        GetSystemTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
 
     use super::MetricsError;
+
+    #[derive(Debug, Clone)]
+    pub struct ProcessSample {
+        pub pid: u32,
+        pub name: String,
+        pub rss_bytes: u64,
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct ServiceSample {
+        pub name: String,
+        pub running: bool,
+    }
+
+    struct HandleGuard(HANDLE);
+    impl Drop for HandleGuard {
+        fn drop(&mut self) {
+            if self.0 != INVALID_HANDLE_VALUE && !self.0.is_null() {
+                // SAFETY: Handle was opened by Win32 API and is valid until dropped.
+                unsafe { CloseHandle(self.0) };
+            }
+        }
+    }
 
     #[derive(Debug, Clone, Copy, Default)]
     struct CpuTimes {
@@ -83,6 +119,182 @@ mod platform {
             let mem_pct = read_memory_utilization()?;
             Ok((cpu_pct, mem_pct))
         }
+
+        pub fn sample_processes_and_services(
+            &self,
+            top_n: usize,
+            watched_services: &[String],
+        ) -> Result<(usize, Vec<ProcessSample>, Vec<ServiceSample>), MetricsError> {
+            let (total_count, mut procs) = enumerate_processes()?;
+            procs.sort_by(|a, b| b.rss_bytes.cmp(&a.rss_bytes));
+            procs.truncate(top_n);
+            let services = enumerate_services(watched_services, top_n);
+            Ok((total_count, procs, services))
+        }
+    }
+
+    fn utf16_z_to_string(slice: &[u16]) -> String {
+        let len = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
+        String::from_utf16_lossy(&slice[..len])
+    }
+
+    fn enumerate_processes() -> Result<(usize, Vec<ProcessSample>), MetricsError> {
+        // SAFETY: Creating a process snapshot with TH32CS_SNAPPROCESS requires no pointers.
+        let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        if snap == INVALID_HANDLE_VALUE {
+            return Err(MetricsError::CollectionError(
+                "CreateToolhelp32Snapshot failed".to_owned(),
+            ));
+        }
+        let _guard = HandleGuard(snap);
+
+        let mut entry = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `entry` has `dwSize` set and is valid for writes.
+        if unsafe { Process32FirstW(snap, &mut entry) } == 0 {
+            return Ok((0, Vec::new()));
+        }
+
+        let mut total = 0usize;
+        let mut list = Vec::new();
+        loop {
+            total += 1;
+            let pid = entry.th32ProcessID;
+            let name = utf16_z_to_string(&entry.szExeFile);
+            let rss_bytes = query_process_rss(pid).unwrap_or(0);
+            list.push(ProcessSample {
+                pid,
+                name,
+                rss_bytes,
+            });
+            // SAFETY: `entry` is initialized and valid for writes.
+            if unsafe { Process32NextW(snap, &mut entry) } == 0 {
+                break;
+            }
+        }
+        Ok((total, list))
+    }
+
+    fn query_process_rss(pid: u32) -> Option<u64> {
+        if pid == 0 {
+            return None;
+        }
+        // SAFETY: Opening a process with limited query info for memory stats.
+        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        if handle.is_null() {
+            return None;
+        }
+        let _guard = HandleGuard(handle);
+        let mut pmc = PROCESS_MEMORY_COUNTERS {
+            cb: size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `pmc` has `cb` set and `handle` is a valid process handle.
+        let ok = unsafe {
+            GetProcessMemoryInfo(handle, &mut pmc, size_of::<PROCESS_MEMORY_COUNTERS>() as u32)
+        };
+        if ok != 0 {
+            Some(pmc.WorkingSetSize as u64)
+        } else {
+            None
+        }
+    }
+
+    fn enumerate_services(watched_services: &[String], limit: usize) -> Vec<ServiceSample> {
+        // SAFETY: Opening local SCM for read-only service enumeration.
+        let scm = unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_ENUMERATE_SERVICE) };
+        if scm.is_null() {
+            return Vec::new();
+        }
+
+        let mut bytes_needed = 0u32;
+        let mut services_returned = 0u32;
+        let mut resume_handle = 0u32;
+
+        // SAFETY: First call with null buffer to query required buffer size.
+        unsafe {
+            EnumServicesStatusExW(
+                scm,
+                SC_ENUM_PROCESS_INFO,
+                SERVICE_WIN32,
+                SERVICE_STATE_ALL,
+                std::ptr::null_mut(),
+                0,
+                &mut bytes_needed,
+                &mut services_returned,
+                &mut resume_handle,
+                std::ptr::null(),
+            );
+        }
+
+        if bytes_needed == 0 {
+            // SAFETY: Valid SCM handle.
+            unsafe { CloseServiceHandle(scm) };
+            return Vec::new();
+        }
+
+        let mut buf = vec![0u8; bytes_needed as usize];
+        resume_handle = 0;
+        // SAFETY: `buf` is sized to `bytes_needed` bytes.
+        let ok = unsafe {
+            EnumServicesStatusExW(
+                scm,
+                SC_ENUM_PROCESS_INFO,
+                SERVICE_WIN32,
+                SERVICE_STATE_ALL,
+                buf.as_mut_ptr(),
+                bytes_needed,
+                &mut bytes_needed,
+                &mut services_returned,
+                &mut resume_handle,
+                std::ptr::null(),
+            )
+        };
+
+        let mut results = Vec::new();
+        if ok != 0 {
+            let elem_size = size_of::<ENUM_SERVICE_STATUS_PROCESSW>();
+            let count = (services_returned as usize).min(buf.len() / elem_size);
+            // SAFETY: `buf` contains `count` valid `ENUM_SERVICE_STATUS_PROCESSW` structs written by Windows.
+            let entries = unsafe {
+                std::slice::from_raw_parts(
+                    buf.as_ptr() as *const ENUM_SERVICE_STATUS_PROCESSW,
+                    count,
+                )
+            };
+            for entry in entries {
+                if entry.lpServiceName.is_null() {
+                    continue;
+                }
+                let name = unsafe { wide_ptr_to_string(entry.lpServiceName) };
+                if !watched_services.is_empty()
+                    && !watched_services.iter().any(|w| w.eq_ignore_ascii_case(&name))
+                {
+                    continue;
+                }
+                results.push(ServiceSample {
+                    name,
+                    running: entry.ServiceStatusProcess.dwCurrentState == SERVICE_RUNNING,
+                });
+                if watched_services.is_empty() && results.len() >= limit {
+                    break;
+                }
+            }
+        }
+
+        // SAFETY: Valid SCM handle.
+        unsafe { CloseServiceHandle(scm) };
+        results
+    }
+
+    unsafe fn wide_ptr_to_string(ptr: *const u16) -> String {
+        let mut len = 0usize;
+        while *ptr.add(len) != 0 {
+            len += 1;
+        }
+        String::from_utf16_lossy(std::slice::from_raw_parts(ptr, len))
     }
 
     fn filetime_to_u64(ft: FILETIME) -> u64 {
@@ -172,6 +384,72 @@ mod platform {
             let mem_pct = read_proc_meminfo()?;
             Ok((cpu_pct, mem_pct))
         }
+
+        pub fn sample_processes_and_services(
+            &self,
+            top_n: usize,
+            watched_services: &[String],
+        ) -> Result<(usize, Vec<ProcessSample>, Vec<ServiceSample>), MetricsError> {
+            let (total_count, mut procs) = enumerate_proc_processes()?;
+            procs.sort_by(|a, b| b.rss_bytes.cmp(&a.rss_bytes));
+            procs.truncate(top_n);
+            let services = watched_services
+                .iter()
+                .map(|svc| {
+                    let running = procs.iter().any(|p| p.name.eq_ignore_ascii_case(svc));
+                    ServiceSample {
+                        name: svc.clone(),
+                        running,
+                    }
+                })
+                .collect();
+            Ok((total_count, procs, services))
+        }
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct ProcessSample {
+        pub pid: u32,
+        pub name: String,
+        pub rss_bytes: u64,
+    }
+
+    #[derive(Debug, Clone)]
+    pub struct ServiceSample {
+        pub name: String,
+        pub running: bool,
+    }
+
+    fn enumerate_proc_processes() -> Result<(usize, Vec<ProcessSample>), MetricsError> {
+        let mut total = 0usize;
+        let mut list = Vec::new();
+        let entries = std::fs::read_dir("/proc")
+            .map_err(|err| MetricsError::CollectionError(err.to_string()))?;
+        for entry in entries.flatten() {
+            let file_name = entry.file_name();
+            let Some(name_str) = file_name.to_str() else {
+                continue;
+            };
+            let Ok(pid) = name_str.parse::<u32>() else {
+                continue;
+            };
+            total += 1;
+            let comm = std::fs::read_to_string(entry.path().join("comm"))
+                .unwrap_or_else(|_| name_str.to_owned())
+                .trim()
+                .to_owned();
+            let rss_bytes = std::fs::read_to_string(entry.path().join("statm"))
+                .ok()
+                .and_then(|s| s.split_whitespace().nth(1)?.parse::<u64>().ok())
+                .map(|pages| pages.saturating_mul(4096))
+                .unwrap_or(0);
+            list.push(ProcessSample {
+                pid,
+                name: comm,
+                rss_bytes,
+            });
+        }
+        Ok((total, list))
     }
 
     fn read_proc_stat() -> Result<ProcCpuTimes, MetricsError> {
@@ -226,6 +504,8 @@ mod platform {
 
 pub struct NativeMetricsSource {
     inner: platform::PlatformSource,
+    top_n_processes: usize,
+    watched_services: Vec<String>,
 }
 
 pub type SysinfoSource = NativeMetricsSource;
@@ -240,7 +520,65 @@ impl NativeMetricsSource {
     pub fn new() -> Self {
         Self {
             inner: platform::PlatformSource::new(),
+            top_n_processes: 5,
+            watched_services: Vec::new(),
         }
+    }
+
+    pub fn with_process_and_service_config(
+        top_n_processes: usize,
+        watched_services: Vec<String>,
+    ) -> Self {
+        Self {
+            inner: platform::PlatformSource::new(),
+            top_n_processes,
+            watched_services,
+        }
+    }
+
+    pub fn collect_process_and_service_metrics(
+        &mut self,
+        timestamp_ms: i64,
+    ) -> Result<Vec<CollectedSample>, MetricsError> {
+        let (total_count, procs, services) = self
+            .inner
+            .sample_processes_and_services(self.top_n_processes, &self.watched_services)?;
+
+        let mut samples = Vec::with_capacity(1 + procs.len() + services.len());
+        samples.push(CollectedSample {
+            metric_name: "host.processes.count".to_owned(),
+            unit: "count".to_owned(),
+            value: total_count as f64,
+            timestamp_ms,
+            labels: HashMap::new(),
+        });
+
+        for proc in procs {
+            let mut labels = HashMap::new();
+            labels.insert("pid".to_owned(), proc.pid.to_string());
+            labels.insert("process".to_owned(), proc.name);
+            samples.push(CollectedSample {
+                metric_name: "host.process.memory_bytes".to_owned(),
+                unit: "bytes".to_owned(),
+                value: proc.rss_bytes as f64,
+                timestamp_ms,
+                labels,
+            });
+        }
+
+        for svc in services {
+            let mut labels = HashMap::new();
+            labels.insert("service".to_owned(), svc.name);
+            samples.push(CollectedSample {
+                metric_name: "host.service.up".to_owned(),
+                unit: "boolean".to_owned(),
+                value: if svc.running { 1.0 } else { 0.0 },
+                timestamp_ms,
+                labels,
+            });
+        }
+
+        Ok(samples)
     }
 }
 
@@ -253,20 +591,28 @@ impl MetricsSource for NativeMetricsSource {
 
         let (cpu_pct, mem_pct) = self.inner.sample_cpu_and_memory()?;
 
-        Ok(vec![
+        let mut samples = vec![
             CollectedSample {
                 metric_name: "system.cpu.utilization".to_owned(),
                 unit: "percent".to_owned(),
                 value: cpu_pct,
                 timestamp_ms,
+                labels: HashMap::new(),
             },
             CollectedSample {
                 metric_name: "system.memory.utilization".to_owned(),
                 unit: "percent".to_owned(),
                 value: mem_pct,
                 timestamp_ms,
+                labels: HashMap::new(),
             },
-        ])
+        ];
+
+        if let Ok(mut proc_samples) = self.collect_process_and_service_metrics(timestamp_ms) {
+            samples.append(&mut proc_samples);
+        }
+
+        Ok(samples)
     }
 }
 
@@ -278,7 +624,7 @@ mod tests {
     fn emits_cpu_and_memory_utilization_in_range() {
         let mut source = NativeMetricsSource::new();
         let samples = source.collect().expect("collect metrics");
-        assert_eq!(samples.len(), 2);
+        assert!(samples.len() >= 3);
 
         let cpu = samples
             .iter()
@@ -297,5 +643,24 @@ mod tests {
         assert!(mem.value.is_finite());
         assert!((0.0..=100.0).contains(&mem.value));
         assert!(mem.timestamp_ms > 0);
+
+        let proc_count = samples
+            .iter()
+            .find(|s| s.metric_name == "host.processes.count")
+            .expect("process count present");
+        assert!(proc_count.value >= 1.0);
+    }
+
+    #[test]
+    fn collect_process_and_service_metrics_is_bounded() {
+        let mut source = NativeMetricsSource::with_process_and_service_config(3, Vec::new());
+        let samples = source
+            .collect_process_and_service_metrics(1_700_000_000_000)
+            .expect("collect process/service metrics");
+        let proc_mem_count = samples
+            .iter()
+            .filter(|s| s.metric_name == "host.process.memory_bytes")
+            .count();
+        assert!(proc_mem_count <= 3);
     }
 }
