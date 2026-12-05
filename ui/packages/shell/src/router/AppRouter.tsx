@@ -5,6 +5,7 @@ import {
   ChartSkeleton,
   TableSkeleton,
 } from '@hummingbird/design-system';
+import { LoginPage } from '../layout/LoginPage';
 
 const MetricsView = lazy(() =>
   import('@hummingbird/mfe-metrics').then((m) => ({ default: m.MetricsView })),
@@ -87,6 +88,9 @@ export function AppRouter() {
           </Suspense>
         }
       />
+      <Route path="/login" element={<LoginPage />} />
+      <Route path="/overview" element={<Navigate to="/metrics" replace />} />
+      <Route path="/connections" element={<Navigate to="/admin" replace />} />
       <Route path="*" element={<Navigate to="/metrics" replace />} />
     </Routes>
   );
