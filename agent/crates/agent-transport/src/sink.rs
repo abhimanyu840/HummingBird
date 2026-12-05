@@ -7,6 +7,7 @@ use std::pin::Pin;
 
 use crate::proto::envelope::Payload;
 use crate::proto::Envelope;
+#[cfg(feature = "native-grpc")]
 use crate::{ConfigClient, MtlsConfig, MtlsIngestClient};
 
 pub type SinkFuture<'a> = Pin<Box<dyn Future<Output = Result<(), String>> + Send + 'a>>;
@@ -16,6 +17,7 @@ pub trait OutputSink: Send + Sync {
     fn send_batch(&mut self, batch_id: &str, envelope: &Envelope) -> SinkFuture<'_>;
 }
 
+#[cfg(feature = "native-grpc")]
 pub struct NativeGrpcSink {
     dest_id: String,
     tls_config: MtlsConfig,
@@ -24,6 +26,7 @@ pub struct NativeGrpcSink {
     current_etag: String,
 }
 
+#[cfg(feature = "native-grpc")]
 impl NativeGrpcSink {
     pub fn new(tls_config: MtlsConfig) -> Self {
         Self {
@@ -58,6 +61,7 @@ impl NativeGrpcSink {
     }
 }
 
+#[cfg(feature = "native-grpc")]
 impl OutputSink for NativeGrpcSink {
     fn dest_id(&self) -> &str {
         &self.dest_id
@@ -86,6 +90,7 @@ impl OutputSink for NativeGrpcSink {
     }
 }
 
+#[cfg(feature = "file")]
 #[derive(Debug, Clone)]
 pub struct FileSinkConfig {
     pub dest_id: String,
@@ -105,10 +110,12 @@ impl Default for FileSinkConfig {
     }
 }
 
+#[cfg(feature = "file")]
 pub struct FileSink {
     config: FileSinkConfig,
 }
 
+#[cfg(feature = "file")]
 impl FileSink {
     pub fn new(config: FileSinkConfig) -> Result<Self, String> {
         if config.max_file_bytes == 0 {
@@ -145,6 +152,7 @@ impl FileSink {
     }
 }
 
+#[cfg(feature = "file")]
 impl OutputSink for FileSink {
     fn dest_id(&self) -> &str {
         &self.config.dest_id
@@ -156,6 +164,7 @@ impl OutputSink for FileSink {
     }
 }
 
+#[cfg(feature = "file")]
 fn rotate_file(path: &Path, max_rotated_files: usize) -> Result<(), String> {
     if max_rotated_files == 0 {
         OpenOptions::new()
@@ -188,10 +197,315 @@ fn rotate_file(path: &Path, max_rotated_files: usize) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(feature = "file")]
 fn rotated_path(path: &Path, index: usize) -> PathBuf {
     let mut os = path.as_os_str().to_os_string();
     os.push(format!(".{index}"));
     PathBuf::from(os)
+}
+
+#[cfg(feature = "syslog")]
+#[derive(Debug, Clone)]
+pub struct SyslogSinkConfig {
+    pub dest_id: String,
+    pub addr: String,
+    pub tcp: bool,
+    pub priority: u8,
+    pub app_name: String,
+}
+
+#[cfg(feature = "syslog")]
+impl Default for SyslogSinkConfig {
+    fn default() -> Self {
+        Self {
+            dest_id: "syslog".to_owned(),
+            addr: "127.0.0.1:514".to_owned(),
+            tcp: false,
+            priority: 134, // local0.info
+            app_name: "hummingbird".to_owned(),
+        }
+    }
+}
+
+#[cfg(feature = "syslog")]
+pub struct SyslogSink {
+    config: SyslogSinkConfig,
+}
+
+#[cfg(feature = "syslog")]
+impl SyslogSink {
+    pub fn new(config: SyslogSinkConfig) -> Result<Self, String> {
+        if config.addr.trim().is_empty() {
+            return Err("syslog addr must not be empty".to_owned());
+        }
+        Ok(Self { config })
+    }
+
+    pub fn format_rfc5424(&self, batch_id: &str, envelope: &Envelope) -> String {
+        let secs = envelope
+            .sent_at
+            .as_ref()
+            .map(|ts| ts.seconds.max(0))
+            .unwrap_or(0);
+        let timestamp = format_unix_rfc3339(secs);
+        let host = if envelope.host_id.is_empty() {
+            "-"
+        } else {
+            &envelope.host_id
+        };
+        let msg_id = if batch_id.is_empty() { "-" } else { batch_id };
+        let payload = envelope_to_ndjson(batch_id, envelope);
+        let trimmed = payload.trim_end_matches('\n');
+        format!(
+            "<{}>1 {} {} {} - {} - {}",
+            self.config.priority, timestamp, host, self.config.app_name, msg_id, trimmed
+        )
+    }
+}
+
+#[cfg(feature = "syslog")]
+impl OutputSink for SyslogSink {
+    fn dest_id(&self) -> &str {
+        &self.config.dest_id
+    }
+
+    fn send_batch(&mut self, batch_id: &str, envelope: &Envelope) -> SinkFuture<'_> {
+        let addr = self.config.addr.clone();
+        let tcp = self.config.tcp;
+        let line = self.format_rfc5424(batch_id, envelope);
+        Box::pin(async move {
+            if tcp {
+                use tokio::io::AsyncWriteExt;
+                let mut stream = tokio::net::TcpStream::connect(&addr)
+                    .await
+                    .map_err(|err| err.to_string())?;
+                stream
+                    .write_all(line.as_bytes())
+                    .await
+                    .map_err(|err| err.to_string())?;
+                stream
+                    .write_all(b"\n")
+                    .await
+                    .map_err(|err| err.to_string())?;
+                stream.flush().await.map_err(|err| err.to_string())?;
+            } else {
+                let socket = tokio::net::UdpSocket::bind("0.0.0.0:0")
+                    .await
+                    .map_err(|err| err.to_string())?;
+                socket
+                    .send_to(line.as_bytes(), &addr)
+                    .await
+                    .map_err(|err| err.to_string())?;
+            }
+            Ok(())
+        })
+    }
+}
+
+#[cfg(feature = "syslog")]
+fn format_unix_rfc3339(unix_secs: i64) -> String {
+    let days = unix_secs.div_euclid(86_400);
+    let secs_of_day = unix_secs.rem_euclid(86_400);
+    let hour = secs_of_day / 3_600;
+    let minute = (secs_of_day % 3_600) / 60;
+    let second = secs_of_day % 60;
+
+    // Howard Hinnant's civil-from-days algorithm (UTC).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = mp + if mp < 10 { 3 } else { -9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+
+    format!("{year:04}-{m:02}-{d:02}T{hour:02}:{minute:02}:{second:02}Z")
+}
+
+#[cfg(feature = "http")]
+#[derive(Debug, Clone)]
+pub struct ParsedHttpUrl {
+    pub is_tls: bool,
+    pub host: String,
+    pub port: u16,
+    pub path_and_query: String,
+    pub host_header: String,
+}
+
+#[cfg(feature = "http")]
+pub fn parse_http_url(url: &str) -> Result<ParsedHttpUrl, String> {
+    let (is_tls, rest) = if let Some(r) = url.strip_prefix("https://") {
+        (true, r)
+    } else if let Some(r) = url.strip_prefix("http://") {
+        (false, r)
+    } else {
+        return Err(format!("unsupported URL scheme in '{url}'"));
+    };
+
+    let (authority, path_and_query) = match rest.find('/') {
+        Some(idx) => (&rest[..idx], rest[idx..].to_owned()),
+        None => (rest, "/".to_owned()),
+    };
+
+    if authority.is_empty() {
+        return Err(format!("missing host in URL '{url}'"));
+    }
+
+    let default_port = if is_tls { 443 } else { 80 };
+    let (host, port) = if let Some(colon) = authority.rfind(':') {
+        let h = &authority[..colon];
+        let p = authority[colon + 1..]
+            .parse::<u16>()
+            .map_err(|_| format!("invalid port in URL '{url}'"))?;
+        (h.to_owned(), p)
+    } else {
+        (authority.to_owned(), default_port)
+    };
+
+    Ok(ParsedHttpUrl {
+        is_tls,
+        host,
+        port,
+        path_and_query,
+        host_header: authority.to_owned(),
+    })
+}
+
+#[cfg(feature = "http")]
+pub async fn http_post_bytes(
+    url: &str,
+    content_type: &str,
+    bearer_token: Option<&str>,
+    ca_cert_path: Option<&Path>,
+    extra_headers: &[(&str, &str)],
+    body: Vec<u8>,
+) -> Result<(), String> {
+    use http::{Method, Request};
+    use http_body_util::Full;
+    use hyper::body::Bytes;
+    use hyper_util::rt::TokioIo;
+    use std::sync::Arc;
+
+    let parsed = parse_http_url(url)?;
+    let addr = format!("{}:{}", parsed.host, parsed.port);
+
+    let mut req_builder = Request::builder()
+        .method(Method::POST)
+        .uri(&parsed.path_and_query)
+        .header("Host", &parsed.host_header)
+        .header("Content-Type", content_type);
+
+    if let Some(token) = bearer_token {
+        if !token.is_empty() {
+            req_builder = req_builder.header("Authorization", format!("Bearer {token}"));
+        }
+    }
+    for (k, v) in extra_headers {
+        req_builder = req_builder.header(*k, *v);
+    }
+
+    let req = req_builder
+        .body(Full::new(Bytes::from(body)))
+        .map_err(|err| err.to_string())?;
+
+    let tcp = tokio::net::TcpStream::connect(&addr)
+        .await
+        .map_err(|err| err.to_string())?;
+
+    let status = if parsed.is_tls {
+        let mut root_store = rustls::RootCertStore::empty();
+        if let Some(ca_path) = ca_cert_path {
+            let pem_bytes = fs::read(ca_path).map_err(|err| err.to_string())?;
+            use rustls_pki_types::pem::PemObject;
+            for cert in rustls_pki_types::CertificateDer::pem_slice_iter(&pem_bytes) {
+                let cert = cert.map_err(|err| err.to_string())?;
+                root_store.add(cert).map_err(|err| err.to_string())?;
+            }
+        }
+        let tls_cfg = rustls::ClientConfig::builder()
+            .with_root_certificates(root_store)
+            .with_no_client_auth();
+        let connector = tokio_rustls::TlsConnector::from(Arc::new(tls_cfg));
+        let server_name = rustls_pki_types::ServerName::try_from(parsed.host.clone())
+            .map_err(|err| err.to_string())?;
+        let tls_stream = connector
+            .connect(server_name, tcp)
+            .await
+            .map_err(|err| err.to_string())?;
+
+        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tls_stream))
+            .await
+            .map_err(|err| err.to_string())?;
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+        let resp = sender.send_request(req).await.map_err(|err| err.to_string())?;
+        resp.status()
+    } else {
+        let (mut sender, conn) = hyper::client::conn::http1::handshake(TokioIo::new(tcp))
+            .await
+            .map_err(|err| err.to_string())?;
+        tokio::spawn(async move {
+            let _ = conn.await;
+        });
+        let resp = sender.send_request(req).await.map_err(|err| err.to_string())?;
+        resp.status()
+    };
+
+    if !status.is_success() {
+        return Err(format!("http sink received non-2xx status: {status}"));
+    }
+    Ok(())
+}
+
+#[cfg(feature = "http")]
+#[derive(Debug, Clone)]
+pub struct HttpSinkConfig {
+    pub dest_id: String,
+    pub url: String,
+    pub bearer_token: Option<String>,
+    pub ca_cert_path: Option<PathBuf>,
+}
+
+#[cfg(feature = "http")]
+pub struct HttpSink {
+    config: HttpSinkConfig,
+}
+
+#[cfg(feature = "http")]
+impl HttpSink {
+    pub fn new(config: HttpSinkConfig) -> Result<Self, String> {
+        let _ = parse_http_url(&config.url)?;
+        Ok(Self { config })
+    }
+}
+
+#[cfg(feature = "http")]
+impl OutputSink for HttpSink {
+    fn dest_id(&self) -> &str {
+        &self.config.dest_id
+    }
+
+    fn send_batch(&mut self, batch_id: &str, envelope: &Envelope) -> SinkFuture<'_> {
+        let url = self.config.url.clone();
+        let token = self.config.bearer_token.clone();
+        let ca = self.config.ca_cert_path.clone();
+        let body = envelope_to_ndjson(batch_id, envelope).into_bytes();
+        Box::pin(async move {
+            http_post_bytes(
+                &url,
+                "application/json",
+                token.as_deref(),
+                ca.as_deref(),
+                &[],
+                body,
+            )
+            .await
+        })
+    }
 }
 
 pub fn envelope_to_ndjson(batch_id: &str, envelope: &Envelope) -> String {
@@ -371,5 +685,71 @@ mod tests {
         assert!(active.contains("mem.util"));
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "syslog")]
+    #[tokio::test(flavor = "current_thread")]
+    async fn syslog_sink_formats_rfc5424_and_delivers_udp() {
+        let listener = tokio::net::UdpSocket::bind("127.0.0.1:0")
+            .await
+            .expect("bind udp");
+        let addr = listener.local_addr().expect("local addr").to_string();
+
+        let mut sink = SyslogSink::new(SyslogSinkConfig {
+            addr,
+            ..Default::default()
+        })
+        .expect("syslog sink");
+
+        let env = sample_envelope("disk.io");
+        sink.send_batch("b-syslog", &env)
+            .await
+            .expect("send syslog udp");
+
+        let mut buf = vec![0u8; 4096];
+        let (n, _) = listener.recv_from(&mut buf).await.expect("recv udp");
+        let msg = String::from_utf8(buf[..n].to_vec()).expect("utf8");
+        assert!(msg.starts_with("<134>1 2023-11-14T22:13:20Z host-1 hummingbird - b-syslog - "));
+        assert!(msg.contains("\"name\":\"disk.io\""));
+    }
+
+    #[cfg(feature = "http")]
+    #[tokio::test(flavor = "current_thread")]
+    async fn http_sink_posts_json_with_bearer_token_via_hyper() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind tcp");
+        let addr = listener.local_addr().expect("local addr");
+
+        let server = tokio::spawn(async move {
+            let (mut sock, _) = listener.accept().await.expect("accept");
+            let mut req_buf = vec![0u8; 4096];
+            let n = sock.read(&mut req_buf).await.expect("read");
+            let req_text = String::from_utf8_lossy(&req_buf[..n]).to_string();
+            sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")
+                .await
+                .expect("write resp");
+            req_text
+        });
+
+        let mut sink = HttpSink::new(HttpSinkConfig {
+            dest_id: "http".to_owned(),
+            url: format!("http://{addr}/ingest"),
+            bearer_token: Some("tok-123".to_owned()),
+            ca_cert_path: None,
+        })
+        .expect("http sink");
+
+        let env = sample_envelope("net.rx");
+        sink.send_batch("b-http", &env).await.expect("send http");
+
+        let captured = server.await.expect("server join");
+        let lower = captured.to_ascii_lowercase();
+        assert!(captured.starts_with("POST /ingest HTTP/1.1"));
+        assert!(lower.contains("authorization: bearer tok-123"));
+        assert!(lower.contains("content-type: application/json"));
+        assert!(captured.contains("\"name\":\"net.rx\""));
     }
 }

@@ -2,7 +2,15 @@
 
 pub mod sink;
 
-pub use sink::{FileSink, FileSinkConfig, NativeGrpcSink, OutputSink, SinkFuture};
+#[cfg(feature = "file")]
+pub use sink::{FileSink, FileSinkConfig};
+#[cfg(feature = "http")]
+pub use sink::{HttpSink, HttpSinkConfig};
+#[cfg(feature = "native-grpc")]
+pub use sink::NativeGrpcSink;
+#[cfg(feature = "syslog")]
+pub use sink::{SyslogSink, SyslogSinkConfig};
+pub use sink::{OutputSink, SinkFuture};
 
 use std::fmt;
 use std::path::PathBuf;

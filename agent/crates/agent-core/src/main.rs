@@ -8,9 +8,18 @@ use agent_core::{
 };
 use agent_logs::{LogTailer, LogTailerConfig};
 use agent_metrics::SysinfoSource;
-use agent_transport::{
-    ConfigClient, FileSink, FileSinkConfig, MtlsConfig, NativeGrpcSink, OutputSink,
-};
+use agent_transport::OutputSink;
+#[cfg(feature = "file")]
+use agent_transport::{FileSink, FileSinkConfig};
+#[cfg(feature = "http")]
+use agent_transport::{HttpSink, HttpSinkConfig};
+#[cfg(feature = "native-grpc")]
+use agent_transport::{ConfigClient, MtlsConfig, NativeGrpcSink};
+#[cfg(feature = "syslog")]
+use agent_transport::{SyslogSink, SyslogSinkConfig};
+
+#[cfg(not(feature = "native-grpc"))]
+use agent_transport::{ConfigClient, MtlsConfig};
 
 struct RemoteConfigPoller {
     tls_config: MtlsConfig,
@@ -60,6 +69,7 @@ fn build_sinks(config: &AgentConfig) -> Vec<Box<dyn OutputSink>> {
     let mut sinks: Vec<Box<dyn OutputSink>> = Vec::new();
     for output in &config.outputs.enabled {
         match output.as_str() {
+            #[cfg(feature = "native-grpc")]
             "native-grpc" => {
                 let tls = MtlsConfig::new(
                     config.gateway_addr.clone(),
@@ -70,6 +80,7 @@ fn build_sinks(config: &AgentConfig) -> Vec<Box<dyn OutputSink>> {
                 );
                 sinks.push(Box::new(NativeGrpcSink::new(tls)));
             }
+            #[cfg(feature = "file")]
             "file" => {
                 if let Ok(sink) = FileSink::new(FileSinkConfig {
                     dest_id: "file".to_owned(),
@@ -80,10 +91,34 @@ fn build_sinks(config: &AgentConfig) -> Vec<Box<dyn OutputSink>> {
                     sinks.push(Box::new(sink));
                 }
             }
+            #[cfg(feature = "syslog")]
+            "syslog" => {
+                if let Ok(sink) = SyslogSink::new(SyslogSinkConfig {
+                    addr: config.outputs.syslog_addr.clone(),
+                    tcp: config.outputs.syslog_tcp,
+                    ..Default::default()
+                }) {
+                    sinks.push(Box::new(sink));
+                }
+            }
+            #[cfg(feature = "http")]
+            "http" => {
+                if !config.outputs.http_url.is_empty() {
+                    if let Ok(sink) = HttpSink::new(HttpSinkConfig {
+                        dest_id: "http".to_owned(),
+                        url: config.outputs.http_url.clone(),
+                        bearer_token: config.outputs.http_bearer_token.clone(),
+                        ca_cert_path: config.outputs.http_ca_cert_path.clone(),
+                    }) {
+                        sinks.push(Box::new(sink));
+                    }
+                }
+            }
             _ => {}
         }
     }
 
+    #[cfg(feature = "native-grpc")]
     if sinks.is_empty() {
         let tls = MtlsConfig::new(
             config.gateway_addr.clone(),

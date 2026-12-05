@@ -4,7 +4,11 @@ version = "0.1.0"
 edition = "2021"
 
 [features]
-default = []
+default = ["native-grpc", "file", "syslog", "http"]
+native-grpc = ["agent-transport/native-grpc"]
+file = ["agent-transport/file"]
+syslog = ["agent-transport/syslog"]
+http = ["agent-transport/http"]
 wasm-checks = ["dep:wasmi"]
 
 [dependencies]
