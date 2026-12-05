@@ -349,3 +349,278 @@ func TestRLSPhase4TopologyCorrelation(t *testing.T) {
 		t.Fatal("expected RLS error when Tenant A attempts to INSERT incident_alerts for Tenant B, got nil")
 	}
 }
+
+func TestPhase5RLSBlocksCrossTenant(t *testing.T) {
+	migratorDB := openPostgres(t, "HUMMINGBIRD_PG_MIGRATE_DSN", defaultPGMigrateDSN)
+	appDB := openPostgres(t, "HUMMINGBIRD_PG_APP_DSN", defaultPGAppDSN)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	phase5Tables := []string{
+		"rca_results",
+		"entity_source_records",
+		"entity_merge_links",
+		"entity_resolution_candidates",
+		"sso_providers",
+	}
+
+	// 1. Unset app.tenant_id must return 0 rows on all 5 Phase 5 tables.
+	for _, table := range phase5Tables {
+		var count int
+		if err := appDB.QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&count); err != nil {
+			t.Fatalf("select %s without app.tenant_id: %v", table, err)
+		}
+		if count != 0 {
+			t.Fatalf("expected 0 rows in %s when app.tenant_id is unset, got %d", table, count)
+		}
+	}
+
+	// Empty app.tenant_id must reject INSERTs.
+	unsetTx, err := appDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin unset tx: %v", err)
+	}
+	if _, err := unsetTx.ExecContext(ctx, `SELECT set_config('app.tenant_id', $1, true)`, ""); err != nil {
+		_ = unsetTx.Rollback()
+		t.Fatalf("set empty app.tenant_id: %v", err)
+	}
+	if _, err := unsetTx.ExecContext(
+		ctx,
+		`INSERT INTO sso_providers (id, tenant_id, protocol, name, issuer) VALUES ($1, $2, 'oidc', 'unset-sso', 'https://idp.example.com')`,
+		uuid.NewString(), uuid.NewString(),
+	); err == nil {
+		_ = unsetTx.Rollback()
+		t.Fatal("expected RLS error on sso_providers INSERT when app.tenant_id is empty, got nil")
+	}
+	_ = unsetTx.Rollback()
+
+	// 2. Seed Tenant A and Tenant B rows across all 5 tables.
+	tenantA := uuid.NewString()
+	tenantB := uuid.NewString()
+	entityA1, entityA2 := uuid.NewString(), uuid.NewString()
+	entityB1, entityB2 := uuid.NewString(), uuid.NewString()
+	incidentA, incidentB := uuid.NewString(), uuid.NewString()
+
+	rcaA, rcaB := uuid.NewString(), uuid.NewString()
+	srcA, srcB := uuid.NewString(), uuid.NewString()
+	linkA, linkB := uuid.NewString(), uuid.NewString()
+	candA, candB := uuid.NewString(), uuid.NewString()
+	ssoA, ssoB := uuid.NewString(), uuid.NewString()
+
+	t.Cleanup(func() {
+		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanCancel()
+		_, _ = migratorDB.ExecContext(cleanCtx, `DELETE FROM tenants WHERE id IN ($1, $2)`, tenantA, tenantB)
+	})
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO tenants (id, name, slug) VALUES ($1, $2, $3), ($4, $5, $6)`,
+		tenantA, "Phase5 Tenant A", "p5-tenant-a-"+tenantA[:8],
+		tenantB, "Phase5 Tenant B", "p5-tenant-b-"+tenantB[:8],
+	); err != nil {
+		t.Fatalf("migrator insert tenants: %v", err)
+	}
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO entities (id, tenant_id, entity_type, external_id, name) VALUES
+		 ($1, $2, 'host', 'p5-a1', 'host-a1'),
+		 ($3, $2, 'host', 'p5-a2', 'host-a2'),
+		 ($4, $5, 'host', 'p5-b1', 'host-b1'),
+		 ($6, $5, 'host', 'p5-b2', 'host-b2')`,
+		entityA1, tenantA, entityA2, entityB1, tenantB, entityB2,
+	); err != nil {
+		t.Fatalf("migrator insert entities: %v", err)
+	}
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO incidents (id, tenant_id, title, status, severity) VALUES
+		 ($1, $2, 'P5 Inc A', 'open', 'critical'),
+		 ($3, $4, 'P5 Inc B', 'open', 'critical')`,
+		incidentA, tenantA, incidentB, tenantB,
+	); err != nil {
+		t.Fatalf("migrator insert incidents: %v", err)
+	}
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO rca_results (id, tenant_id, incident_id, root_cause_entity_id) VALUES ($1, $2, $3, $4), ($5, $6, $7, $8)`,
+		rcaA, tenantA, incidentA, entityA1,
+		rcaB, tenantB, incidentB, entityB1,
+	); err != nil {
+		t.Fatalf("migrator insert rca_results: %v", err)
+	}
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO entity_source_records (id, tenant_id, entity_id, source_system, external_id, name) VALUES
+		 ($1, $2, $3, 'dynatrace', 'HOST-A1', 'host-a1'),
+		 ($4, $5, $6, 'dynatrace', 'HOST-B1', 'host-b1')`,
+		srcA, tenantA, entityA1,
+		srcB, tenantB, entityB1,
+	); err != nil {
+		t.Fatalf("migrator insert entity_source_records: %v", err)
+	}
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO entity_merge_links (id, tenant_id, canonical_entity_id, merged_entity_id, source_system, confidence) VALUES
+		 ($1, $2, $3, $4, 'dynatrace', 0.95),
+		 ($5, $6, $7, $8, 'dynatrace', 0.95)`,
+		linkA, tenantA, entityA1, entityA2,
+		linkB, tenantB, entityB1, entityB2,
+	); err != nil {
+		t.Fatalf("migrator insert entity_merge_links: %v", err)
+	}
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO entity_resolution_candidates (id, tenant_id, source_entity_id, target_entity_id, confidence) VALUES
+		 ($1, $2, $3, $4, 0.72),
+		 ($5, $6, $7, $8, 0.72)`,
+		candA, tenantA, entityA1, entityA2,
+		candB, tenantB, entityB1, entityB2,
+	); err != nil {
+		t.Fatalf("migrator insert entity_resolution_candidates: %v", err)
+	}
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO sso_providers (id, tenant_id, protocol, name, issuer) VALUES
+		 ($1, $2, 'oidc', 'idp-a', 'https://idp-a.example.com'),
+		 ($3, $4, 'oidc', 'idp-b', 'https://idp-b.example.com')`,
+		ssoA, tenantA, ssoB, tenantB,
+	); err != nil {
+		t.Fatalf("migrator insert sso_providers: %v", err)
+	}
+
+	// 3. Query as appDB under Tenant A and assert isolation across all 5 tables.
+	tx, err := appDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin app tx: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenantA); err != nil {
+		t.Fatalf("set_config tenantA: %v", err)
+	}
+
+	checks := []struct {
+		table string
+		ownID string
+		other string
+	}{
+		{"rca_results", rcaA, rcaB},
+		{"entity_source_records", srcA, srcB},
+		{"entity_merge_links", linkA, linkB},
+		{"entity_resolution_candidates", candA, candB},
+		{"sso_providers", ssoA, ssoB},
+	}
+
+	for _, c := range checks {
+		var ownCount, leakedCount int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+c.table+` WHERE id = $1`, c.ownID).Scan(&ownCount); err != nil {
+			t.Fatalf("select own %s: %v", c.table, err)
+		}
+		if ownCount != 1 {
+			t.Fatalf("expected Tenant A to see 1 own row in %s, got %d", c.table, ownCount)
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+c.table+` WHERE id = $1`, c.other).Scan(&leakedCount); err != nil {
+			t.Fatalf("select other %s: %v", c.table, err)
+		}
+		if leakedCount != 0 {
+			t.Fatalf("cross-tenant leak in %s: Tenant A saw %d Tenant B rows", c.table, leakedCount)
+		}
+	}
+
+	res, err := tx.ExecContext(ctx, `UPDATE sso_providers SET name = 'pwned' WHERE id = $1`, ssoB)
+	if err != nil {
+		t.Fatalf("update tenantB sso_providers: %v", err)
+	}
+	if n, _ := res.RowsAffected(); n != 0 {
+		t.Fatalf("cross-tenant UPDATE on sso_providers affected %d rows, want 0", n)
+	}
+
+	res, err = tx.ExecContext(ctx, `DELETE FROM rca_results WHERE id = $1`, rcaB)
+	if err != nil {
+		t.Fatalf("delete tenantB rca_results: %v", err)
+	}
+	if n, _ := res.RowsAffected(); n != 0 {
+		t.Fatalf("cross-tenant DELETE on rca_results affected %d rows, want 0", n)
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO sso_providers (id, tenant_id, protocol, name, issuer) VALUES ($1, $2, 'oidc', 'spoof', 'https://spoof.example.com')`,
+		uuid.NewString(), tenantB,
+	); err == nil {
+		t.Fatal("expected RLS error when Tenant A attempts to INSERT sso_providers for Tenant B, got nil")
+	}
+}
+
+func TestAuditLogsImmutableTrigger(t *testing.T) {
+	migratorDB := openPostgres(t, "HUMMINGBIRD_PG_MIGRATE_DSN", defaultPGMigrateDSN)
+	appDB := openPostgres(t, "HUMMINGBIRD_PG_APP_DSN", defaultPGAppDSN)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	tenantID := uuid.NewString()
+	auditID := uuid.NewString()
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO tenants (id, name, slug) VALUES ($1, $2, $3)`,
+		tenantID, "Audit Imm Tenant", "audit-imm-"+tenantID[:8],
+	); err != nil {
+		t.Fatalf("migrator insert tenant: %v", err)
+	}
+
+	// Insert audit_logs row as hummingbird_app under app.tenant_id.
+	tx, err := appDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin app tx: %v", err)
+	}
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenantID); err != nil {
+		_ = tx.Rollback()
+		t.Fatalf("set_config tenantID: %v", err)
+	}
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO audit_logs (id, tenant_id, action, resource_type, resource_id, metadata) VALUES ($1, $2, 'test.audit.create', 'test_resource', 'res-1', '{"ok":true}'::jsonb)`,
+		auditID, tenantID,
+	); err != nil {
+		_ = tx.Rollback()
+		t.Fatalf("app insert audit_logs: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit app audit_logs insert: %v", err)
+	}
+
+	// 1. UPDATE and DELETE as hummingbird_app must fail.
+	appMutTx, err := appDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin appMutTx: %v", err)
+	}
+	if _, err := appMutTx.ExecContext(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenantID); err != nil {
+		_ = appMutTx.Rollback()
+		t.Fatalf("set_config appMutTx: %v", err)
+	}
+	if _, err := appMutTx.ExecContext(ctx, `UPDATE audit_logs SET action = 'tampered' WHERE id = $1`, auditID); err == nil {
+		_ = appMutTx.Rollback()
+		t.Fatal("expected UPDATE on audit_logs as hummingbird_app to fail, got nil")
+	}
+	_ = appMutTx.Rollback()
+
+	appDelTx, err := appDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin appDelTx: %v", err)
+	}
+	if _, err := appDelTx.ExecContext(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenantID); err != nil {
+		_ = appDelTx.Rollback()
+		t.Fatalf("set_config appDelTx: %v", err)
+	}
+	if _, err := appDelTx.ExecContext(ctx, `DELETE FROM audit_logs WHERE id = $1`, auditID); err == nil {
+		_ = appDelTx.Rollback()
+		t.Fatal("expected DELETE on audit_logs as hummingbird_app to fail, got nil")
+	}
+	_ = appDelTx.Rollback()
+
+	// 2. UPDATE and DELETE even as hummingbird_migrator (table owner) must be rejected by trg_audit_logs_immutable.
+	if _, err := migratorDB.ExecContext(ctx, `UPDATE audit_logs SET action = 'tampered' WHERE id = $1`, auditID); err == nil {
+		t.Fatal("expected UPDATE on audit_logs as migrator to fail via trg_audit_logs_immutable, got nil")
+	}
+	if _, err := migratorDB.ExecContext(ctx, `DELETE FROM audit_logs WHERE id = $1`, auditID); err == nil {
+		t.Fatal("expected DELETE on audit_logs as migrator to fail via trg_audit_logs_immutable, got nil")
+	}
+}
