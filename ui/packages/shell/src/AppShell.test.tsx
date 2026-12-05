@@ -288,7 +288,7 @@ describe('Hummingbird MFE Console', () => {
     renderShell();
 
     // Hosts MFE
-    fireEvent.click(screen.getByRole('link', { name: 'Host Inventory' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Monitored Estate' }));
     expect(await screen.findByText('edge-node-02')).toBeInTheDocument();
 
     // Drill down to Logs MFE
@@ -296,11 +296,11 @@ describe('Hummingbird MFE Console', () => {
     expect(await screen.findByText('<script>alert(1)</script> disk full')).toBeInTheDocument();
 
     // Alert Rules MFE
-    fireEvent.click(screen.getByRole('link', { name: 'Alert Rules' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Alert Policies' }));
     expect(await screen.findByText('High CPU')).toBeInTheDocument();
 
     // Incidents MFE & AI Evidence Drawer
-    fireEvent.click(screen.getByRole('link', { name: 'Incidents' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Problems & RCA' }));
     expect(await screen.findByText('CPU saturation on edge-node-02')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'AI Evidence' }));
     expect(
@@ -311,13 +311,13 @@ describe('Hummingbird MFE Console', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
     // Topology MFE
-    fireEvent.click(screen.getByRole('link', { name: 'Topology' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Service Topology' }));
     expect(await screen.findByText('Unified Topology & CMDB')).toBeInTheDocument();
     expect(await screen.findByTestId('topology-graph')).toBeInTheDocument();
 
     // Admin & Governance MFE (#/admin)
     expect(routeFromHash('#/admin')).toBe('admin');
-    fireEvent.click(screen.getByRole('link', { name: 'Admin & Governance' }));
+    fireEvent.click(screen.getByRole('link', { name: 'SLA & Governance' }));
     expect(await screen.findByText('Review Queue (0.60–0.84 Confidence)')).toBeInTheDocument();
   });
 });
