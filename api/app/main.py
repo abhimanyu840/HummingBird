@@ -8,9 +8,12 @@ from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app.config import Settings, get_settings
 from app.routers import alerts as alerts_router
+from app.routers import enterprise as enterprise_router
 from app.routers import hosts as hosts_router
 from app.routers import logs as logs_router
 from app.routers import metrics as metrics_router
+from app.routers import rca as rca_router
+from app.routers import resolution as resolution_router
 from app.routers import topology as topology_router
 
 
@@ -25,7 +28,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=cfg.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "X-SAML-Assertion"],
     )
 
     app.include_router(metrics_router.router)
@@ -33,6 +36,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(hosts_router.router)
     app.include_router(alerts_router.router)
     app.include_router(topology_router.router)
+    app.include_router(rca_router.router)
+    app.include_router(resolution_router.router)
+    app.include_router(enterprise_router.router)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
