@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	maxBatchRecords = 500
+	maxBatchRecords = 50
 	pollWindow      = 1 * time.Second
 )
 
@@ -103,13 +103,33 @@ func main() {
 			writeCtx, shutdownCancel = context.WithTimeout(context.Background(), 10*time.Second)
 		}
 
-		inserted, err := bw.WriteEnvelopes(writeCtx, envs)
-		if err != nil {
+		var inserted int
+		var writeErr error
+		backoff := 250 * time.Millisecond
+		for attempt := 0; attempt < 5; attempt++ {
+			inserted, writeErr = bw.WriteEnvelopes(writeCtx, envs)
+			if writeErr == nil {
+				break
+			}
+			log.Printf("ClickHouse write attempt %d failed (offsets not committed): %v", attempt+1, writeErr)
+			select {
+			case <-writeCtx.Done():
+				break
+			case <-time.After(backoff):
+				if backoff < 2*time.Second {
+					backoff *= 2
+				}
+			}
+			if writeCtx.Err() != nil {
+				break
+			}
+		}
+		if writeErr != nil {
 			if shutdownCancel != nil {
 				shutdownCancel()
 			}
-			log.Printf("ClickHouse write failed (offsets not committed): %v", err)
-			continue
+			log.Printf("ClickHouse write failed after retries (exiting without committing offsets): %v", writeErr)
+			return
 		}
 
 		if err := client.CommitUncommittedOffsets(writeCtx); err != nil {

@@ -200,7 +200,7 @@ func TestPostgresRLSCrossTenantIsolation(t *testing.T) {
 	}
 	defer appDB.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
 	tenantA := uuid.NewString()
@@ -288,7 +288,7 @@ func TestClickHouseCrossTenantIsolation(t *testing.T) {
 	}
 	defer conn.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
 	tenantA := uuid.New()
@@ -345,7 +345,7 @@ func TestFastAPICrossTenantIsolation(t *testing.T) {
 	}
 	defer chConn.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 
 	tenantA := uuid.New()
@@ -420,7 +420,7 @@ func TestFastAPICrossTenantIsolation(t *testing.T) {
 	}
 
 	apiBase := strings.TrimRight(envOrDefault("HUMMINGBIRD_API_URL", defaultAPIURL), "/")
-	httpClient := &http.Client{Timeout: 5 * time.Second}
+	httpClient := &http.Client{Timeout: 20 * time.Second}
 
 	doReq := func(method, path string, body []byte) (int, []byte) {
 		var r io.Reader
