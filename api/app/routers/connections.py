@@ -1,0 +1,1698 @@
+"""Control-plane API for data sources, connectors, agent enrollment tokens, and AI config."""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import json
+import re
+import secrets
+import socket
+import ssl
+import time
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any, Literal, Protocol, TypeVar
+from urllib.parse import urlparse
+from uuid import UUID
+
+import psycopg
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, Field, field_validator
+
+from app.audit import AuditLogger, get_audit_logger
+from app.auth import AuthContext, hash_bearer_token
+from app.config import Settings, get_settings
+from app.rbac import require_role
+from app.ssrf import SSRFValidationError, validate_webhook_url
+
+router = APIRouter(prefix="/api/v1/connections", tags=["connections"])
+
+_T = TypeVar("_T")
+
+DataSourceKind = Literal["clickhouse", "postgres", "valkey", "seaweedfs"]
+TlsMode = Literal["disable", "require", "verify-full"]
+ConnectorKind = Literal[
+    "servicenow",
+    "dynatrace",
+    "manageengine",
+    "snmp",
+    "winrm",
+    "ssh",
+    "k8s",
+    "cloud",
+    "otlp",
+]
+OsTarget = Literal["linux_amd64", "linux_arm64", "windows_amd64"]
+AiProvider = Literal["vllm", "ollama", "template"]
+
+_ALWAYS_BLOCKED_NETWORKS = (
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("fe80::/10"),
+    ipaddress.ip_network("fd00:ec2::254/128"),
+    ipaddress.ip_network("0.0.0.0/8"),
+    ipaddress.ip_network("::/128"),
+)
+
+_URL_USERINFO_RE = re.compile(r"(?i)(https?|postgres(?:ql)?|rediss?)://[^/@\s]+@")
+_ENV_SECRET_REF_RE = re.compile(r"^env:HUMMINGBIRD_[A-Z0-9_]+$")
+_VAULT_KEY_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_JWT_LIKE_RE = re.compile(r"^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
+
+
+def scrub_url_userinfo(text: str) -> str:
+    """Redact any embedded user:pass@ credentials from URLs in logs or error messages."""
+    return _URL_USERINFO_RE.sub(r"\1://[REDACTED]@", text or "")
+
+
+def _is_always_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return (
+        ip.is_link_local
+        or ip.is_unspecified
+        or ip.is_multicast
+        or any(ip in net for net in _ALWAYS_BLOCKED_NETWORKS)
+    )
+
+
+def _is_disallowed_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return (
+        _is_always_blocked_ip(ip)
+        or ip.is_loopback
+        or ip.is_private
+        or ip.is_reserved
+    )
+
+
+def validate_secret_ref(raw_value: str) -> str:
+    """Validate pointer-only secret_ref (Vault KV v2 relative key or env:HUMMINGBIRD_*)."""
+    if raw_value is None:
+        return ""
+    val = raw_value.strip()
+    if val == "":
+        return ""
+    if len(val) > 256:
+        raise ValueError("secret_ref must be at most 256 characters")
+    if any(ch.isspace() for ch in val):
+        raise ValueError("secret_ref must not contain whitespace")
+    if "\\" in val or "://" in val or "@" in val:
+        raise ValueError("secret_ref must be a pointer key, not a URL or path with backslashes")
+
+    lowered = val.lower()
+    if (
+        "-----begin" in lowered
+        or lowered.startswith("bearer ")
+        or "password=" in lowered
+        or "secret=" in lowered
+        or "api_key=" in lowered
+        or _JWT_LIKE_RE.match(val)
+    ):
+        raise ValueError("secret_ref must be a Vault/env pointer, not an inline secret")
+
+    if val.startswith("env:"):
+        if not _ENV_SECRET_REF_RE.match(val):
+            raise ValueError("env secret_ref must match env:HUMMINGBIRD_[A-Z0-9_]+")
+        return val
+
+    if val.startswith("/") or val.endswith("/"):
+        raise ValueError("Vault secret_ref must be a relative key without leading/trailing '/'")
+
+    segments = val.split("/")
+    for seg in segments:
+        if seg in ("", ".", "..") or not _VAULT_KEY_SEGMENT_RE.match(seg):
+            raise ValueError("Vault secret_ref contains invalid or traversal path segment")
+    return val
+
+
+def _ensure_no_url_userinfo(url: str) -> str:
+    raw = (url or "").strip()
+    if not raw:
+        raise ValueError("URL is required")
+    parsed = urlparse(raw)
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        raise ValueError("URL must not contain embedded userinfo credentials; use secret_ref")
+    return raw
+
+
+def _default_port_for_scheme(scheme: str) -> int:
+    if scheme == "https":
+        return 443
+    if scheme == "http":
+        return 80
+    if scheme in ("postgres", "postgresql"):
+        return 5432
+    if scheme == "rediss":
+        return 6380
+    if scheme == "redis":
+        return 6379
+    return 80
+
+
+def _resolve_and_pin_endpoint(
+    url: str,
+    *,
+    allow_private: bool = False,
+    allowed_schemes: tuple[str, ...] = ("http", "https"),
+) -> tuple[str, str, int, str, str]:
+    """Validate URL scheme/userinfo/SSRF rules and return (url, scheme, host, port, pinned_ip)."""
+    raw = (url or "").strip()
+    if not raw:
+        raise SSRFValidationError("Endpoint URL is required")
+
+    parsed = urlparse(raw)
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in allowed_schemes:
+        raise SSRFValidationError(
+            f"Unsupported URL scheme {scheme!r}; expected one of {', '.join(allowed_schemes)}"
+        )
+
+    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
+        raise SSRFValidationError(
+            "URL must not contain embedded userinfo credentials; use secret_ref instead"
+        )
+
+    hostname = parsed.hostname
+    if not hostname:
+        raise SSRFValidationError("Endpoint URL must include a hostname")
+
+    port = parsed.port or _default_port_for_scheme(scheme)
+
+    if scheme in ("http", "https"):
+        validate_webhook_url(raw, allow_private=allow_private)
+
+    try:
+        addr_infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
+    except socket.gaierror as exc:
+        raise SSRFValidationError(
+            f"Unable to resolve hostname {hostname!r}: {exc}"
+        ) from exc
+
+    if not addr_infos:
+        raise SSRFValidationError(f"No DNS records returned for hostname {hostname!r}")
+
+    resolved_ips: list[str] = []
+    for info in addr_infos:
+        ip_str = info[4][0].split("%", 1)[0]
+        try:
+            ip_obj = ipaddress.ip_address(ip_str)
+        except ValueError as exc:
+            raise SSRFValidationError(f"Invalid resolved IP {ip_str!r}") from exc
+
+        if _is_always_blocked_ip(ip_obj):
+            raise SSRFValidationError(
+                f"Target {hostname!r} resolves to blocked "
+                f"link-local/metadata/unspecified IP {ip_obj}"
+            )
+        if not allow_private and _is_disallowed_public_ip(ip_obj):
+            raise SSRFValidationError(
+                f"Target {hostname!r} resolves to private/disallowed IP {ip_obj} "
+                "(set allow_private=true to permit internal endpoints)"
+            )
+        if ip_str not in resolved_ips:
+            resolved_ips.append(ip_str)
+
+    return raw, scheme, hostname, port, resolved_ips[0]
+
+
+def _allowed_schemes_for_source_kind(kind: DataSourceKind) -> tuple[str, ...]:
+    if kind == "postgres":
+        return ("postgres", "postgresql", "http", "https")
+    if kind == "valkey":
+        return ("redis", "rediss", "http", "https")
+    return ("http", "https")
+
+
+class DataSourceCreate(BaseModel):
+    kind: DataSourceKind
+    name: str = Field(min_length=1, max_length=128)
+    endpoint_url: str = Field(min_length=1, max_length=2048)
+    secret_ref: str = Field(default="", max_length=256)
+    tls_mode: TlsMode = "require"
+    allow_private: bool = False
+
+    @field_validator("secret_ref")
+    @classmethod
+    def _check_secret_ref(cls, value: str) -> str:
+        return validate_secret_ref(value)
+
+    @field_validator("endpoint_url")
+    @classmethod
+    def _check_endpoint_url(cls, value: str) -> str:
+        return _ensure_no_url_userinfo(value)
+
+
+class DataSourceUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    endpoint_url: str | None = Field(default=None, min_length=1, max_length=2048)
+    secret_ref: str | None = Field(default=None, max_length=256)
+    tls_mode: TlsMode | None = None
+    allow_private: bool | None = None
+
+    @field_validator("secret_ref")
+    @classmethod
+    def _check_secret_ref(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_secret_ref(value)
+
+    @field_validator("endpoint_url")
+    @classmethod
+    def _check_endpoint_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _ensure_no_url_userinfo(value)
+
+
+class ConnectorConfigCreate(BaseModel):
+    kind: ConnectorKind
+    name: str = Field(min_length=1, max_length=128)
+    base_url: str = Field(min_length=1, max_length=2048)
+    secret_ref: str = Field(default="", max_length=256)
+    allow_private: bool = False
+    enabled: bool = True
+
+    @field_validator("secret_ref")
+    @classmethod
+    def _check_secret_ref(cls, value: str) -> str:
+        return validate_secret_ref(value)
+
+    @field_validator("base_url")
+    @classmethod
+    def _check_base_url(cls, value: str) -> str:
+        return _ensure_no_url_userinfo(value)
+
+
+class ConnectorConfigUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=128)
+    base_url: str | None = Field(default=None, min_length=1, max_length=2048)
+    secret_ref: str | None = Field(default=None, max_length=256)
+    allow_private: bool | None = None
+    enabled: bool | None = None
+
+    @field_validator("secret_ref")
+    @classmethod
+    def _check_secret_ref(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return validate_secret_ref(value)
+
+    @field_validator("base_url")
+    @classmethod
+    def _check_base_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _ensure_no_url_userinfo(value)
+
+
+class EnrollmentTokenCreateRequest(BaseModel):
+    os_target: OsTarget = "linux_amd64"
+    ttl_seconds: int = Field(default=900, ge=300, le=86400)
+
+
+class AgentEnrollRequest(BaseModel):
+    enrollment_token: str = Field(min_length=8, max_length=512)
+    host_id: str = Field(min_length=1, max_length=256)
+    hostname: str | None = Field(default=None, max_length=256)
+    os_target: str | None = Field(default=None, max_length=64)
+    agent_version: str | None = Field(default=None, max_length=64)
+
+
+class AiEngineConfigUpsert(BaseModel):
+    provider: AiProvider = "template"
+    endpoint_url: str = Field(default="", max_length=2048)
+    model_name: str = Field(default="", max_length=256)
+    secret_ref: str = Field(default="", max_length=256)
+    allow_private: bool = False
+    pii_masking_enabled: bool = True
+    rag_enabled: bool = True
+
+    @field_validator("secret_ref")
+    @classmethod
+    def _check_secret_ref(cls, value: str) -> str:
+        return validate_secret_ref(value)
+
+    @field_validator("endpoint_url")
+    @classmethod
+    def _check_endpoint_url(cls, value: str) -> str:
+        raw = (value or "").strip()
+        if raw == "":
+            return ""
+        return _ensure_no_url_userinfo(raw)
+
+
+def _format_ts(val: Any) -> str | None:
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        return (val.replace(tzinfo=UTC) if val.tzinfo is None else val.astimezone(UTC)).isoformat()
+    return str(val)
+
+
+def _row_to_source(r: tuple[Any, ...]) -> dict[str, Any]:
+    secret_ref = str(r[5] or "")
+    return {
+        "id": str(r[0]),
+        "tenant_id": str(r[1]),
+        "kind": str(r[2]),
+        "name": str(r[3]),
+        "endpoint_url": str(r[4]),
+        "secret_ref": secret_ref,
+        "has_secret": bool(secret_ref),
+        "tls_mode": str(r[6]),
+        "allow_private": bool(r[7]),
+        "last_status": str(r[8]),
+        "last_latency_ms": float(r[9]) if r[9] is not None else None,
+        "last_checked_at": _format_ts(r[10]),
+        "created_at": _format_ts(r[11]),
+        "updated_at": _format_ts(r[12]),
+    }
+
+
+def _row_to_connector(r: tuple[Any, ...]) -> dict[str, Any]:
+    secret_ref = str(r[5] or "")
+    return {
+        "id": str(r[0]),
+        "tenant_id": str(r[1]),
+        "kind": str(r[2]),
+        "name": str(r[3]),
+        "base_url": str(r[4]),
+        "secret_ref": secret_ref,
+        "has_secret": bool(secret_ref),
+        "allow_private": bool(r[6]),
+        "enabled": bool(r[7]),
+        "last_sync_at": _format_ts(r[8]),
+        "last_status": str(r[9]),
+        "created_at": _format_ts(r[10]),
+        "updated_at": _format_ts(r[11]),
+    }
+
+
+class ConnectionsStore(Protocol):
+    async def list_sources(self, tenant_id: UUID) -> list[dict[str, Any]]: ...
+    async def get_source(self, tenant_id: UUID, source_id: UUID) -> dict[str, Any] | None: ...
+    async def create_source(
+        self, tenant_id: UUID, body: DataSourceCreate
+    ) -> dict[str, Any]: ...
+    async def update_source(
+        self, tenant_id: UUID, source_id: UUID, body: DataSourceUpdate
+    ) -> dict[str, Any] | None: ...
+    async def delete_source(self, tenant_id: UUID, source_id: UUID) -> bool: ...
+    async def record_source_probe(
+        self,
+        tenant_id: UUID,
+        source_id: UUID,
+        probe_status: str,
+        latency_ms: float,
+        checked_at: datetime,
+    ) -> None: ...
+
+    async def list_connectors(self, tenant_id: UUID) -> list[dict[str, Any]]: ...
+    async def get_connector(
+        self, tenant_id: UUID, connector_id: UUID
+    ) -> dict[str, Any] | None: ...
+    async def create_connector(
+        self, tenant_id: UUID, body: ConnectorConfigCreate
+    ) -> dict[str, Any]: ...
+    async def update_connector(
+        self, tenant_id: UUID, connector_id: UUID, body: ConnectorConfigUpdate
+    ) -> dict[str, Any] | None: ...
+    async def delete_connector(self, tenant_id: UUID, connector_id: UUID) -> bool: ...
+    async def record_connector_sync(
+        self, tenant_id: UUID, connector_id: UUID, sync_status: str, synced_at: datetime
+    ) -> dict[str, Any] | None: ...
+
+    async def create_enrollment_token(
+        self,
+        tenant_id: UUID,
+        token_hash: str,
+        os_target: str,
+        expires_at: datetime,
+        created_by: UUID | None,
+    ) -> dict[str, Any]: ...
+    async def list_enrollment_tokens(self, tenant_id: UUID) -> list[dict[str, Any]]: ...
+    async def revoke_enrollment_token(self, tenant_id: UUID, token_id: UUID) -> bool: ...
+    async def consume_enrollment_token(
+        self,
+        token_hash: str,
+        host_id: str,
+        *,
+        hostname: str | None = None,
+        agent_version: str | None = None,
+    ) -> dict[str, Any] | None: ...
+    async def list_enrolled_agents(self, tenant_id: UUID) -> list[dict[str, Any]]: ...
+
+    async def get_ai_engine(self, tenant_id: UUID) -> dict[str, Any]: ...
+    async def upsert_ai_engine(
+        self, tenant_id: UUID, body: AiEngineConfigUpsert
+    ) -> dict[str, Any]: ...
+
+
+class PostgresConnectionsStore:
+    """Postgres RLS-enforced store for Phase 8 connections, tokens, and AI config."""
+
+    def __init__(self, dsn: str) -> None:
+        self._dsn = dsn
+
+    def _run_tx(self, tenant_id: UUID, fn: Callable[[psycopg.Cursor[Any]], _T]) -> _T:
+        with psycopg.Connection.connect(self._dsn) as conn:
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT set_config('app.tenant_id', %s, true)",
+                        (str(tenant_id),),
+                    )
+                    return fn(cur)
+
+    async def _exec(self, tenant_id: UUID, fn: Callable[[psycopg.Cursor[Any]], _T]) -> _T:
+        return await asyncio.to_thread(self._run_tx, tenant_id, fn)
+
+    async def list_sources(self, tenant_id: UUID) -> list[dict[str, Any]]:
+        def _q(cur: psycopg.Cursor[Any]) -> list[dict[str, Any]]:
+            cur.execute(
+                """
+                SELECT id, tenant_id, kind, name, endpoint_url, secret_ref, tls_mode,
+                       allow_private, last_status, last_latency_ms, last_checked_at,
+                       created_at, updated_at
+                FROM data_source_connections
+                ORDER BY kind ASC, name ASC
+                """
+            )
+            return [_row_to_source(r) for r in cur.fetchall()]
+
+        return await self._exec(tenant_id, _q)
+
+    async def get_source(self, tenant_id: UUID, source_id: UUID) -> dict[str, Any] | None:
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any] | None:
+            cur.execute(
+                """
+                SELECT id, tenant_id, kind, name, endpoint_url, secret_ref, tls_mode,
+                       allow_private, last_status, last_latency_ms, last_checked_at,
+                       created_at, updated_at
+                FROM data_source_connections
+                WHERE id = %s
+                """,
+                (str(source_id),),
+            )
+            row = cur.fetchone()
+            return _row_to_source(row) if row else None
+
+        return await self._exec(tenant_id, _q)
+
+    async def create_source(
+        self, tenant_id: UUID, body: DataSourceCreate
+    ) -> dict[str, Any]:
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any]:
+            cur.execute(
+                """
+                INSERT INTO data_source_connections (
+                    tenant_id, kind, name, endpoint_url, secret_ref, tls_mode, allow_private
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (tenant_id, name) DO UPDATE SET
+                    kind = EXCLUDED.kind,
+                    endpoint_url = EXCLUDED.endpoint_url,
+                    secret_ref = EXCLUDED.secret_ref,
+                    tls_mode = EXCLUDED.tls_mode,
+                    allow_private = EXCLUDED.allow_private,
+                    updated_at = now()
+                RETURNING id, tenant_id, kind, name, endpoint_url, secret_ref, tls_mode,
+                          allow_private, last_status, last_latency_ms, last_checked_at,
+                          created_at, updated_at
+                """,
+                (
+                    str(tenant_id),
+                    body.kind,
+                    body.name,
+                    body.endpoint_url,
+                    body.secret_ref,
+                    body.tls_mode,
+                    body.allow_private,
+                ),
+            )
+            row = cur.fetchone()
+            assert row is not None
+            return _row_to_source(row)
+
+        return await self._exec(tenant_id, _q)
+
+    async def update_source(
+        self, tenant_id: UUID, source_id: UUID, body: DataSourceUpdate
+    ) -> dict[str, Any] | None:
+        updates = body.model_dump(exclude_unset=True)
+        if not updates:
+            return await self.get_source(tenant_id, source_id)
+
+        allowed_cols = ("name", "endpoint_url", "secret_ref", "tls_mode", "allow_private")
+        set_parts: list[str] = []
+        values: list[Any] = []
+        for col in allowed_cols:
+            if col in updates:
+                set_parts.append(f"{col} = %s")
+                values.append(updates[col])
+        set_parts.append("updated_at = now()")
+        values.append(str(source_id))
+        sql = (
+            "UPDATE data_source_connections SET "
+            + ", ".join(set_parts)
+            + " WHERE id = %s "
+            + "RETURNING id, tenant_id, kind, name, endpoint_url, secret_ref, tls_mode, "
+            + "allow_private, last_status, last_latency_ms, last_checked_at, created_at, updated_at"
+        )
+
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any] | None:
+            cur.execute(sql, tuple(values))
+            row = cur.fetchone()
+            return _row_to_source(row) if row else None
+
+        return await self._exec(tenant_id, _q)
+
+    async def delete_source(self, tenant_id: UUID, source_id: UUID) -> bool:
+        def _q(cur: psycopg.Cursor[Any]) -> bool:
+            cur.execute(
+                "DELETE FROM data_source_connections WHERE id = %s",
+                (str(source_id),),
+            )
+            return cur.rowcount > 0
+
+        return await self._exec(tenant_id, _q)
+
+    async def record_source_probe(
+        self,
+        tenant_id: UUID,
+        source_id: UUID,
+        probe_status: str,
+        latency_ms: float,
+        checked_at: datetime,
+    ) -> None:
+        def _q(cur: psycopg.Cursor[Any]) -> None:
+            cur.execute(
+                """
+                UPDATE data_source_connections
+                SET last_status = %s,
+                    last_latency_ms = %s,
+                    last_checked_at = %s,
+                    updated_at = now()
+                WHERE id = %s
+                """,
+                (probe_status, latency_ms, checked_at, str(source_id)),
+            )
+
+        await self._exec(tenant_id, _q)
+
+    async def list_connectors(self, tenant_id: UUID) -> list[dict[str, Any]]:
+        def _q(cur: psycopg.Cursor[Any]) -> list[dict[str, Any]]:
+            cur.execute(
+                """
+                SELECT id, tenant_id, kind, name, base_url, secret_ref, allow_private,
+                       enabled, last_sync_at, last_status, created_at, updated_at
+                FROM connector_configs
+                ORDER BY kind ASC, name ASC
+                """
+            )
+            return [_row_to_connector(r) for r in cur.fetchall()]
+
+        return await self._exec(tenant_id, _q)
+
+    async def get_connector(
+        self, tenant_id: UUID, connector_id: UUID
+    ) -> dict[str, Any] | None:
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any] | None:
+            cur.execute(
+                """
+                SELECT id, tenant_id, kind, name, base_url, secret_ref, allow_private,
+                       enabled, last_sync_at, last_status, created_at, updated_at
+                FROM connector_configs
+                WHERE id = %s
+                """,
+                (str(connector_id),),
+            )
+            row = cur.fetchone()
+            return _row_to_connector(row) if row else None
+
+        return await self._exec(tenant_id, _q)
+
+    async def create_connector(
+        self, tenant_id: UUID, body: ConnectorConfigCreate
+    ) -> dict[str, Any]:
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any]:
+            cur.execute(
+                """
+                INSERT INTO connector_configs (
+                    tenant_id, kind, name, base_url, secret_ref, allow_private, enabled
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (tenant_id, kind, name) DO UPDATE SET
+                    base_url = EXCLUDED.base_url,
+                    secret_ref = EXCLUDED.secret_ref,
+                    allow_private = EXCLUDED.allow_private,
+                    enabled = EXCLUDED.enabled,
+                    updated_at = now()
+                RETURNING id, tenant_id, kind, name, base_url, secret_ref, allow_private,
+                          enabled, last_sync_at, last_status, created_at, updated_at
+                """,
+                (
+                    str(tenant_id),
+                    body.kind,
+                    body.name,
+                    body.base_url,
+                    body.secret_ref,
+                    body.allow_private,
+                    body.enabled,
+                ),
+            )
+            row = cur.fetchone()
+            assert row is not None
+            return _row_to_connector(row)
+
+        return await self._exec(tenant_id, _q)
+
+    async def update_connector(
+        self, tenant_id: UUID, connector_id: UUID, body: ConnectorConfigUpdate
+    ) -> dict[str, Any] | None:
+        updates = body.model_dump(exclude_unset=True)
+        if not updates:
+            return await self.get_connector(tenant_id, connector_id)
+
+        allowed_cols = ("name", "base_url", "secret_ref", "allow_private", "enabled")
+        set_parts: list[str] = []
+        values: list[Any] = []
+        for col in allowed_cols:
+            if col in updates:
+                set_parts.append(f"{col} = %s")
+                values.append(updates[col])
+        set_parts.append("updated_at = now()")
+        values.append(str(connector_id))
+        sql = (
+            "UPDATE connector_configs SET "
+            + ", ".join(set_parts)
+            + " WHERE id = %s "
+            + "RETURNING id, tenant_id, kind, name, base_url, secret_ref, allow_private, "
+            + "enabled, last_sync_at, last_status, created_at, updated_at"
+        )
+
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any] | None:
+            cur.execute(sql, tuple(values))
+            row = cur.fetchone()
+            return _row_to_connector(row) if row else None
+
+        return await self._exec(tenant_id, _q)
+
+    async def delete_connector(self, tenant_id: UUID, connector_id: UUID) -> bool:
+        def _q(cur: psycopg.Cursor[Any]) -> bool:
+            cur.execute(
+                "DELETE FROM connector_configs WHERE id = %s",
+                (str(connector_id),),
+            )
+            return cur.rowcount > 0
+
+        return await self._exec(tenant_id, _q)
+
+    async def record_connector_sync(
+        self, tenant_id: UUID, connector_id: UUID, sync_status: str, synced_at: datetime
+    ) -> dict[str, Any] | None:
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any] | None:
+            cur.execute(
+                """
+                UPDATE connector_configs
+                SET last_status = %s,
+                    last_sync_at = %s,
+                    updated_at = now()
+                WHERE id = %s
+                RETURNING id, tenant_id, kind, name, base_url, secret_ref, allow_private,
+                          enabled, last_sync_at, last_status, created_at, updated_at
+                """,
+                (sync_status, synced_at, str(connector_id)),
+            )
+            row = cur.fetchone()
+            return _row_to_connector(row) if row else None
+
+        return await self._exec(tenant_id, _q)
+
+    async def create_enrollment_token(
+        self,
+        tenant_id: UUID,
+        token_hash: str,
+        os_target: str,
+        expires_at: datetime,
+        created_by: UUID | None,
+    ) -> dict[str, Any]:
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any]:
+            cur.execute(
+                """
+                INSERT INTO agent_enrollment_tokens (
+                    tenant_id, token_hash, os_target, expires_at, created_by
+                )
+                VALUES (%s, %s, %s, %s, %s)
+                RETURNING id, tenant_id, os_target, created_at, expires_at
+                """,
+                (
+                    str(tenant_id),
+                    token_hash,
+                    os_target,
+                    expires_at,
+                    str(created_by) if created_by is not None else None,
+                ),
+            )
+            r = cur.fetchone()
+            assert r is not None
+            return {
+                "id": str(r[0]),
+                "tenant_id": str(r[1]),
+                "os_target": str(r[2]),
+                "created_at": _format_ts(r[3]),
+                "expires_at": _format_ts(r[4]),
+            }
+
+        return await self._exec(tenant_id, _q)
+
+    async def list_enrollment_tokens(self, tenant_id: UUID) -> list[dict[str, Any]]:
+        def _q(cur: psycopg.Cursor[Any]) -> list[dict[str, Any]]:
+            cur.execute(
+                """
+                SELECT id, os_target, created_at, expires_at, used_at, revoked_at,
+                       bound_host_id, created_by
+                FROM agent_enrollment_tokens
+                ORDER BY created_at DESC
+                """
+            )
+            return [
+                {
+                    "id": str(r[0]),
+                    "os_target": str(r[1]),
+                    "created_at": _format_ts(r[2]),
+                    "expires_at": _format_ts(r[3]),
+                    "used_at": _format_ts(r[4]),
+                    "revoked_at": _format_ts(r[5]),
+                    "bound_host_id": str(r[6]) if r[6] is not None else None,
+                    "created_by": str(r[7]) if r[7] is not None else None,
+                }
+                for r in cur.fetchall()
+            ]
+
+        return await self._exec(tenant_id, _q)
+
+    async def revoke_enrollment_token(self, tenant_id: UUID, token_id: UUID) -> bool:
+        def _q(cur: psycopg.Cursor[Any]) -> bool:
+            cur.execute(
+                """
+                UPDATE agent_enrollment_tokens
+                SET revoked_at = now()
+                WHERE id = %s AND revoked_at IS NULL
+                """,
+                (str(token_id),),
+            )
+            return cur.rowcount > 0
+
+        return await self._exec(tenant_id, _q)
+
+    def _consume_enrollment_token_sync(
+        self,
+        token_hash: str,
+        host_id: str,
+        hostname: str | None,
+        agent_version: str | None,
+    ) -> dict[str, Any] | None:
+        with psycopg.Connection.connect(self._dsn) as conn:
+            with conn.transaction():
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        SELECT token_id, tenant_id, os_target, expires_at, used_at
+                        FROM consume_enrollment_token(%s, %s)
+                        """,
+                        (token_hash, host_id),
+                    )
+                    row = cur.fetchone()
+                    if row is None:
+                        return None
+                    token_id, tenant_id, os_target, expires_at, used_at = row
+                    cur.execute(
+                        "SELECT set_config('app.tenant_id', %s, true)",
+                        (str(tenant_id),),
+                    )
+                    attrs = json.dumps(
+                        {
+                            "source": "agent",
+                            "os_target": str(os_target),
+                            "agent_version": agent_version or "unknown",
+                            "enrollment_token_id": str(token_id),
+                        }
+                    )
+                    cur.execute(
+                        """
+                        INSERT INTO entities (
+                            tenant_id, entity_type, external_id, name, attributes, last_seen_at
+                        )
+                        VALUES (%s, 'host', %s, %s, %s::jsonb, now())
+                        ON CONFLICT (tenant_id, entity_type, external_id) DO UPDATE SET
+                            name = EXCLUDED.name,
+                            attributes = entities.attributes || EXCLUDED.attributes,
+                            last_seen_at = now()
+                        """,
+                        (
+                            str(tenant_id),
+                            host_id,
+                            hostname or host_id,
+                            attrs,
+                        ),
+                    )
+                    return {
+                        "token_id": str(token_id),
+                        "tenant_id": str(tenant_id),
+                        "os_target": str(os_target),
+                        "expires_at": _format_ts(expires_at),
+                        "used_at": _format_ts(used_at),
+                    }
+
+    async def consume_enrollment_token(
+        self,
+        token_hash: str,
+        host_id: str,
+        *,
+        hostname: str | None = None,
+        agent_version: str | None = None,
+    ) -> dict[str, Any] | None:
+        return await asyncio.to_thread(
+            self._consume_enrollment_token_sync,
+            token_hash,
+            host_id,
+            hostname,
+            agent_version,
+        )
+
+    async def list_enrolled_agents(self, tenant_id: UUID) -> list[dict[str, Any]]:
+        def _q(cur: psycopg.Cursor[Any]) -> list[dict[str, Any]]:
+            cur.execute(
+                """
+                SELECT t.bound_host_id, t.os_target, t.used_at, t.id,
+                       e.name, e.attributes, e.last_seen_at
+                FROM agent_enrollment_tokens AS t
+                LEFT JOIN entities AS e
+                  ON e.tenant_id = t.tenant_id
+                 AND e.entity_type = 'host'
+                 AND e.external_id = t.bound_host_id
+                WHERE t.used_at IS NOT NULL
+                  AND t.revoked_at IS NULL
+                ORDER BY t.used_at DESC
+                """
+            )
+            agents: list[dict[str, Any]] = []
+            for r in cur.fetchall():
+                attrs = r[5] if isinstance(r[5], dict) else {}
+                agents.append(
+                    {
+                        "host_id": str(r[0] or ""),
+                        "hostname": str(r[4] or r[0] or ""),
+                        "os_target": str(r[1]),
+                        "agent_version": str(attrs.get("agent_version", "unknown")),
+                        "token_id": str(r[3]),
+                        "enrolled_at": _format_ts(r[2]),
+                        "last_seen_at": _format_ts(r[6] or r[2]),
+                    }
+                )
+            return agents
+
+        return await self._exec(tenant_id, _q)
+
+    async def get_ai_engine(self, tenant_id: UUID) -> dict[str, Any]:
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any]:
+            cur.execute(
+                """
+                SELECT id, tenant_id, provider, endpoint_url, model_name, secret_ref,
+                       pii_masking_enabled, rag_enabled, updated_at
+                FROM ai_engine_configs
+                LIMIT 1
+                """
+            )
+            r = cur.fetchone()
+            if r is None:
+                return {
+                    "id": None,
+                    "tenant_id": str(tenant_id),
+                    "provider": "template",
+                    "endpoint_url": "",
+                    "model_name": "",
+                    "secret_ref": "",
+                    "has_secret": False,
+                    "pii_masking_enabled": True,
+                    "rag_enabled": True,
+                    "updated_at": None,
+                }
+            sec = str(r[5] or "")
+            return {
+                "id": str(r[0]),
+                "tenant_id": str(r[1]),
+                "provider": str(r[2]),
+                "endpoint_url": str(r[3]),
+                "model_name": str(r[4]),
+                "secret_ref": sec,
+                "has_secret": bool(sec),
+                "pii_masking_enabled": bool(r[6]),
+                "rag_enabled": bool(r[7]),
+                "updated_at": _format_ts(r[8]),
+            }
+
+        return await self._exec(tenant_id, _q)
+
+    async def upsert_ai_engine(
+        self, tenant_id: UUID, body: AiEngineConfigUpsert
+    ) -> dict[str, Any]:
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any]:
+            cur.execute(
+                """
+                INSERT INTO ai_engine_configs (
+                    tenant_id, provider, endpoint_url, model_name, secret_ref,
+                    pii_masking_enabled, rag_enabled, updated_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, now())
+                ON CONFLICT (tenant_id) DO UPDATE SET
+                    provider = EXCLUDED.provider,
+                    endpoint_url = EXCLUDED.endpoint_url,
+                    model_name = EXCLUDED.model_name,
+                    secret_ref = EXCLUDED.secret_ref,
+                    pii_masking_enabled = EXCLUDED.pii_masking_enabled,
+                    rag_enabled = EXCLUDED.rag_enabled,
+                    updated_at = now()
+                RETURNING id, tenant_id, provider, endpoint_url, model_name, secret_ref,
+                          pii_masking_enabled, rag_enabled, updated_at
+                """,
+                (
+                    str(tenant_id),
+                    body.provider,
+                    body.endpoint_url,
+                    body.model_name,
+                    body.secret_ref,
+                    body.pii_masking_enabled,
+                    body.rag_enabled,
+                ),
+            )
+            r = cur.fetchone()
+            assert r is not None
+            sec = str(r[5] or "")
+            return {
+                "id": str(r[0]),
+                "tenant_id": str(r[1]),
+                "provider": str(r[2]),
+                "endpoint_url": str(r[3]),
+                "model_name": str(r[4]),
+                "secret_ref": sec,
+                "has_secret": bool(sec),
+                "pii_masking_enabled": bool(r[6]),
+                "rag_enabled": bool(r[7]),
+                "updated_at": _format_ts(r[8]),
+            }
+
+        return await self._exec(tenant_id, _q)
+
+
+def get_connections_store(
+    settings: Settings = Depends(get_settings),  # noqa: B008
+) -> ConnectionsStore:
+    return PostgresConnectionsStore(settings.pg_app_dsn)
+
+
+async def _probe_http_pinned(
+    pinned_ip: str,
+    port: int,
+    scheme: str,
+    hostname: str,
+    paths: tuple[str, ...],
+    tls_mode: str,
+    timeout_sec: float,
+) -> tuple[str, str | None]:
+    ssl_ctx: ssl.SSLContext | None = None
+    if scheme == "https":
+        ssl_ctx = ssl.create_default_context()
+        if tls_mode == "disable":
+            ssl_ctx.check_hostname = False
+            ssl_ctx.verify_mode = ssl.CERT_NONE
+
+    for idx, req_path in enumerate(paths):
+        writer: asyncio.StreamWriter | None = None
+        try:
+            coro = asyncio.open_connection(
+                pinned_ip,
+                port,
+                ssl=ssl_ctx,
+                server_hostname=hostname if scheme == "https" else None,
+            )
+            reader, writer = await asyncio.wait_for(coro, timeout=timeout_sec)
+            req = (
+                f"GET {req_path} HTTP/1.1\r\n"
+                f"Host: {hostname}:{port}\r\n"
+                "Connection: close\r\n\r\n"
+            ).encode("ascii")
+            writer.write(req)
+            await asyncio.wait_for(writer.drain(), timeout=timeout_sec)
+            status_line = await asyncio.wait_for(reader.readline(), timeout=timeout_sec)
+        finally:
+            if writer is not None:
+                writer.close()
+                try:
+                    await writer.wait_closed()
+                except Exception:
+                    pass
+
+        parts = status_line.decode("latin-1", errors="replace").split()
+        code = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 0
+        if 200 <= code < 300:
+            return "healthy", None
+        if code == 404 and idx + 1 < len(paths):
+            continue
+        return "degraded", f"HTTP health probe returned status {code or 'unknown'}"
+
+    return "degraded", "HTTP health probe did not return 2xx"
+
+
+def _probe_postgres_sync(
+    pinned_ip: str,
+    port: int,
+    hostname: str,
+    dbname: str,
+    tls_mode: str,
+    timeout_sec: float,
+) -> tuple[str, str | None]:
+    sslmode = "require" if tls_mode not in ("disable", "require", "verify-full") else tls_mode
+    try:
+        with psycopg.Connection.connect(
+            host=hostname,
+            hostaddr=pinned_ip,
+            port=port,
+            dbname=dbname or "hummingbird",
+            sslmode=sslmode,
+            connect_timeout=max(1, int(timeout_sec)),
+        ) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+                cur.fetchone()
+        return "healthy", None
+    except psycopg.Error as exc:
+        sqlstate = getattr(exc, "sqlstate", None)
+        if sqlstate in ("28P01", "28000"):
+            return "degraded", "PostgreSQL reachable (authentication required via secret_ref)"
+        return "error", "PostgreSQL connection probe failed"
+
+
+async def _probe_valkey_pinned(
+    pinned_ip: str,
+    port: int,
+    scheme: str,
+    hostname: str,
+    tls_mode: str,
+    timeout_sec: float,
+) -> tuple[str, str | None]:
+    ssl_ctx: ssl.SSLContext | None = None
+    if scheme == "rediss" or tls_mode == "verify-full":
+        ssl_ctx = ssl.create_default_context()
+        if tls_mode == "disable":
+            ssl_ctx.check_hostname = False
+            ssl_ctx.verify_mode = ssl.CERT_NONE
+
+    writer: asyncio.StreamWriter | None = None
+    try:
+        coro = asyncio.open_connection(
+            pinned_ip,
+            port,
+            ssl=ssl_ctx,
+            server_hostname=hostname if ssl_ctx is not None else None,
+        )
+        reader, writer = await asyncio.wait_for(coro, timeout=timeout_sec)
+        writer.write(b"*1\r\n$4\r\nPING\r\n")
+        await asyncio.wait_for(writer.drain(), timeout=timeout_sec)
+        line = await asyncio.wait_for(reader.readline(), timeout=timeout_sec)
+        reply = line.decode("utf-8", errors="replace").strip()
+        if reply.startswith("+PONG"):
+            return "healthy", None
+        if reply.startswith("-NOAUTH") or reply.startswith("-ERR AUTH"):
+            return "degraded", "Valkey reachable (authentication required via secret_ref)"
+        return "error", "Unexpected Valkey probe response"
+    finally:
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+
+
+async def probe_data_source(
+    kind: DataSourceKind,
+    endpoint_url: str,
+    tls_mode: str,
+    allow_private: bool,
+    timeout_sec: float = 3.0,
+) -> dict[str, Any]:
+    """Run a pinned-IP protocol health probe with strict timeout and sanitized output."""
+    started = time.perf_counter()
+    checked_at = datetime.now(UTC)
+    try:
+        _, scheme, hostname, port, pinned_ip = _resolve_and_pin_endpoint(
+            endpoint_url,
+            allow_private=allow_private,
+            allowed_schemes=_allowed_schemes_for_source_kind(kind),
+        )
+    except SSRFValidationError as exc:
+        return {
+            "status": "error",
+            "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+            "checked_at": checked_at,
+            "error": scrub_url_userinfo(str(exc)),
+        }
+
+    try:
+        if kind == "clickhouse":
+            probe_status, err = await _probe_http_pinned(
+                pinned_ip, port, scheme, hostname, ("/ping",), tls_mode, timeout_sec
+            )
+        elif kind == "seaweedfs":
+            probe_status, err = await _probe_http_pinned(
+                pinned_ip,
+                port,
+                scheme,
+                hostname,
+                ("/cluster/status", "/ping"),
+                tls_mode,
+                timeout_sec,
+            )
+        elif kind == "postgres":
+            parsed = urlparse(endpoint_url)
+            dbname = parsed.path.lstrip("/") or "hummingbird"
+            probe_status, err = await asyncio.to_thread(
+                _probe_postgres_sync,
+                pinned_ip,
+                port,
+                hostname,
+                dbname,
+                tls_mode,
+                timeout_sec,
+            )
+        else:
+            probe_status, err = await _probe_valkey_pinned(
+                pinned_ip, port, scheme, hostname, tls_mode, timeout_sec
+            )
+    except TimeoutError:
+        probe_status, err = "error", f"Connection probe timed out after {timeout_sec:.1f}s"
+    except ssl.SSLError:
+        probe_status, err = "error", "TLS handshake failed during connection probe"
+    except OSError:
+        probe_status, err = "error", "Target connection unreachable"
+
+    return {
+        "status": probe_status,
+        "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+        "checked_at": checked_at,
+        "error": scrub_url_userinfo(err) if err else None,
+    }
+
+
+def build_install_commands(gateway_url: str, raw_token: str) -> dict[str, str]:
+    """Build single-use OS install commands with gateway mTLS and CA pin placeholders."""
+    gw = (gateway_url or "https://gateway.hummingbird.local:9443").rstrip("/")
+    return {
+        "linux_amd64": (
+            f"curl -fsSL {gw}/install.sh | sudo sh -s -- "
+            f"--arch amd64 --gateway-addr {gw} --enroll-token '{raw_token}' "
+            "--ca-pin '<SHA256_CA_PIN>'"
+        ),
+        "linux_arm64": (
+            f"curl -fsSL {gw}/install.sh | sudo sh -s -- "
+            f"--arch arm64 --gateway-addr {gw} --enroll-token '{raw_token}' "
+            "--ca-pin '<SHA256_CA_PIN>'"
+        ),
+        "windows_amd64": (
+            "$ErrorActionPreference='Stop'; "
+            f"Invoke-WebRequest -Uri '{gw}/agent-core.exe' -OutFile '.\\agent-core.exe'; "
+            f".\\agent-core.exe --gateway-addr '{gw}' --enroll-token '{raw_token}' "
+            "--ca-pin '<SHA256_CA_PIN>'"
+        ),
+    }
+
+
+def _validate_url_or_422(
+    url: str,
+    *,
+    allow_private: bool,
+    allowed_schemes: tuple[str, ...] = ("http", "https"),
+) -> str:
+    try:
+        normalized, *_ = _resolve_and_pin_endpoint(
+            url,
+            allow_private=allow_private,
+            allowed_schemes=allowed_schemes,
+        )
+        return normalized
+    except SSRFValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=scrub_url_userinfo(str(exc)),
+        ) from exc
+
+
+@router.get("/sources")
+async def list_data_sources(
+    auth: AuthContext = Depends(require_role("viewer", "operator", "admin", "auditor")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+) -> dict[str, Any]:
+    return {"sources": await store.list_sources(auth.tenant_id)}
+
+
+@router.post("/sources", status_code=status.HTTP_201_CREATED)
+async def create_data_source(
+    body: DataSourceCreate,
+    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    normalized_url = _validate_url_or_422(
+        body.endpoint_url,
+        allow_private=body.allow_private,
+        allowed_schemes=_allowed_schemes_for_source_kind(body.kind),
+    )
+    clean_body = body.model_copy(update={"endpoint_url": normalized_url})
+    saved = await store.create_source(auth.tenant_id, clean_body)
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "connection.source.upsert",
+        "data_source_connection",
+        saved["id"],
+        {
+            "kind": clean_body.kind,
+            "name": clean_body.name,
+            "allow_private": clean_body.allow_private,
+            "secret_ref_set": bool(clean_body.secret_ref),
+        },
+    )
+    return saved
+
+
+@router.put("/sources/{source_id}")
+async def update_data_source(
+    source_id: UUID,
+    body: DataSourceUpdate,
+    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    existing = await store.get_source(auth.tenant_id, source_id)
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Data source not found")
+
+    effective_allow_private = (
+        body.allow_private if body.allow_private is not None else bool(existing["allow_private"])
+    )
+    effective_url = body.endpoint_url if body.endpoint_url is not None else existing["endpoint_url"]
+    normalized_url = _validate_url_or_422(
+        effective_url,
+        allow_private=effective_allow_private,
+        allowed_schemes=_allowed_schemes_for_source_kind(existing["kind"]),
+    )
+    clean_body = (
+        body.model_copy(update={"endpoint_url": normalized_url})
+        if body.endpoint_url is not None
+        else body
+    )
+    updated = await store.update_source(auth.tenant_id, source_id, clean_body)
+    if updated is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Data source not found")
+
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "connection.source.update",
+        "data_source_connection",
+        str(source_id),
+        {
+            "allow_private": updated["allow_private"],
+            "secret_ref_set": bool(updated["secret_ref"]),
+        },
+    )
+    return updated
+
+
+@router.delete("/sources/{source_id}")
+async def delete_data_source(
+    source_id: UUID,
+    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    deleted = await store.delete_source(auth.tenant_id, source_id)
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Data source not found")
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "connection.source.delete",
+        "data_source_connection",
+        str(source_id),
+        {},
+    )
+    return {"deleted": True, "id": str(source_id)}
+
+
+@router.post("/sources/{source_id}/test")
+async def test_data_source(
+    source_id: UUID,
+    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    source = await store.get_source(auth.tenant_id, source_id)
+    if source is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Data source not found")
+
+    probe = await probe_data_source(
+        source["kind"],
+        source["endpoint_url"],
+        source["tls_mode"],
+        bool(source["allow_private"]),
+    )
+    await store.record_source_probe(
+        auth.tenant_id,
+        source_id,
+        probe["status"],
+        probe["latency_ms"],
+        probe["checked_at"],
+    )
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "connection.source.test",
+        "data_source_connection",
+        str(source_id),
+        {
+            "kind": source["kind"],
+            "status": probe["status"],
+            "latency_ms": probe["latency_ms"],
+        },
+    )
+    return {
+        "id": str(source_id),
+        "kind": source["kind"],
+        "status": probe["status"],
+        "latency_ms": probe["latency_ms"],
+        "checked_at": _format_ts(probe["checked_at"]),
+        "error": probe["error"],
+    }
+
+
+@router.get("/connectors")
+async def list_connectors(
+    auth: AuthContext = Depends(require_role("viewer", "operator", "admin", "auditor")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+) -> dict[str, Any]:
+    return {"connectors": await store.list_connectors(auth.tenant_id)}
+
+
+@router.post("/connectors", status_code=status.HTTP_201_CREATED)
+async def create_connector(
+    body: ConnectorConfigCreate,
+    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    normalized_url = _validate_url_or_422(body.base_url, allow_private=body.allow_private)
+    clean_body = body.model_copy(update={"base_url": normalized_url})
+    saved = await store.create_connector(auth.tenant_id, clean_body)
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "connection.connector.upsert",
+        "connector_config",
+        saved["id"],
+        {
+            "kind": clean_body.kind,
+            "name": clean_body.name,
+            "allow_private": clean_body.allow_private,
+            "secret_ref_set": bool(clean_body.secret_ref),
+        },
+    )
+    return saved
+
+
+@router.put("/connectors/{connector_id}")
+async def update_connector(
+    connector_id: UUID,
+    body: ConnectorConfigUpdate,
+    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    existing = await store.get_connector(auth.tenant_id, connector_id)
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connector not found")
+
+    effective_allow_private = (
+        body.allow_private if body.allow_private is not None else bool(existing["allow_private"])
+    )
+    effective_url = body.base_url if body.base_url is not None else existing["base_url"]
+    normalized_url = _validate_url_or_422(effective_url, allow_private=effective_allow_private)
+    clean_body = (
+        body.model_copy(update={"base_url": normalized_url})
+        if body.base_url is not None
+        else body
+    )
+    updated = await store.update_connector(auth.tenant_id, connector_id, clean_body)
+    if updated is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connector not found")
+
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "connection.connector.update",
+        "connector_config",
+        str(connector_id),
+        {
+            "allow_private": updated["allow_private"],
+            "enabled": updated["enabled"],
+            "secret_ref_set": bool(updated["secret_ref"]),
+        },
+    )
+    return updated
+
+
+@router.delete("/connectors/{connector_id}")
+async def delete_connector(
+    connector_id: UUID,
+    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    deleted = await store.delete_connector(auth.tenant_id, connector_id)
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connector not found")
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "connection.connector.delete",
+        "connector_config",
+        str(connector_id),
+        {},
+    )
+    return {"deleted": True, "id": str(connector_id)}
+
+
+@router.post("/connectors/{connector_id}/sync")
+async def trigger_connector_sync(
+    connector_id: UUID,
+    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    existing = await store.get_connector(auth.tenant_id, connector_id)
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connector not found")
+    if not existing["enabled"]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Connector is disabled",
+        )
+
+    synced_at = datetime.now(UTC)
+    updated = await store.record_connector_sync(
+        auth.tenant_id, connector_id, "healthy", synced_at
+    )
+    assert updated is not None
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "connection.connector.sync",
+        "connector_config",
+        str(connector_id),
+        {
+            "kind": updated["kind"],
+            "name": updated["name"],
+            "secret_ref_set": bool(updated["secret_ref"]),
+        },
+    )
+    return {
+        "id": str(connector_id),
+        "kind": updated["kind"],
+        "name": updated["name"],
+        "status": updated["last_status"],
+        "last_sync_at": updated["last_sync_at"],
+    }
+
+
+@router.get("/agents/enrollment-tokens")
+async def list_enrollment_tokens(
+    auth: AuthContext = Depends(require_role("viewer", "operator", "admin", "auditor")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+) -> dict[str, Any]:
+    return {"tokens": await store.list_enrollment_tokens(auth.tenant_id)}
+
+
+@router.post("/agents/enrollment-tokens", status_code=status.HTTP_201_CREATED)
+async def create_enrollment_token(
+    body: EnrollmentTokenCreateRequest,
+    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+) -> dict[str, Any]:
+    raw_token = f"hb_enroll_{secrets.token_urlsafe(32)}"
+    token_hash = hash_bearer_token(raw_token)
+    expires_at = datetime.now(UTC) + timedelta(seconds=body.ttl_seconds)
+    created = await store.create_enrollment_token(
+        auth.tenant_id,
+        token_hash,
+        body.os_target,
+        expires_at,
+        auth.actor_id,
+    )
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "agent.enrollment_token.create",
+        "agent_enrollment_token",
+        created["id"],
+        {
+            "os_target": body.os_target,
+            "expires_at": created["expires_at"],
+            "ttl_seconds": body.ttl_seconds,
+        },
+    )
+    gateway_mtls_url = settings.gateway_live_url.replace(":4318", ":9443")
+    return {
+        "id": created["id"],
+        "token_id": created["id"],
+        "token": raw_token,
+        "os_target": body.os_target,
+        "ttl_seconds": body.ttl_seconds,
+        "created_at": created["created_at"],
+        "expires_at": created["expires_at"],
+        "install_commands": build_install_commands(gateway_mtls_url, raw_token),
+    }
+
+
+@router.delete("/agents/enrollment-tokens/{token_id}")
+async def revoke_enrollment_token(
+    token_id: UUID,
+    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    revoked = await store.revoke_enrollment_token(auth.tenant_id, token_id)
+    if not revoked:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Enrollment token not found or already revoked",
+        )
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "agent.enrollment_token.revoke",
+        "agent_enrollment_token",
+        str(token_id),
+        {},
+    )
+    return {"revoked": True, "id": str(token_id)}
+
+
+@router.post("/agents/enroll")
+async def enroll_agent(
+    body: AgentEnrollRequest,
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    token_hash = hash_bearer_token(body.enrollment_token.strip())
+    claimed = await store.consume_enrollment_token(
+        token_hash,
+        body.host_id.strip(),
+        hostname=body.hostname,
+        agent_version=body.agent_version,
+    )
+    if claimed is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Enrollment token is invalid, expired, revoked, or already consumed",
+        )
+
+    tenant_uuid = UUID(str(claimed["tenant_id"]))
+    await audit.log(
+        tenant_uuid,
+        None,
+        "agent.enrolled",
+        "agent_enrollment_token",
+        str(claimed["token_id"]),
+        {"host_id": body.host_id.strip(), "os_target": claimed["os_target"]},
+    )
+    return {
+        "enrolled": True,
+        "tenant_id": str(tenant_uuid),
+        "host_id": body.host_id.strip(),
+        "token_id": str(claimed["token_id"]),
+        "os_target": claimed["os_target"],
+        "used_at": claimed["used_at"],
+    }
+
+
+@router.get("/agents")
+async def list_enrolled_agents(
+    auth: AuthContext = Depends(require_role("viewer", "operator", "admin", "auditor")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+) -> dict[str, Any]:
+    return {"agents": await store.list_enrolled_agents(auth.tenant_id)}
+
+
+@router.get("/ai-engine")
+async def get_ai_engine_config(
+    auth: AuthContext = Depends(require_role("viewer", "operator", "admin", "auditor")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+) -> dict[str, Any]:
+    return await store.get_ai_engine(auth.tenant_id)
+
+
+@router.put("/ai-engine")
+async def upsert_ai_engine_config(
+    body: AiEngineConfigUpsert,
+    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    normalized_url = ""
+    if body.provider in ("vllm", "ollama") or body.endpoint_url.strip() != "":
+        normalized_url = _validate_url_or_422(
+            body.endpoint_url, allow_private=body.allow_private
+        )
+    clean_body = body.model_copy(update={"endpoint_url": normalized_url})
+    saved = await store.upsert_ai_engine(auth.tenant_id, clean_body)
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "connection.ai_engine.upsert",
+        "ai_engine_config",
+        str(saved.get("id") or auth.tenant_id),
+        {
+            "provider": clean_body.provider,
+            "model_name": clean_body.model_name,
+            "pii_masking_enabled": clean_body.pii_masking_enabled,
+            "rag_enabled": clean_body.rag_enabled,
+            "secret_ref_set": bool(clean_body.secret_ref),
+        },
+    )
+    return saved
