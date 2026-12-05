@@ -1,0 +1,205 @@
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import * as stylex from '@stylexjs/stylex';
+import { tokens } from '../tokens.stylex';
+
+const styles = stylex.create({
+  card: {
+    backgroundColor: tokens.bgSurface,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: tokens.borderSubtle,
+    borderRadius: tokens.radiusLg,
+    padding: tokens.spaceLg,
+  },
+  button: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: tokens.spaceSm,
+    paddingBlock: '7px',
+    paddingInline: '14px',
+    borderRadius: tokens.radiusSm,
+    fontSize: '13px',
+    fontWeight: 600,
+    fontFamily: tokens.fontSans,
+    cursor: 'pointer',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    transitionProperty: 'background-color, border-color, color',
+    transitionDuration: '120ms',
+    ':focus-visible': {
+      outlineWidth: '2px',
+      outlineStyle: 'solid',
+      outlineColor: tokens.accentPrimary,
+      outlineOffset: '2px',
+    },
+    ':disabled': {
+      opacity: 0.55,
+      cursor: 'not-allowed',
+    },
+  },
+  btnPrimary: {
+    backgroundColor: tokens.accentPrimary,
+    borderColor: tokens.accentPrimary,
+    color: tokens.textOnAccent,
+    ':hover': {
+      backgroundColor: tokens.accentPrimaryHover,
+    },
+  },
+  btnSecondary: {
+    backgroundColor: tokens.bgSurfaceElevated,
+    borderColor: tokens.borderStrong,
+    color: tokens.textPrimary,
+    ':hover': {
+      backgroundColor: tokens.bgSurfaceHover,
+    },
+  },
+  btnDanger: {
+    backgroundColor: tokens.statusCritSoft,
+    borderColor: tokens.statusCrit,
+    color: tokens.statusCrit,
+  },
+  field: {
+    backgroundColor: tokens.bgInput,
+    color: tokens.textPrimary,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: tokens.borderStrong,
+    borderRadius: tokens.radiusSm,
+    paddingBlock: '7px',
+    paddingInline: '10px',
+    fontSize: '13px',
+    fontFamily: tokens.fontSans,
+    ':focus-visible': {
+      outlineWidth: '2px',
+      outlineStyle: 'solid',
+      outlineColor: tokens.accentPrimary,
+      outlineOffset: '1px',
+    },
+  },
+  badge: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '6px',
+    paddingBlock: '2px',
+    paddingInline: '10px',
+    borderRadius: tokens.radiusPill,
+    fontSize: '12px',
+    fontWeight: 600,
+    fontFamily: tokens.fontMono,
+    fontVariantNumeric: 'tabular-nums',
+  },
+  toneOk: {
+    backgroundColor: tokens.statusOkSoft,
+    color: tokens.statusOk,
+  },
+  toneWarn: {
+    backgroundColor: tokens.statusWarnSoft,
+    color: tokens.statusWarn,
+  },
+  toneCrit: {
+    backgroundColor: tokens.statusCritSoft,
+    color: tokens.statusCrit,
+  },
+  toneNeutral: {
+    backgroundColor: tokens.bgSurfaceElevated,
+    color: tokens.textSecondary,
+  },
+  tableRegion: {
+    overflowX: 'auto',
+    maxWidth: '100%',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: tokens.borderSubtle,
+    borderRadius: tokens.radiusMd,
+    backgroundColor: tokens.bgSurface,
+    ':focus-visible': {
+      outlineWidth: '2px',
+      outlineStyle: 'solid',
+      outlineColor: tokens.accentPrimary,
+      outlineOffset: '2px',
+    },
+  },
+  table: {
+    width: '100%',
+    borderCollapse: 'separate',
+    borderSpacing: 0,
+    fontSize: '13px',
+    textAlign: 'left',
+  },
+  emptyState: {
+    paddingBlock: tokens.spaceXl,
+    paddingInline: tokens.spaceLg,
+    textAlign: 'center',
+    color: tokens.textMuted,
+    fontSize: '13px',
+  },
+});
+
+export function Card({ children }: { children: ReactNode }) {
+  return <section {...stylex.props(styles.card)}>{children}</section>;
+}
+
+export function Button({
+  variant = 'secondary',
+  children,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'primary' | 'secondary' | 'danger';
+}) {
+  const variantStyle =
+    variant === 'primary'
+      ? styles.btnPrimary
+      : variant === 'danger'
+        ? styles.btnDanger
+        : styles.btnSecondary;
+  return (
+    <button {...rest} {...stylex.props(styles.button, variantStyle)}>
+      {children}
+    </button>
+  );
+}
+
+export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
+  return <input {...props} {...stylex.props(styles.field)} />;
+}
+
+export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select {...props} {...stylex.props(styles.field)} />;
+}
+
+export function Badge({
+  tone = 'neutral',
+  children,
+}: {
+  tone?: 'ok' | 'warn' | 'crit' | 'neutral';
+  children: ReactNode;
+}) {
+  const toneStyle =
+    tone === 'ok'
+      ? styles.toneOk
+      : tone === 'warn'
+        ? styles.toneWarn
+        : tone === 'crit'
+          ? styles.toneCrit
+          : styles.toneNeutral;
+  return <span {...stylex.props(styles.badge, toneStyle)}>{children}</span>;
+}
+
+export function TableRegion({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  return (
+    <div tabIndex={0} role="region" aria-label={label} {...stylex.props(styles.tableRegion)}>
+      <table {...stylex.props(styles.table)}>{children}</table>
+    </div>
+  );
+}
+
+export function EmptyState({ message }: { message: string }) {
+  return <div {...stylex.props(styles.emptyState)}>{message}</div>;
+}

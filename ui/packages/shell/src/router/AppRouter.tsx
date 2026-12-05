@@ -1,10 +1,10 @@
 import { lazy, Suspense } from 'react';
+import { Navigate, Route, Routes } from 'react-router';
 import {
   CardListSkeleton,
   ChartSkeleton,
   TableSkeleton,
 } from '@hummingbird/design-system';
-import type { MfeRoute } from '../store/uiShellSlice';
 
 const MetricsView = lazy(() =>
   import('@hummingbird/mfe-metrics').then((m) => ({ default: m.MetricsView })),
@@ -28,49 +28,66 @@ const AdminView = lazy(() =>
   import('@hummingbird/mfe-admin').then((m) => ({ default: m.AdminView })),
 );
 
-export function AppRouter({ route }: { route: MfeRoute }) {
-  switch (route) {
-    case 'metrics':
-      return (
-        <Suspense fallback={<ChartSkeleton />}>
-          <MetricsView />
-        </Suspense>
-      );
-    case 'hosts':
-      return (
-        <Suspense fallback={<TableSkeleton rows={6} label="Loading host inventory" />}>
-          <HostInventoryView />
-        </Suspense>
-      );
-    case 'logs':
-      return (
-        <Suspense fallback={<TableSkeleton rows={8} label="Loading log explorer" />}>
-          <LogExplorerView />
-        </Suspense>
-      );
-    case 'alerts':
-      return (
-        <Suspense fallback={<CardListSkeleton cards={4} label="Loading alert rules" />}>
-          <AlertRuleBuilderView />
-        </Suspense>
-      );
-    case 'incidents':
-      return (
-        <Suspense fallback={<CardListSkeleton cards={4} label="Loading incidents" />}>
-          <IncidentListView />
-        </Suspense>
-      );
-    case 'topology':
-      return (
-        <Suspense fallback={<ChartSkeleton />}>
-          <TopologyView />
-        </Suspense>
-      );
-    case 'admin':
-      return (
-        <Suspense fallback={<CardListSkeleton cards={3} label="Loading admin console" />}>
-          <AdminView />
-        </Suspense>
-      );
-  }
+export function AppRouter() {
+  return (
+    <Routes>
+      <Route
+        path="/metrics"
+        element={
+          <Suspense fallback={<ChartSkeleton />}>
+            <MetricsView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/hosts"
+        element={
+          <Suspense fallback={<TableSkeleton rows={6} label="Loading host inventory" />}>
+            <HostInventoryView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/logs"
+        element={
+          <Suspense fallback={<TableSkeleton rows={8} label="Loading log explorer" />}>
+            <LogExplorerView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/alerts"
+        element={
+          <Suspense fallback={<CardListSkeleton cards={4} label="Loading alert rules" />}>
+            <AlertRuleBuilderView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/incidents"
+        element={
+          <Suspense fallback={<CardListSkeleton cards={4} label="Loading incidents" />}>
+            <IncidentListView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/topology"
+        element={
+          <Suspense fallback={<ChartSkeleton />}>
+            <TopologyView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/admin"
+        element={
+          <Suspense fallback={<CardListSkeleton cards={4} label="Loading admin governance" />}>
+            <AdminView />
+          </Suspense>
+        }
+      />
+      <Route path="*" element={<Navigate to="/metrics" replace />} />
+    </Routes>
+  );
 }

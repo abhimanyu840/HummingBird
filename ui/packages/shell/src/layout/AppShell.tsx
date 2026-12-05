@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { NavLink, useLocation } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
 import { Input } from '@hummingbird/design-system';
 import { darkTheme, lightTheme } from '@hummingbird/design-system/themes.stylex';
@@ -16,14 +17,14 @@ import {
   type ThemeMode,
 } from '../store/uiShellSlice';
 
-const NAV_ITEMS: ReadonlyArray<{ id: MfeRoute; label: string }> = [
-  { id: 'metrics', label: 'Live Metrics' },
-  { id: 'hosts', label: 'Host Inventory' },
-  { id: 'logs', label: 'Log Explorer' },
-  { id: 'alerts', label: 'Alert Rules' },
-  { id: 'incidents', label: 'Incidents' },
-  { id: 'topology', label: 'Topology' },
-  { id: 'admin', label: 'Admin & Governance' },
+const NAV_ITEMS: ReadonlyArray<{ id: MfeRoute; path: string; label: string }> = [
+  { id: 'metrics', path: '/metrics', label: 'Live Metrics' },
+  { id: 'hosts', path: '/hosts', label: 'Host Inventory' },
+  { id: 'logs', path: '/logs', label: 'Log Explorer' },
+  { id: 'alerts', path: '/alerts', label: 'Alert Rules' },
+  { id: 'incidents', path: '/incidents', label: 'Incidents' },
+  { id: 'topology', path: '/topology', label: 'Topology' },
+  { id: 'admin', path: '/admin', label: 'Admin & Governance' },
 ];
 
 const THEME_MODES: ReadonlyArray<{ id: ThemeMode; label: string }> = [
@@ -34,8 +35,8 @@ const THEME_MODES: ReadonlyArray<{ id: ThemeMode; label: string }> = [
 
 export function AppShell() {
   const dispatch = useAppDispatch();
+  const location = useLocation();
   const token = useAppSelector((s) => s.auth.token);
-  const route = useAppSelector((s) => s.uiShell.route);
   const themeMode = useAppSelector((s) => s.uiShell.themeMode);
   const systemTheme = useAppSelector((s) => s.uiShell.systemTheme);
   const resolved = resolveTheme(themeMode, systemTheme);
@@ -58,20 +59,8 @@ export function AppShell() {
   }, [dispatch]);
 
   useEffect(() => {
-    const onHashChange = () => {
-      dispatch(setRoute(routeFromHash(window.location.hash)));
-    };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
-  }, [dispatch]);
-
-  const handleSelectRoute = (nextRoute: MfeRoute) => {
-    dispatch(setRoute(nextRoute));
-    const targetHash = `#/${nextRoute}`;
-    if (window.location.hash !== targetHash) {
-      window.location.hash = targetHash;
-    }
-  };
+    dispatch(setRoute(routeFromHash(location.pathname)));
+  }, [dispatch, location.pathname]);
 
   return (
     <div
@@ -120,24 +109,23 @@ export function AppShell() {
       </header>
 
       <nav aria-label="Primary sections" {...stylex.props(shellStyles.nav)}>
-        {NAV_ITEMS.map((item) => {
-          const active = route === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-current={active ? 'page' : undefined}
-              onClick={() => handleSelectRoute(item.id)}
-              {...stylex.props(shellStyles.navButton, active && shellStyles.navButtonActive)}
-            >
-              {item.label}
-            </button>
-          );
-        })}
+        {NAV_ITEMS.map((item) => (
+          <NavLink
+            key={item.id}
+            to={item.path}
+            {...({
+              className: ({ isActive }: { isActive: boolean }) =>
+                stylex.props(shellStyles.navButton, isActive && shellStyles.navButtonActive)
+                  .className,
+            })}
+          >
+            {item.label}
+          </NavLink>
+        ))}
       </nav>
 
       <main {...stylex.props(shellStyles.main)}>
-        <AppRouter route={route} />
+        <AppRouter />
       </main>
     </div>
   );

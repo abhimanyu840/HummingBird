@@ -1,0 +1,43 @@
+{
+  "contract": "1.0.0",
+  "flavor": "core",
+  "milestone": null,
+  "phases": [
+    {
+      "number": "1",
+      "name": "Foundations, Contracts & Dev Stack",
+      "status": "complete"
+    },
+    {
+      "number": "2",
+      "name": "Vertical Slice & Agent Footprint Gate",
+      "status": "complete"
+    },
+    {
+      "number": "3",
+      "name": "MVP Host Collection, Agentless Collectors & Alerting",
+      "status": "complete"
+    },
+    {
+      "number": "4",
+      "name": "Unified Topology, Alert Correlation & ServiceNow CMDB",
+      "status": "complete"
+    },
+    {
+      "number": "5",
+      "name": "Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening",
+      "status": "complete"
+    },
+    {
+      "number": "6",
+      "name": "Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery",
+      "status": "complete"
+    }
+  ],
+  "next": {
+    "command": "/gsd-progress",
+    "label": "Show progress",
+    "reason": "Unsure of state — showing progress"
+  },
+  "updated_at": "2026-12-05T19:03:31.305Z"
+}

@@ -356,7 +356,7 @@ mod tests {
 
         let mut store = LogOffsetStore::open_in_memory().expect("open store");
         let err = tailer
-            .tail_once(&[outside_file.clone()], &mut store)
+            .tail_once(std::slice::from_ref(&outside_file), &mut store)
             .expect_err("must reject path outside allowed_log_roots");
         assert!(matches!(err, LogTailError::PathOutsideAllowedRoots(_)));
 
@@ -371,7 +371,11 @@ mod tests {
         {
             let mut f = File::create(&log_path).expect("create log");
             for i in 0..10 {
-                writeln!(f, "INFO initial-line-{i:02} padding-to-exceed-256-bytes-easily").expect("write");
+                writeln!(
+                    f,
+                    "INFO initial-line-{i:02} padding-to-exceed-256-bytes-easily"
+                )
+                .expect("write");
             }
         }
 
@@ -384,13 +388,13 @@ mod tests {
         let mut store = LogOffsetStore::open_in_memory().expect("open store");
 
         let first = tailer
-            .tail_once(&[log_path.clone()], &mut store)
+            .tail_once(std::slice::from_ref(&log_path), &mut store)
             .expect("first tail");
         assert_eq!(first.len(), 10);
 
         // Second tick with no new lines emits nothing.
         let second = tailer
-            .tail_once(&[log_path.clone()], &mut store)
+            .tail_once(std::slice::from_ref(&log_path), &mut store)
             .expect("second tail");
         assert!(second.is_empty());
 
@@ -403,7 +407,7 @@ mod tests {
             writeln!(f, "ERROR database connection lost").expect("append");
         }
         let third = tailer
-            .tail_once(&[log_path.clone()], &mut store)
+            .tail_once(std::slice::from_ref(&log_path), &mut store)
             .expect("third tail");
         assert_eq!(third.len(), 1);
         assert_eq!(third[0].severity, LogSeverity::Error);
@@ -415,7 +419,7 @@ mod tests {
             writeln!(f, "WARN rotated file started").expect("write rotated");
         }
         let fourth = tailer
-            .tail_once(&[log_path.clone()], &mut store)
+            .tail_once(std::slice::from_ref(&log_path), &mut store)
             .expect("fourth tail");
         assert_eq!(fourth.len(), 1);
         assert_eq!(fourth[0].severity, LogSeverity::Warn);

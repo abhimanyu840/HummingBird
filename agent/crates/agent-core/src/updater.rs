@@ -245,14 +245,9 @@ mod tests {
 
         let updated = b"new-binary-v2";
         let sig = kp.sign(updated);
-        let outcome = apply_staged_update_with_check(
-            &exe_path,
-            updated,
-            sig.as_ref(),
-            &pubkey,
-            |_| Ok(true),
-        )
-        .expect("healthy update must succeed");
+        let outcome =
+            apply_staged_update_with_check(&exe_path, updated, sig.as_ref(), &pubkey, |_| Ok(true))
+                .expect("healthy update must succeed");
 
         assert_eq!(fs::read(&exe_path).expect("read updated"), updated);
         assert!(outcome.backup_path.exists());

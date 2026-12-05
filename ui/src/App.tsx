@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { useEffect, useMemo, useState } from 'react';
 import {
   fetchMetricsQuery,

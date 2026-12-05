@@ -42,9 +42,12 @@ mod platform {
 
     use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
     };
-    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    use windows_sys::Win32::System::ProcessStatus::{
+        GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    };
     use windows_sys::Win32::System::Services::{
         CloseServiceHandle, EnumServicesStatusExW, OpenSCManagerW, ENUM_SERVICE_STATUS_PROCESSW,
         SC_ENUM_PROCESS_INFO, SC_MANAGER_ENUMERATE_SERVICE, SERVICE_RUNNING, SERVICE_STATE_ALL,
@@ -193,7 +196,11 @@ mod platform {
         };
         // SAFETY: `pmc` has `cb` set and `handle` is a valid process handle.
         let ok = unsafe {
-            GetProcessMemoryInfo(handle, &mut pmc, size_of::<PROCESS_MEMORY_COUNTERS>() as u32)
+            GetProcessMemoryInfo(
+                handle,
+                &mut pmc,
+                size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+            )
         };
         if ok != 0 {
             Some(pmc.WorkingSetSize as u64)
@@ -204,7 +211,13 @@ mod platform {
 
     fn enumerate_services(watched_services: &[String], limit: usize) -> Vec<ServiceSample> {
         // SAFETY: Opening local SCM for read-only service enumeration.
-        let scm = unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_ENUMERATE_SERVICE) };
+        let scm = unsafe {
+            OpenSCManagerW(
+                std::ptr::null(),
+                std::ptr::null(),
+                SC_MANAGER_ENUMERATE_SERVICE,
+            )
+        };
         if scm.is_null() {
             return Vec::new();
         }
@@ -270,7 +283,9 @@ mod platform {
                 }
                 let name = unsafe { wide_ptr_to_string(entry.lpServiceName) };
                 if !watched_services.is_empty()
-                    && !watched_services.iter().any(|w| w.eq_ignore_ascii_case(&name))
+                    && !watched_services
+                        .iter()
+                        .any(|w| w.eq_ignore_ascii_case(&name))
                 {
                     continue;
                 }
