@@ -1,0 +1,277 @@
+package writer
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/ClickHouse/clickhouse-go/v2"
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+	ingestv1 "github.com/abhimanyu840/HummingBird/proto/gen/go/hummingbird/ingest/v1"
+	"github.com/google/uuid"
+)
+
+const maxSeenSeriesEntries = 100_000
+
+// Fixed namespace UUID for deterministic UUIDv5 series_id derivation.
+var seriesNamespaceUUID = uuid.MustParse("6ba7b810-9dad-11d1-80b4-00c04fd430c8")
+
+// SeriesRow represents a row in ClickHouse metrics_series.
+type SeriesRow struct {
+	TenantID   uuid.UUID
+	SeriesID   uuid.UUID
+	HostID     string
+	MetricName string
+	Unit       string
+	Kind       string
+	Labels     map[string]string
+	UpdatedAt  time.Time
+}
+
+// SampleRow represents a row in ClickHouse metrics_samples.
+type SampleRow struct {
+	TenantID     uuid.UUID
+	SeriesID     uuid.UUID
+	Timestamp    time.Time
+	Value        float64
+	CounterValue uint64
+}
+
+// BatchInserter abstracts ClickHouse batch insertion for unit testing.
+type BatchInserter interface {
+	InsertSeries(ctx context.Context, rows []SeriesRow) error
+	InsertSamples(ctx context.Context, rows []SampleRow) error
+}
+
+// ClickHouseInserter implements BatchInserter using clickhouse-go/v2 PrepareBatch.
+type ClickHouseInserter struct {
+	conn driver.Conn
+}
+
+// NewClickHouseInserter creates a ClickHouseInserter backed by the given driver.Conn.
+func NewClickHouseInserter(conn driver.Conn) *ClickHouseInserter {
+	return &ClickHouseInserter{conn: conn}
+}
+
+// OpenClickHouse connects to ClickHouse using a DSN and verifies connectivity with Ping.
+func OpenClickHouse(ctx context.Context, dsn string) (driver.Conn, error) {
+	opts, err := clickhouse.ParseDSN(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parse ClickHouse DSN: %w", err)
+	}
+	conn, err := clickhouse.Open(opts)
+	if err != nil {
+		return nil, fmt.Errorf("open ClickHouse connection: %w", err)
+	}
+	if err := conn.Ping(ctx); err != nil {
+		_ = conn.Close()
+		return nil, fmt.Errorf("ping ClickHouse: %w", err)
+	}
+	return conn, nil
+}
+
+func (c *ClickHouseInserter) InsertSeries(ctx context.Context, rows []SeriesRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	batch, err := c.conn.PrepareBatch(ctx, "INSERT INTO metrics_series (tenant_id, series_id, host_id, metric_name, unit, kind, labels, updated_at)")
+	if err != nil {
+		return fmt.Errorf("prepare metrics_series batch: %w", err)
+	}
+	defer batch.Close()
+
+	for _, r := range rows {
+		labels := r.Labels
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		if err := batch.Append(r.TenantID, r.SeriesID, r.HostID, r.MetricName, r.Unit, r.Kind, labels, r.UpdatedAt); err != nil {
+			return fmt.Errorf("append metrics_series row: %w", err)
+		}
+	}
+	if err := batch.Send(); err != nil {
+		return fmt.Errorf("send metrics_series batch: %w", err)
+	}
+	return nil
+}
+
+func (c *ClickHouseInserter) InsertSamples(ctx context.Context, rows []SampleRow) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	batch, err := c.conn.PrepareBatch(ctx, "INSERT INTO metrics_samples (tenant_id, series_id, timestamp, value, counter_value)")
+	if err != nil {
+		return fmt.Errorf("prepare metrics_samples batch: %w", err)
+	}
+	defer batch.Close()
+
+	for _, r := range rows {
+		if err := batch.Append(r.TenantID, r.SeriesID, r.Timestamp, r.Value, r.CounterValue); err != nil {
+			return fmt.Errorf("append metrics_samples row: %w", err)
+		}
+	}
+	if err := batch.Send(); err != nil {
+		return fmt.Errorf("send metrics_samples batch: %w", err)
+	}
+	return nil
+}
+
+// ComputeSeriesID derives a deterministic UUIDv5 from tenant, host, metric name, and sorted labels.
+func ComputeSeriesID(tenantID, hostID, metricName string, labels map[string]string) uuid.UUID {
+	var b strings.Builder
+	b.WriteString(tenantID)
+	b.WriteByte('|')
+	b.WriteString(hostID)
+	b.WriteByte('|')
+	b.WriteString(metricName)
+	b.WriteByte('|')
+
+	if len(labels) > 0 {
+		keys := make([]string, 0, len(labels))
+		for k := range labels {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for i, k := range keys {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(k)
+			b.WriteByte('=')
+			b.WriteString(labels[k])
+		}
+	}
+
+	return uuid.NewSHA1(seriesNamespaceUUID, []byte(b.String()))
+}
+
+// BatchWriter deduplicates metric series metadata and writes samples in batches.
+type BatchWriter struct {
+	inserter   BatchInserter
+	mu         sync.Mutex
+	seenSeries map[uuid.UUID]struct{}
+}
+
+// NewBatchWriter creates a BatchWriter using the provided BatchInserter.
+func NewBatchWriter(inserter BatchInserter) *BatchWriter {
+	return &BatchWriter{
+		inserter:   inserter,
+		seenSeries: make(map[uuid.UUID]struct{}),
+	}
+}
+
+// WriteEnvelopes converts metric Envelopes into ClickHouse series and sample batches.
+func (w *BatchWriter) WriteEnvelopes(ctx context.Context, envs []*ingestv1.Envelope) (int, error) {
+	if len(envs) == 0 {
+		return 0, nil
+	}
+
+	var seriesRows []SeriesRow
+	var sampleRows []SampleRow
+	batchSeen := make(map[uuid.UUID]struct{})
+	now := time.Now().UTC()
+
+	for _, env := range envs {
+		if env == nil {
+			continue
+		}
+		tenantUUID, err := uuid.Parse(env.GetTenantId())
+		if err != nil {
+			return 0, fmt.Errorf("invalid tenant_id %q: %w", env.GetTenantId(), err)
+		}
+
+		mb := env.GetMetrics()
+		if mb == nil {
+			continue
+		}
+
+		for _, s := range mb.GetSamples() {
+			if s == nil {
+				continue
+			}
+			seriesID := ComputeSeriesID(tenantUUID.String(), env.GetHostId(), s.GetMetricName(), s.GetLabels())
+
+			if !w.isSeriesSeen(seriesID) {
+				if _, ok := batchSeen[seriesID]; !ok {
+					batchSeen[seriesID] = struct{}{}
+					labelsCopy := make(map[string]string, len(s.GetLabels()))
+					for k, v := range s.GetLabels() {
+						labelsCopy[k] = v
+					}
+					seriesRows = append(seriesRows, SeriesRow{
+						TenantID:   tenantUUID,
+						SeriesID:   seriesID,
+						HostID:     env.GetHostId(),
+						MetricName: s.GetMetricName(),
+						Unit:       s.GetUnit(),
+						Kind:       metricKindString(s.GetKind()),
+						Labels:     labelsCopy,
+						UpdatedAt:  now,
+					})
+				}
+			}
+
+			ts := now
+			if s.GetTimestamp() != nil {
+				ts = s.GetTimestamp().AsTime().UTC()
+			} else if env.GetSentAt() != nil {
+				ts = env.GetSentAt().AsTime().UTC()
+			}
+
+			sampleRows = append(sampleRows, SampleRow{
+				TenantID:     tenantUUID,
+				SeriesID:     seriesID,
+				Timestamp:    ts,
+				Value:        s.GetValue(),
+				CounterValue: s.GetCounterValue(),
+			})
+		}
+	}
+
+	if len(seriesRows) > 0 {
+		if err := w.inserter.InsertSeries(ctx, seriesRows); err != nil {
+			return 0, err
+		}
+		w.markSeriesSeen(seriesRows)
+	}
+
+	if len(sampleRows) > 0 {
+		if err := w.inserter.InsertSamples(ctx, sampleRows); err != nil {
+			return 0, err
+		}
+	}
+
+	return len(sampleRows), nil
+}
+
+func (w *BatchWriter) isSeriesSeen(id uuid.UUID) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, ok := w.seenSeries[id]
+	return ok
+}
+
+func (w *BatchWriter) markSeriesSeen(rows []SeriesRow) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if len(w.seenSeries)+len(rows) > maxSeenSeriesEntries {
+		clear(w.seenSeries)
+	}
+	for _, r := range rows {
+		w.seenSeries[r.SeriesID] = struct{}{}
+	}
+}
+
+func metricKindString(k ingestv1.MetricKind) string {
+	switch k {
+	case ingestv1.MetricKind_METRIC_KIND_GAUGE:
+		return "gauge"
+	case ingestv1.MetricKind_METRIC_KIND_COUNTER:
+		return "counter"
+	default:
+		return "unspecified"
+	}
+}
