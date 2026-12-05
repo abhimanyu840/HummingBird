@@ -7,11 +7,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app.config import Settings, get_settings
+from app.routers import metrics as metrics_router
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or get_settings()
     app = FastAPI(title="Hummingbird Control Plane", version="0.1.0")
+    app.state.settings = cfg
+    app.state.sse_poll_interval_seconds = cfg.sse_poll_interval_seconds
 
     app.add_middleware(
         CORSMiddleware,
@@ -20,6 +23,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
+
+    app.include_router(metrics_router.router)
 
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
