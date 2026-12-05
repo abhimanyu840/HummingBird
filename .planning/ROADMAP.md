@@ -7,7 +7,7 @@ End-to-end build of Hummingbird from shared contracts and multi-tenant data sche
 ## Phases
 
 - [x] **Phase 1: Foundations, Contracts & Dev Stack** - Canonical Protobuf contracts, ClickHouse & Postgres+pgvector migrations, Podman Compose dev stack, and CI workflow (completed 2026-12-04)
-- [ ] **Phase 2: Vertical Slice & Agent Footprint Gate** - End-to-end metric flow (Rust agent -> mTLS Go gateway -> Kafka -> writer -> ClickHouse -> FastAPI -> React ECharts) with <= 7 MB binary / <= 10 MB RSS gate
+- [x] **Phase 2: Vertical Slice & Agent Footprint Gate** - End-to-end metric flow (Rust agent -> mTLS Go gateway -> Kafka -> writer -> ClickHouse -> FastAPI -> React ECharts) with <= 7 MB binary / <= 10 MB RSS gate (completed 2026-12-05)
 - [ ] **Phase 3: MVP Host Collection, Agentless Collectors & Alerting** - Full Rust agent collectors/log tailing, Go agentless collectors (SNMP/WMI/SSH/K8s/Cloud), logs/events, alert evaluator, and 1,000-host load gate
 - [ ] **Phase 4: Unified Topology, Alert Correlation & ServiceNow CMDB** - Canonical OTel entity model, read-only ServiceNow CMDB sync, OTLP/Prometheus ingest, alert storm correlation, and Cytoscape.js topology UI
 - [ ] **Phase 5: Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening** - Deterministic + ML RCA, air-gapped vLLM/Ollama RAG with PII masking, Dynatrace + ManageEngine connectors, entity resolution, and SSO/RBAC/audit
@@ -107,7 +107,7 @@ Plans:
 | Phase | Plans Complete | Status | Completed |
 |---|---|---|---|
 | 1. Foundations, Contracts & Dev Stack | 3/3 | Complete | 2026-12-04 |
-| 2. Vertical Slice & Agent Footprint Gate | 5/5 | In Progress | - |
+| 2. Vertical Slice & Agent Footprint Gate | 5/5 | Complete | 2026-12-05 |
 | 3. MVP Host Collection, Agentless Collectors & Alerting | 0/TBD | Not started | - |
 | 4. Unified Topology, Alert Correlation & ServiceNow CMDB | 0/TBD | Not started | - |
 | 5. Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening | 0/TBD | Not started | - |
