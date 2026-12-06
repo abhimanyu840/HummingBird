@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import ipaddress
 import json
 import re
 import secrets
-import socket
 import ssl
 import time
 from collections.abc import Callable
@@ -24,7 +22,13 @@ from app.audit import AuditLogger, get_audit_logger
 from app.auth import AuthContext, hash_bearer_token
 from app.config import Settings, get_settings
 from app.rbac import require_role
-from app.ssrf import SSRFValidationError, validate_webhook_url
+from app.ssrf import (
+    SSRFValidationError,
+    ensure_no_url_userinfo,
+    resolve_and_pin_url,
+    scrub_url_userinfo,
+    validate_webhook_url,
+)
 
 router = APIRouter(prefix="/api/v1/connections", tags=["connections"])
 
@@ -46,45 +50,9 @@ ConnectorKind = Literal[
 OsTarget = Literal["linux_amd64", "linux_arm64", "windows_amd64"]
 AiProvider = Literal["vllm", "ollama", "template"]
 
-_ALWAYS_BLOCKED_NETWORKS = (
-    ipaddress.ip_network("169.254.0.0/16"),
-    ipaddress.ip_network("fe80::/10"),
-    ipaddress.ip_network("fd00:ec2::254/128"),
-    ipaddress.ip_network("0.0.0.0/8"),
-    ipaddress.ip_network("::/128"),
-)
-
-_URL_USERINFO_RE = re.compile(r"(?i)(https?|postgres(?:ql)?|rediss?)://[^/@\s]+@")
 _ENV_SECRET_REF_RE = re.compile(r"^env:HUMMINGBIRD_[A-Z0-9_]+$")
 _VAULT_KEY_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 _JWT_LIKE_RE = re.compile(r"^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
-
-
-def scrub_url_userinfo(text: str) -> str:
-    """Redact any embedded user:pass@ credentials from URLs in logs or error messages."""
-    return _URL_USERINFO_RE.sub(r"\1://[REDACTED]@", text or "")
-
-
-def _is_always_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    return (
-        ip.is_link_local
-        or ip.is_unspecified
-        or ip.is_multicast
-        or any(ip in net for net in _ALWAYS_BLOCKED_NETWORKS)
-    )
-
-
-def _is_disallowed_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
-    return (
-        _is_always_blocked_ip(ip)
-        or ip.is_loopback
-        or ip.is_private
-        or ip.is_reserved
-    )
 
 
 def validate_secret_ref(raw_value: str) -> str:
@@ -127,96 +95,6 @@ def validate_secret_ref(raw_value: str) -> str:
     return val
 
 
-def _ensure_no_url_userinfo(url: str) -> str:
-    raw = (url or "").strip()
-    if not raw:
-        raise ValueError("URL is required")
-    parsed = urlparse(raw)
-    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
-        raise ValueError("URL must not contain embedded userinfo credentials; use secret_ref")
-    return raw
-
-
-def _default_port_for_scheme(scheme: str) -> int:
-    if scheme == "https":
-        return 443
-    if scheme == "http":
-        return 80
-    if scheme in ("postgres", "postgresql"):
-        return 5432
-    if scheme == "rediss":
-        return 6380
-    if scheme == "redis":
-        return 6379
-    return 80
-
-
-def _resolve_and_pin_endpoint(
-    url: str,
-    *,
-    allow_private: bool = False,
-    allowed_schemes: tuple[str, ...] = ("http", "https"),
-) -> tuple[str, str, int, str, str]:
-    """Validate URL scheme/userinfo/SSRF rules and return (url, scheme, host, port, pinned_ip)."""
-    raw = (url or "").strip()
-    if not raw:
-        raise SSRFValidationError("Endpoint URL is required")
-
-    parsed = urlparse(raw)
-    scheme = (parsed.scheme or "").lower()
-    if scheme not in allowed_schemes:
-        raise SSRFValidationError(
-            f"Unsupported URL scheme {scheme!r}; expected one of {', '.join(allowed_schemes)}"
-        )
-
-    if parsed.username is not None or parsed.password is not None or "@" in parsed.netloc:
-        raise SSRFValidationError(
-            "URL must not contain embedded userinfo credentials; use secret_ref instead"
-        )
-
-    hostname = parsed.hostname
-    if not hostname:
-        raise SSRFValidationError("Endpoint URL must include a hostname")
-
-    port = parsed.port or _default_port_for_scheme(scheme)
-
-    if scheme in ("http", "https"):
-        validate_webhook_url(raw, allow_private=allow_private)
-
-    try:
-        addr_infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
-    except socket.gaierror as exc:
-        raise SSRFValidationError(
-            f"Unable to resolve hostname {hostname!r}: {exc}"
-        ) from exc
-
-    if not addr_infos:
-        raise SSRFValidationError(f"No DNS records returned for hostname {hostname!r}")
-
-    resolved_ips: list[str] = []
-    for info in addr_infos:
-        ip_str = info[4][0].split("%", 1)[0]
-        try:
-            ip_obj = ipaddress.ip_address(ip_str)
-        except ValueError as exc:
-            raise SSRFValidationError(f"Invalid resolved IP {ip_str!r}") from exc
-
-        if _is_always_blocked_ip(ip_obj):
-            raise SSRFValidationError(
-                f"Target {hostname!r} resolves to blocked "
-                f"link-local/metadata/unspecified IP {ip_obj}"
-            )
-        if not allow_private and _is_disallowed_public_ip(ip_obj):
-            raise SSRFValidationError(
-                f"Target {hostname!r} resolves to private/disallowed IP {ip_obj} "
-                "(set allow_private=true to permit internal endpoints)"
-            )
-        if ip_str not in resolved_ips:
-            resolved_ips.append(ip_str)
-
-    return raw, scheme, hostname, port, resolved_ips[0]
-
-
 def _allowed_schemes_for_source_kind(kind: DataSourceKind) -> tuple[str, ...]:
     if kind == "postgres":
         return ("postgres", "postgresql", "http", "https")
@@ -241,7 +119,7 @@ class DataSourceCreate(BaseModel):
     @field_validator("endpoint_url")
     @classmethod
     def _check_endpoint_url(cls, value: str) -> str:
-        return _ensure_no_url_userinfo(value)
+        return ensure_no_url_userinfo(value)
 
 
 class DataSourceUpdate(BaseModel):
@@ -263,7 +141,7 @@ class DataSourceUpdate(BaseModel):
     def _check_endpoint_url(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        return _ensure_no_url_userinfo(value)
+        return ensure_no_url_userinfo(value)
 
 
 class ConnectorConfigCreate(BaseModel):
@@ -282,7 +160,7 @@ class ConnectorConfigCreate(BaseModel):
     @field_validator("base_url")
     @classmethod
     def _check_base_url(cls, value: str) -> str:
-        return _ensure_no_url_userinfo(value)
+        return ensure_no_url_userinfo(value)
 
 
 class ConnectorConfigUpdate(BaseModel):
@@ -304,7 +182,7 @@ class ConnectorConfigUpdate(BaseModel):
     def _check_base_url(cls, value: str | None) -> str | None:
         if value is None:
             return None
-        return _ensure_no_url_userinfo(value)
+        return ensure_no_url_userinfo(value)
 
 
 class EnrollmentTokenCreateRequest(BaseModel):
@@ -340,7 +218,7 @@ class AiEngineConfigUpsert(BaseModel):
         raw = (value or "").strip()
         if raw == "":
             return ""
-        return _ensure_no_url_userinfo(raw)
+        return ensure_no_url_userinfo(raw)
 
 
 def _format_ts(val: Any) -> str | None:
@@ -1149,7 +1027,7 @@ async def probe_data_source(
     started = time.perf_counter()
     checked_at = datetime.now(UTC)
     try:
-        _, scheme, hostname, port, pinned_ip = _resolve_and_pin_endpoint(
+        pinned = resolve_and_pin_url(
             endpoint_url,
             allow_private=allow_private,
             allowed_schemes=_allowed_schemes_for_source_kind(kind),
@@ -1165,14 +1043,20 @@ async def probe_data_source(
     try:
         if kind == "clickhouse":
             probe_status, err = await _probe_http_pinned(
-                pinned_ip, port, scheme, hostname, ("/ping",), tls_mode, timeout_sec
+                pinned.pinned_ip,
+                pinned.port,
+                pinned.scheme,
+                pinned.hostname,
+                ("/ping",),
+                tls_mode,
+                timeout_sec,
             )
         elif kind == "seaweedfs":
             probe_status, err = await _probe_http_pinned(
-                pinned_ip,
-                port,
-                scheme,
-                hostname,
+                pinned.pinned_ip,
+                pinned.port,
+                pinned.scheme,
+                pinned.hostname,
                 ("/cluster/status", "/ping"),
                 tls_mode,
                 timeout_sec,
@@ -1182,16 +1066,21 @@ async def probe_data_source(
             dbname = parsed.path.lstrip("/") or "hummingbird"
             probe_status, err = await asyncio.to_thread(
                 _probe_postgres_sync,
-                pinned_ip,
-                port,
-                hostname,
+                pinned.pinned_ip,
+                pinned.port,
+                pinned.hostname,
                 dbname,
                 tls_mode,
                 timeout_sec,
             )
         else:
             probe_status, err = await _probe_valkey_pinned(
-                pinned_ip, port, scheme, hostname, tls_mode, timeout_sec
+                pinned.pinned_ip,
+                pinned.port,
+                pinned.scheme,
+                pinned.hostname,
+                tls_mode,
+                timeout_sec,
             )
     except TimeoutError:
         probe_status, err = "error", f"Connection probe timed out after {timeout_sec:.1f}s"
@@ -1238,12 +1127,13 @@ def _validate_url_or_422(
     allowed_schemes: tuple[str, ...] = ("http", "https"),
 ) -> str:
     try:
-        normalized, *_ = _resolve_and_pin_endpoint(
+        if allowed_schemes == ("http", "https"):
+            return validate_webhook_url(url, allow_private=allow_private)
+        return resolve_and_pin_url(
             url,
             allow_private=allow_private,
             allowed_schemes=allowed_schemes,
-        )
-        return normalized
+        ).url
     except SSRFValidationError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

@@ -37,6 +37,13 @@ from app.routers.overview import (
     PostgresClickHouseOverviewStore,
     get_overview_store,
 )
+from app.ssrf import (
+    PinnedTarget,
+    SSRFValidationError,
+    resolve_and_pin_url,
+    scrub_url_userinfo,
+    validate_webhook_url,
+)
 
 TENANT_A = uuid4()
 ACTOR_A = uuid4()
@@ -434,6 +441,11 @@ def test_ssrf_and_allow_private_defaults() -> None:
         "http://[fd00:ec2::254]/latest/meta-data",
         "http://0.0.0.0:8123/",
     ):
+        with pytest.raises(SSRFValidationError):
+            resolve_and_pin_url(blocked, allow_private=True)
+        with pytest.raises(SSRFValidationError):
+            validate_webhook_url(blocked, allow_private=True)
+
         resp_src = client.post(
             "/api/v1/connections/sources",
             headers=headers,
@@ -491,10 +503,14 @@ def test_credential_pointer_hygiene_and_audit_redaction() -> None:
     )
     assert bad_url.status_code == 422
 
-    with patch("app.routers.connections.socket.getaddrinfo") as mock_dns:
+    with patch("socket.getaddrinfo") as mock_dns:
         mock_dns.return_value = [
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 8443))
         ]
+        pinned = resolve_and_pin_url("https://ch.example.com:8443/ping?x=1")
+        assert isinstance(pinned, PinnedTarget)
+        assert pinned.pinned_ip == "93.184.216.34"
+        assert pinned.path_and_query == "/ping?x=1"
         good = client.post(
             "/api/v1/connections/sources",
             headers=headers,
@@ -868,7 +884,14 @@ def test_connector_sync_and_ai_engine_crud() -> None:
     client, _, audit = _make_client("admin")
     headers = {"Authorization": "Bearer valid-token"}
 
-    with patch("app.routers.connections.socket.getaddrinfo") as mock_dns:
+    assert (
+        scrub_url_userinfo("https://admin:hunter2@10.0.0.5:8123")
+        == "https://[REDACTED]@10.0.0.5:8123"
+    )
+    with pytest.raises(SSRFValidationError):
+        resolve_and_pin_url("https://admin:hunter2@10.0.0.5:8443", allow_private=True)
+
+    with patch("socket.getaddrinfo") as mock_dns:
         mock_dns.return_value = [
             (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
         ]
