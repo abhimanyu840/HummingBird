@@ -29,10 +29,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 ## Current Position
 
-Phase: 25 (U4: Home) — COMPLETE (`passed` 10/10 requirements, 5/5 plans; next: Phase 26 / U5)
-Plan: 5 of 5 complete (`25-01` through `25-05` + `25-VERIFICATION.md`)
-Status: Phase 25 (U4) shipped; ready for `/gsd-plan-phase 26` (U5: Servers & Devices)
-Last activity: 2026-12-06 — Completed Phase 25 (U4) Home across `mfe-overview` and `shell` Wallboard TV mode
+Phase: 26 (U5: Servers & Devices) — COMPLETE (`passed` 10/10 requirements, 5/5 plans; `[HUMAN REVIEW]` pending on `26-01` agent update; next: Phase 27 / U6)
+Plan: 5 of 5 complete (`26-01` through `26-05` + `26-VERIFICATION.md`)
+Status: Phase 26 (U5) shipped (pending `[HUMAN REVIEW]` sign-off on `POST /api/v1/connections/agents/{host_id}/update`); ready for `/gsd-plan-phase 27` (U6: Metrics)
+Last activity: 2026-12-06 — Completed Phase 26 (U5) Servers & Devices across Postgres/ClickHouse/FastAPI, Design System, Shell, and `mfe-hosts` (including `U5-07` alert suppression)
 
 ## Performance Metrics
 

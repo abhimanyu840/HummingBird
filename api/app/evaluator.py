@@ -107,6 +107,63 @@ def _evaluate_rule_ch(
     return [(str(row[0]), float(row[1])) for row in result.result_rows]
 
 
+def _load_suppressed_hosts(cur: Any, eval_now: datetime) -> set[str]:
+    """Return host_ids suppressed by active maintenance windows for the current RLS tenant."""
+    cur.execute(
+        """
+        SELECT target_type, target_value
+        FROM maintenance_windows
+        WHERE cancelled_at IS NULL AND starts_at <= %s AND ends_at > %s
+        """,
+        (eval_now, eval_now),
+    )
+    windows = cur.fetchall()
+    if not windows:
+        return set()
+
+    suppressed: set[str] = set()
+    group_targets: set[str] = set()
+    tag_targets: list[str] = []
+    for row in windows:
+        if not isinstance(row, (tuple, list)) or len(row) != 2:
+            continue
+        target_type, target_value = row
+        t_type = str(target_type)
+        t_val = str(target_value)
+        if t_type == "host":
+            suppressed.add(t_val)
+        elif t_type == "group":
+            group_targets.add(t_val)
+        elif t_type == "tag":
+            tag_targets.append(t_val)
+
+    if group_targets or tag_targets:
+        cur.execute(
+            """
+            SELECT host_id, group_name, tags
+            FROM host_metadata
+            WHERE decommissioned_at IS NULL
+            """
+        )
+        for host_id_raw, group_name, tags_raw in cur.fetchall():
+            host_id = str(host_id_raw)
+            if group_name is not None and str(group_name) in group_targets:
+                suppressed.add(host_id)
+                continue
+            tags = tags_raw if isinstance(tags_raw, dict) else {}
+            for tag_expr in tag_targets:
+                if "=" in tag_expr:
+                    k, v = tag_expr.split("=", 1)
+                    if str(tags.get(k, "")) == v:
+                        suppressed.add(host_id)
+                        break
+                elif tag_expr in tags:
+                    suppressed.add(host_id)
+                    break
+
+    return suppressed
+
+
 async def evaluate_once(
     settings: Settings | None = None,
     *,
@@ -167,6 +224,7 @@ async def evaluate_once(
                             """
                         )
                         webhook_urls = [str(r[0]) for r in cur.fetchall()]
+                        suppressed_hosts = _load_suppressed_hosts(cur, eval_now)
 
                         for rule_row in rules:
                             (
@@ -198,6 +256,12 @@ async def evaluate_once(
                                 now=eval_now,
                             )
                             for host_id, val in host_values:
+                                if host_id in suppressed_hosts:
+                                    logger.info(
+                                        "Suppressing alert for host %s (maintenance window)",
+                                        host_id,
+                                    )
+                                    continue
                                 if not op_fn(val, float(threshold)):
                                     continue
 

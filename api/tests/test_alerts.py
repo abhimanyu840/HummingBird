@@ -575,3 +575,126 @@ def test_hosts_endpoint_filters_simulated_and_serializes_status_and_mps() -> Non
     assert [h["host_id"] for h in sim_hosts] == ["host-01", "load-host-01"]
     assert sim_hosts[1]["source"] == "load-test"
     assert sim_hosts[1]["metrics_per_sec"] == 50.0
+
+
+@pytest.mark.anyio
+async def test_evaluate_once_suppresses_hosts_under_active_maintenance_window() -> None:
+    rule_id = uuid4()
+    inserted_incidents: list[tuple[Any, ...]] = []
+    webhook_posts: list[str] = []
+
+    class FakeCursor:
+        def __init__(self) -> None:
+            self._rows: list[tuple[Any, ...]] = []
+            self._one: tuple[Any, ...] | None = None
+
+        def __enter__(self) -> FakeCursor:
+            return self
+
+        def __exit__(self, *_args: object) -> None:
+            return None
+
+        def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> None:
+            self._rows = []
+            self._one = None
+            if "list_active_tenant_ids" in sql:
+                self._rows = [(TENANT_A,)]
+            elif "FROM alert_rules" in sql:
+                self._rows = [
+                    (
+                        rule_id,
+                        "High CPU",
+                        "system.cpu.utilization",
+                        ">",
+                        0.8,
+                        300,
+                        "avg",
+                        "critical",
+                    )
+                ]
+            elif "FROM webhook_targets" in sql:
+                self._rows = [("https://hooks.example.com/notify",)]
+            elif "FROM maintenance_windows" in sql:
+                self._rows = [
+                    ("host", "host-muted-direct"),
+                    ("group", "prod-db"),
+                    ("tag", "env=staging"),
+                ]
+            elif "FROM host_metadata" in sql:
+                self._rows = [
+                    ("host-muted-group", "prod-db", {}),
+                    ("host-muted-tag", None, {"env": "staging"}),
+                    ("host-active", "prod-web", {"env": "prod"}),
+                ]
+            elif "INSERT INTO incidents" in sql:
+                inserted_incidents.append(params or ())
+                self._one = (uuid4(),)
+
+        def fetchall(self) -> list[tuple[Any, ...]]:
+            return self._rows
+
+        def fetchone(self) -> tuple[Any, ...] | None:
+            return self._one
+
+    class FakeConn:
+        def cursor(self) -> FakeCursor:
+            return FakeCursor()
+
+        @contextmanager
+        def transaction(self) -> Any:
+            yield self
+
+    @contextmanager
+    def fake_pg_connect(_dsn: str) -> Any:
+        yield FakeConn()
+
+    class FakeCHResult:
+        result_rows = [
+            ("host-muted-direct", 0.95),
+            ("host-muted-group", 0.96),
+            ("host-muted-tag", 0.97),
+            ("host-active", 0.91),
+        ]
+
+    class FakeCHClient:
+        def query(self, _sql: str, parameters: dict[str, Any]) -> FakeCHResult:
+            return FakeCHResult()
+
+        def close(self) -> None:
+            return None
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        webhook_posts.append(str(request.url))
+        return httpx.Response(200, json={"ok": True})
+
+    cfg = Settings(
+        pg_app_dsn="postgresql://unused",
+        ch_host="127.0.0.1",
+        ch_port=8123,
+        ch_user="default",
+        ch_password="",
+        ch_db="hummingbird",
+        cors_origins=["http://localhost:5173"],
+    )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        # Mock DNS to avoid external lookup during webhook SSRF check
+        import unittest.mock as _mock
+
+        with _mock.patch(
+            "socket.getaddrinfo",
+            return_value=[(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))],
+        ):
+            triggered = await evaluate_once(
+                cfg,
+                pg_connect=fake_pg_connect,
+                ch_connect=lambda _cfg: FakeCHClient(),
+                http_client=http_client,
+                allow_private_webhooks=False,
+            )
+
+    # Only host-active fires; the 3 hosts under host/group/tag maintenance windows are suppressed
+    assert len(triggered) == 1
+    assert triggered[0].host_id == "host-active"
+    assert len(inserted_incidents) == 1
+    assert len(webhook_posts) == 1
