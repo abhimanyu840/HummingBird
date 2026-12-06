@@ -28,6 +28,8 @@ import { validateEndpointUrl, validateSecretRef } from '../validation';
 import { AllowPrivateField } from '../components/AllowPrivateField';
 import { SecretRefField } from '../components/SecretRefField';
 
+const EMPTY_SOURCES: DataSourceConnection[] = [];
+
 const DATA_SOURCE_SCHEMES = [
   'http',
   'https',
@@ -55,7 +57,7 @@ export function DatabasesTab({ onNotify }: DatabasesTabProps) {
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
-  const sources = useAppSelector((s) => s.connections?.sources ?? []);
+  const sources = useAppSelector((s) => s.connections?.sources ?? EMPTY_SOURCES);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<DataSourceConnection | null>(null);

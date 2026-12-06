@@ -27,6 +27,8 @@ import { validateEndpointUrl, validateSecretRef } from '../validation';
 import { AllowPrivateField } from '../components/AllowPrivateField';
 import { SecretRefField } from '../components/SecretRefField';
 
+const EMPTY_CONNECTORS: ConnectorConfig[] = [];
+
 const CONNECTOR_KINDS: ReadonlyArray<{ value: ConnectorKind; label: string }> = [
   { value: 'servicenow', label: 'ServiceNow CMDB' },
   { value: 'dynatrace', label: 'Dynatrace' },
@@ -55,7 +57,7 @@ export function ConnectorsTab({ onNotify }: ConnectorsTabProps) {
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
-  const connectors = useAppSelector((s) => s.connections?.connectors ?? []);
+  const connectors = useAppSelector((s) => s.connections?.connectors ?? EMPTY_CONNECTORS);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<ConnectorConfig | null>(null);
