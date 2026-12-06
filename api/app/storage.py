@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol
@@ -149,6 +150,42 @@ class LogEntry(BaseModel):
     source: str
     body: str
     attributes: dict[str, str]
+    pii_redacted: bool = False
+    attributes_redacted: bool = False
+    redaction_counts: dict[str, int] = Field(default_factory=dict)
+
+
+class LogSummary(BaseModel):
+    total: int = 0
+    errors: int = 0
+    warns: int = 0
+    distinct_hosts: int = 0
+    distinct_sources: int = 0
+
+
+class LogHistogramBucket(BaseModel):
+    bucket: datetime
+    fatal: int = 0
+    error: int = 0
+    warn: int = 0
+    info: int = 0
+    debug: int = 0
+    trace: int = 0
+
+
+class LogFacets(BaseModel):
+    hosts: list[str] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+    services: list[str] = Field(default_factory=list)
+
+
+class LogQueryResult(BaseModel):
+    logs: list[LogEntry] = Field(default_factory=list)
+    summary: LogSummary = Field(default_factory=LogSummary)
+    has_any_logs: bool = False
+    facets: LogFacets = Field(default_factory=LogFacets)
+    histogram: list[LogHistogramBucket] = Field(default_factory=list)
+    truncated: bool = False
 
 
 HostStatus = Literal["online", "stale", "offline"]
@@ -367,6 +404,60 @@ class ClickHouseTelemetryStorage:
         finally:
             client.close()
 
+    @staticmethod
+    def _ensure_utc(ts: datetime) -> datetime:
+        if ts.tzinfo is None:
+            return ts.replace(tzinfo=UTC)
+        return ts.astimezone(UTC)
+
+    @classmethod
+    def _rows_to_log_entries(cls, rows: list[tuple[Any, ...]]) -> list[LogEntry]:
+        entries: list[LogEntry] = []
+        for ts, h_id, sev, src, body, attrs in rows:
+            if isinstance(ts, datetime):
+                ts = cls._ensure_utc(ts)
+            entries.append(
+                LogEntry(
+                    timestamp=ts,
+                    host_id=str(h_id),
+                    severity=str(sev),
+                    source=str(src),
+                    body=str(body),
+                    attributes=dict(attrs) if isinstance(attrs, dict) else {},
+                )
+            )
+        return entries
+
+    @staticmethod
+    def _build_log_filter_clauses(
+        tenant_id: UUID,
+        host_id: str | None = None,
+        severities: list[str] | None = None,
+        search: str | None = None,
+        source: str | None = None,
+        service: str | None = None,
+    ) -> tuple[list[str], dict[str, Any]]:
+        clauses = ["tenant_id = %(tenant_id)s"]
+        params: dict[str, Any] = {"tenant_id": str(tenant_id)}
+        if host_id is not None and host_id.strip():
+            clauses.append("host_id = %(host_id)s")
+            params["host_id"] = host_id.strip()
+        if severities:
+            normalized = tuple(s.strip().upper() for s in severities if s.strip())
+            if normalized:
+                clauses.append("upper(severity) IN %(severities)s")
+                params["severities"] = normalized
+        if search is not None and search.strip():
+            clauses.append("positionCaseInsensitive(body, %(search)s) > 0")
+            params["search"] = search.strip()
+        if source is not None and source.strip():
+            clauses.append("source = %(source)s")
+            params["source"] = source.strip()
+        if service is not None and service.strip():
+            clauses.append("attributes['service'] = %(service)s")
+            params["service"] = service.strip()
+        return clauses, params
+
     async def query_logs(
         self,
         tenant_id: UUID,
@@ -387,7 +478,7 @@ class ClickHouseTelemetryStorage:
             clauses.append("host_id = %(host_id)s")
             params["host_id"] = host_id
         if severity is not None:
-            clauses.append("severity = %(severity)s")
+            clauses.append("upper(severity) = upper(%(severity)s)")
             params["severity"] = severity
         if search is not None:
             clauses.append("positionCaseInsensitive(body, %(search)s) > 0")
@@ -400,21 +491,156 @@ class ClickHouseTelemetryStorage:
             + " ORDER BY timestamp DESC LIMIT %(limit)s"
         )
         rows = await asyncio.to_thread(self._execute_raw_sync, sql, params)
-        entries: list[LogEntry] = []
-        for ts, h_id, sev, src, body, attrs in rows:
-            if isinstance(ts, datetime) and ts.tzinfo is None:
-                ts = ts.replace(tzinfo=UTC)
-            entries.append(
-                LogEntry(
-                    timestamp=ts,
-                    host_id=str(h_id),
-                    severity=str(sev),
-                    source=str(src),
-                    body=str(body),
-                    attributes=dict(attrs) if isinstance(attrs, dict) else {},
-                )
+        return self._rows_to_log_entries(rows)
+
+    async def query_logs_extended(
+        self,
+        tenant_id: UUID,
+        host_id: str | None = None,
+        severities: list[str] | None = None,
+        search: str | None = None,
+        source: str | None = None,
+        service: str | None = None,
+        start: datetime | None = None,
+        end: datetime | None = None,
+        window_minutes: int = 60,
+        limit: int = 200,
+    ) -> LogQueryResult:
+        end_ts = self._ensure_utc(end) if end is not None else datetime.now(UTC)
+        start_ts = (
+            self._ensure_utc(start)
+            if start is not None
+            else end_ts - timedelta(minutes=window_minutes)
+        )
+        if start_ts > end_ts:
+            start_ts, end_ts = end_ts, start_ts
+
+        clauses, params = self._build_log_filter_clauses(
+            tenant_id=tenant_id,
+            host_id=host_id,
+            severities=severities,
+            search=search,
+            source=source,
+            service=service,
+        )
+        clauses.extend(["timestamp >= %(start)s", "timestamp <= %(end)s"])
+        params["start"] = start_ts
+        params["end"] = end_ts
+        where_sql = " AND ".join(clauses)
+
+        span_minutes = max(1.0, (end_ts - start_ts).total_seconds() / 60.0)
+        bucket_minutes = max(1, math.ceil(span_minutes / 48))
+
+        entries_sql = (
+            "SELECT timestamp, host_id, severity, source, body, attributes "
+            f"FROM logs WHERE {where_sql} ORDER BY timestamp DESC LIMIT %(limit)s"
+        )
+        summary_sql = (
+            "SELECT count(), "
+            "countIf(upper(severity) IN ('ERROR', 'FATAL')), "
+            "countIf(upper(severity) = 'WARN'), "
+            "uniqExact(host_id), "
+            "uniqExact(source) "
+            f"FROM logs WHERE {where_sql}"
+        )
+        has_any_sql = (
+            "SELECT count() > 0 FROM logs WHERE tenant_id = %(tenant_id)s LIMIT 1"
+        )
+        histogram_sql = (
+            "SELECT "
+            "toStartOfInterval(timestamp, toIntervalMinute(%(bucket_minutes)s)) AS bucket, "
+            "countIf(upper(severity) = 'FATAL') AS fatal, "
+            "countIf(upper(severity) = 'ERROR') AS error, "
+            "countIf(upper(severity) = 'WARN') AS warn, "
+            "countIf(upper(severity) = 'INFO') AS info, "
+            "countIf(upper(severity) = 'DEBUG') AS debug, "
+            "countIf(upper(severity) = 'TRACE') AS trace "
+            f"FROM logs WHERE {where_sql} "
+            "GROUP BY bucket ORDER BY bucket ASC"
+        )
+        facet_base = (
+            "tenant_id = %(tenant_id)s AND timestamp >= %(start)s AND timestamp <= %(end)s"
+        )
+        hosts_sql = (
+            f"SELECT DISTINCT host_id FROM logs WHERE {facet_base} "
+            "AND host_id != '' ORDER BY host_id ASC LIMIT 100"
+        )
+        sources_sql = (
+            f"SELECT DISTINCT source FROM logs WHERE {facet_base} "
+            "AND source != '' ORDER BY source ASC LIMIT 100"
+        )
+        services_sql = (
+            f"SELECT DISTINCT attributes['service'] AS svc FROM logs WHERE {facet_base} "
+            "AND attributes['service'] != '' ORDER BY svc ASC LIMIT 100"
+        )
+
+        facet_params = {
+            "tenant_id": str(tenant_id),
+            "start": start_ts,
+            "end": end_ts,
+        }
+
+        (
+            entry_rows,
+            summary_rows,
+            has_any_rows,
+            hist_rows,
+            host_rows,
+            source_rows,
+            service_rows,
+        ) = await asyncio.gather(
+            asyncio.to_thread(self._execute_raw_sync, entries_sql, {**params, "limit": limit}),
+            asyncio.to_thread(self._execute_raw_sync, summary_sql, params),
+            asyncio.to_thread(
+                self._execute_raw_sync, has_any_sql, {"tenant_id": str(tenant_id)}
+            ),
+            asyncio.to_thread(
+                self._execute_raw_sync,
+                histogram_sql,
+                {**params, "bucket_minutes": bucket_minutes},
+            ),
+            asyncio.to_thread(self._execute_raw_sync, hosts_sql, facet_params),
+            asyncio.to_thread(self._execute_raw_sync, sources_sql, facet_params),
+            asyncio.to_thread(self._execute_raw_sync, services_sql, facet_params),
+        )
+
+        entries = self._rows_to_log_entries(entry_rows)
+        summary = LogSummary()
+        if summary_rows:
+            total, errors, warns, distinct_hosts, distinct_sources = summary_rows[0]
+            summary = LogSummary(
+                total=int(total),
+                errors=int(errors),
+                warns=int(warns),
+                distinct_hosts=int(distinct_hosts),
+                distinct_sources=int(distinct_sources),
             )
-        return entries
+        has_any_logs = bool(has_any_rows and has_any_rows[0][0])
+        histogram = [
+            LogHistogramBucket(
+                bucket=self._ensure_utc(b) if isinstance(b, datetime) else b,
+                fatal=int(fatal),
+                error=int(error),
+                warn=int(warn),
+                info=int(info),
+                debug=int(debug),
+                trace=int(trace),
+            )
+            for b, fatal, error, warn, info, debug, trace in hist_rows
+        ]
+        facets = LogFacets(
+            hosts=[str(r[0]) for r in host_rows if r[0]],
+            sources=[str(r[0]) for r in source_rows if r[0]],
+            services=[str(r[0]) for r in service_rows if r[0]],
+        )
+        return LogQueryResult(
+            logs=entries,
+            summary=summary,
+            has_any_logs=has_any_logs,
+            facets=facets,
+            histogram=histogram,
+            truncated=summary.total > len(entries),
+        )
 
     async def query_host_resource_gauges(
         self,
