@@ -30,6 +30,7 @@ class Settings:
     oidc_jwks_url: str = ""
     allow_private_sso_urls: bool = False
     saml_enabled: bool = False
+    sandbox_mode: bool = False
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -68,6 +69,10 @@ class Settings:
             in {"1", "true", "yes"},
             saml_enabled=os.environ.get(
                 "HUMMINGBIRD_SAML_ENABLED", "false"
+            ).lower()
+            in {"1", "true", "yes"},
+            sandbox_mode=os.environ.get(
+                "HUMMINGBIRD_SANDBOX_MODE", "false"
             ).lower()
             in {"1", "true", "yes"},
         )
