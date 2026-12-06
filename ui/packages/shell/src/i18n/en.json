@@ -837,5 +837,85 @@
     "revealAuditNotice": "This reveal will be recorded in the immutable audit log.",
     "revealedBanner": "Showing unmasked PII for this session only (audit recorded).",
     "revealDenied": "Permission denied: auditor or admin role required to reveal PII."
+  },
+  "alertRules": {
+    "tabs": {
+      "rules": "Rules",
+      "firing": "Firing Alerts",
+      "channels": "Notification Channels",
+      "silences": "Silences"
+    },
+    "kpis": {
+      "firingNow": "Firing now",
+      "rulesEnabled": "Rules enabled",
+      "muted": "Muted"
+    },
+    "builder": {
+      "title": "Create Alert Rule",
+      "editTitle": "Edit Alert Rule",
+      "sentenceNotify": "Notify",
+      "sentenceWhen": "when",
+      "sentenceOn": "on",
+      "sentenceIs": "is",
+      "sentenceFor": "for",
+      "severityLabel": "Severity",
+      "descriptionLabel": "Description",
+      "descriptionPlaceholder": "Explain what this alert means and what to check first...",
+      "runbookLabel": "Runbook link",
+      "runbookPlaceholder": "https://runbooks.internal/alerts/...",
+      "criticalNoChannelWarning": "Critical rules should have at least one notification channel selected so on-call responders are notified immediately.",
+      "saveRule": "Save rule",
+      "updateRule": "Update rule",
+      "cancelEdit": "Cancel"
+    },
+    "templates": {
+      "heading": "Start from a template",
+      "highCpu": {
+        "name": "High CPU",
+        "description": "Triggers when average CPU usage exceeds 85% for 5 minutes."
+      },
+      "lowDisk": {
+        "name": "Low disk space",
+        "description": "Triggers when filesystem usage reaches 85% or higher for 10 minutes."
+      },
+      "hostNotReporting": {
+        "name": "Host not reporting",
+        "description": "Triggers when a host stops sending heartbeat metrics for 5 minutes."
+      },
+      "serviceDown": {
+        "name": "Service down",
+        "description": "Triggers when a monitored service reports zero availability for 3 minutes."
+      },
+      "highMemory": {
+        "name": "High memory",
+        "description": "Triggers when average memory usage exceeds 90% for 5 minutes."
+      },
+      "networkErrors": {
+        "name": "Network interface errors",
+        "description": "Triggers when network throughput or interface error rate spikes above threshold for 5 minutes."
+      }
+    },
+    "preview": {
+      "title": "7-day backtest preview",
+      "wouldFireCount": "This rule would have fired {{count}} times in the last 7 days",
+      "noData": "No metric data found in the last 7 days for this rule."
+    },
+    "statuses": {
+      "ok": "OK",
+      "firing": "Firing",
+      "muted": "Muted",
+      "error": "Error"
+    },
+    "errors": {
+      "metricNotFoundTitle": "Metric not found",
+      "metricNotFoundGuidance": "Check the metric name in Metrics Explorer or verify the host agent is collecting this metric.",
+      "noDataTitle": "No data",
+      "noDataGuidance": "No samples were received in the evaluation window. Confirm the target hosts are online and reporting.",
+      "queryErrorTitle": "Evaluation error",
+      "queryErrorGuidance": "Review the rule condition and target scope, then run a 7-day preview to verify."
+    },
+    "deferred": {
+      "escalationNotice": "Escalation policies & on-call schedules (PagerDuty) are deferred until core alert rules and channels stabilize."
+    }
   }
 }

@@ -41,6 +41,13 @@ export const KNOWN_METRIC_CATALOG: MetricCatalogEntry[] = [
     description: 'Percentage of mounted filesystem capacity currently occupied.',
   },
   {
+    id: 'system.filesystem.utilization',
+    label: 'Filesystem usage',
+    category: 'Disk',
+    unit: '%',
+    description: 'Percentage of mounted filesystem capacity currently occupied.',
+  },
+  {
     id: 'system.disk.free_bytes',
     label: 'Disk free space',
     category: 'Disk',
@@ -74,6 +81,20 @@ export const KNOWN_METRIC_CATALOG: MetricCatalogEntry[] = [
     category: 'Process',
     unit: 'bytes',
     description: 'Resident set size memory held in RAM by monitored processes.',
+  },
+  {
+    id: 'agent.heartbeat',
+    label: 'Host heartbeat',
+    category: 'Process',
+    unit: 'count',
+    description: 'Periodic heartbeat count reported by the Hummingbird host agent.',
+  },
+  {
+    id: 'service.up',
+    label: 'Service availability',
+    category: 'Process',
+    unit: 'count',
+    description: 'Availability check count indicating whether a monitored service is responding (1 = up, 0 = down).',
   },
 ];
 
@@ -128,7 +149,14 @@ export function findCatalogMetric(
   metricId: string,
   catalog: MetricCatalogEntry[] = KNOWN_METRIC_CATALOG,
 ): MetricCatalogEntry | undefined {
-  return catalog.find((entry) => entry.id === metricId);
+  const direct = catalog.find((entry) => entry.id === metricId);
+  if (direct) {
+    return direct;
+  }
+  if (metricId === 'system.filesystem.utilization') {
+    return catalog.find((entry) => entry.id === 'system.disk.utilization');
+  }
+  return undefined;
 }
 
 export function formatMetricValue(value: number, unit: string): string {
