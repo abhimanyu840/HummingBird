@@ -30,9 +30,22 @@ export async function apiFetch<T>(
   if (!response.ok) {
     let detail = `HTTP ${response.status}`;
     try {
-      const body = (await response.json()) as { detail?: string };
-      if (body.detail) {
+      const body = (await response.json()) as {
+        detail?: string | Array<{ loc?: Array<string | number>; msg?: string }>;
+      };
+      if (typeof body.detail === 'string' && body.detail) {
         detail = `${detail}: ${body.detail}`;
+      } else if (Array.isArray(body.detail) && body.detail.length > 0) {
+        const formatted = body.detail
+          .map((item) => {
+            const loc = Array.isArray(item.loc) ? item.loc.map(String).join('.') : '';
+            const msg = item.msg ?? 'Validation error';
+            return loc.length > 0 ? `${loc}: ${msg}` : msg;
+          })
+          .join('; ');
+        if (formatted) {
+          detail = `${detail}: ${formatted}`;
+        }
       }
     } catch {
       // keep status-only detail when response is non-JSON

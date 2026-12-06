@@ -7,7 +7,8 @@ export type MfeRoute =
   | 'alerts'
   | 'incidents'
   | 'topology'
-  | 'admin';
+  | 'admin'
+  | 'connections';
 export type ThemeMode = 'system' | 'dark' | 'light';
 export type ResolvedTheme = 'dark' | 'light';
 export type DataMode = 'live' | 'demo';
@@ -118,7 +119,8 @@ export function routeFromHash(hash: string): MfeRoute {
     cleaned === 'alerts' ||
     cleaned === 'incidents' ||
     cleaned === 'topology' ||
-    cleaned === 'admin'
+    cleaned === 'admin' ||
+    cleaned === 'connections'
   ) {
     return cleaned;
   }

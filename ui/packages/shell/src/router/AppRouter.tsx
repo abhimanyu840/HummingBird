@@ -28,6 +28,9 @@ const TopologyView = lazy(() =>
 const AdminView = lazy(() =>
   import('@hummingbird/mfe-admin').then((m) => ({ default: m.AdminView })),
 );
+const ConnectionsHubView = lazy(() =>
+  import('@hummingbird/mfe-connections').then((m) => ({ default: m.ConnectionsHubView })),
+);
 
 export function AppRouter() {
   return (
@@ -90,7 +93,14 @@ export function AppRouter() {
       />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/overview" element={<Navigate to="/metrics" replace />} />
-      <Route path="/connections" element={<Navigate to="/admin" replace />} />
+      <Route
+        path="/connections"
+        element={
+          <Suspense fallback={<CardListSkeleton cards={4} label="Loading integrations hub" />}>
+            <ConnectionsHubView />
+          </Suspense>
+        }
+      />
       <Route path="*" element={<Navigate to="/metrics" replace />} />
     </Routes>
   );

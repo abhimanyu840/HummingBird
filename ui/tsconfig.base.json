@@ -28,7 +28,8 @@
       "@hummingbird/mfe-alerts": ["packages/mfe-alerts/src/index.ts"],
       "@hummingbird/mfe-incidents": ["packages/mfe-incidents/src/index.ts"],
       "@hummingbird/mfe-topology": ["packages/mfe-topology/src/index.ts"],
-      "@hummingbird/mfe-admin": ["packages/mfe-admin/src/index.ts"]
+      "@hummingbird/mfe-admin": ["packages/mfe-admin/src/index.ts"],
+      "@hummingbird/mfe-connections": ["packages/mfe-connections/src/index.ts"]
     }
   }
 }

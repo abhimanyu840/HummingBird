@@ -4,6 +4,7 @@ import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppShell } from './layout/AppShell';
+import { apiFetch, ApiError } from './api/client';
 import { createAppStore } from './store/store';
 import { routeFromHash } from './store/uiShellSlice';
 import {
@@ -208,6 +209,21 @@ beforeEach(() => {
           merge_links: [],
         });
       }
+      if (url.startsWith('/api/v1/connections/')) {
+        return jsonResponse({ items: [] });
+      }
+      if (url.startsWith('/api/v1/telemetry/')) {
+        return jsonResponse({ items: [] });
+      }
+      if (url === '/api/v1/overview') {
+        return jsonResponse({
+          agent_footprint: {
+            release_binary_mb: 2.75,
+            idle_rss_mb: 7.36,
+            enrolled_agents: 0,
+          },
+        });
+      }
       return jsonResponse({}, 404);
     }),
   );
@@ -320,6 +336,13 @@ describe('Hummingbird MFE Console', () => {
     expect(routeFromHash('#/admin')).toBe('admin');
     fireEvent.click(screen.getByRole('link', { name: 'SLA & Governance' }));
     expect(await screen.findByText('Review Queue (0.60–0.84 Confidence)')).toBeInTheDocument();
+
+    // Connections Hub MFE (#/connections)
+    expect(routeFromHash('#/connections')).toBe('connections');
+    fireEvent.click(screen.getByRole('link', { name: 'Integrations Hub' }));
+    expect(
+      await screen.findByText('Guided Integrations, Discovery & Credential Hub'),
+    ).toBeInTheDocument();
   });
 
   it('collapses and expands left rail via Toggle navigation rail and persists to localStorage', async () => {
@@ -419,5 +442,27 @@ describe('Hummingbird MFE Console', () => {
     await waitFor(() => {
       expect(screen.getByTestId('metric-chart')).toBeInTheDocument();
     });
+  });
+
+  it('formats FastAPI 422 detail arrays in apiFetch without [object Object]', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(
+          {
+            detail: [
+              { loc: ['body', 'secret_ref'], msg: 'secret_ref must not contain inline Bearer token' },
+              { loc: ['body', 'endpoint_url'], msg: 'URL must not contain userinfo' },
+            ],
+          },
+          422,
+        ),
+      ),
+    );
+
+    await expect(apiFetch('/api/v1/connections/sources', 'test-token')).rejects.toThrow(ApiError);
+    await expect(apiFetch('/api/v1/connections/sources', 'test-token')).rejects.toThrow(
+      'HTTP 422: body.secret_ref: secret_ref must not contain inline Bearer token; body.endpoint_url: URL must not contain userinfo',
+    );
   });
 });
