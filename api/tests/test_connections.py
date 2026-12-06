@@ -26,7 +26,11 @@ from app.routers.connections import (
     ConnectorConfigUpdate,
     DataSourceCreate,
     DataSourceUpdate,
+    _probe_http_pinned,
+    _probe_postgres_pinned,
+    _probe_valkey_pinned,
     get_connections_store,
+    probe_data_source,
     validate_secret_ref,
 )
 from app.routers.overview import (
@@ -417,6 +421,48 @@ def test_rbac_enforcement_across_connections_and_overview() -> None:
         ).status_code
         == 403
     )
+    fake_id = str(uuid4())
+    assert (
+        viewer_client.post(
+            f"/api/v1/connections/sources/{fake_id}/test",
+            headers=headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        viewer_client.put(
+            f"/api/v1/connections/sources/{fake_id}",
+            headers=headers,
+            json={"name": "updated"},
+        ).status_code
+        == 403
+    )
+    assert (
+        viewer_client.delete(
+            f"/api/v1/connections/sources/{fake_id}",
+            headers=headers,
+        ).status_code
+        == 403
+    )
+    assert (
+        viewer_client.post(
+            "/api/v1/connections/connectors",
+            headers=headers,
+            json={
+                "kind": "servicenow",
+                "name": "sn-test",
+                "base_url": "https://sn.example.com",
+            },
+        ).status_code
+        == 403
+    )
+    assert (
+        viewer_client.post(
+            f"/api/v1/connections/connectors/{fake_id}/sync",
+            headers=headers,
+        ).status_code
+        == 403
+    )
 
 
 def test_ssrf_and_allow_private_defaults() -> None:
@@ -573,6 +619,11 @@ def test_live_source_probes_http_valkey_and_unreachable() -> None:
     unused_sock.close()
 
     try:
+        assert callable(_probe_http_pinned)
+        assert callable(_probe_postgres_pinned)
+        assert callable(_probe_valkey_pinned)
+        assert callable(probe_data_source)
+
         client, _, _ = _make_client("operator")
         headers = {"Authorization": "Bearer valid-token"}
 
@@ -594,6 +645,24 @@ def test_live_source_probes_http_valkey_and_unreachable() -> None:
         assert ch_probe.status_code == 200
         assert ch_probe.json()["status"] == "healthy"
         assert ch_probe.json()["latency_ms"] >= 0
+
+        # SeaweedFS probes /cluster/status first, falling back to /ping on 404.
+        sw_created = client.post(
+            "/api/v1/connections/sources",
+            headers=headers,
+            json={
+                "kind": "seaweedfs",
+                "name": "sw-local",
+                "endpoint_url": f"http://127.0.0.1:{ch_port}",
+                "allow_private": True,
+            },
+        )
+        assert sw_created.status_code == 201
+        sw_id = sw_created.json()["id"]
+
+        sw_probe = client.post(f"/api/v1/connections/sources/{sw_id}/test", headers=headers)
+        assert sw_probe.status_code == 200
+        assert sw_probe.json()["status"] == "healthy"
 
         vk_port = valkey_srv.server_address[1]
         vk_created = client.post(
@@ -632,11 +701,91 @@ def test_live_source_probes_http_valkey_and_unreachable() -> None:
         dead_body = dead_probe.json()
         assert dead_body["status"] == "error"
         assert "Traceback" not in (dead_body["error"] or "")
+
+        # Postgres probe passes hostaddr=pinned_ip and maps 28P01 auth rejection to degraded.
+        with patch("socket.getaddrinfo") as mock_dns:
+            mock_dns.return_value = [
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.20.30.40", 5432))
+            ]
+            pg_created = client.post(
+                "/api/v1/connections/sources",
+                headers=headers,
+                json={
+                    "kind": "postgres",
+                    "name": "pg-pinned",
+                    "endpoint_url": "postgresql://pg.internal:5432/hummingbird",
+                    "tls_mode": "require",
+                    "allow_private": True,
+                },
+            )
+            assert pg_created.status_code == 201
+            pg_id = pg_created.json()["id"]
+
+            class _AuthFail(psycopg.OperationalError):
+                sqlstate = "28P01"
+
+            captured_kwargs: dict[str, Any] = {}
+
+            def _fake_pg_connect(**kwargs: Any) -> Any:
+                captured_kwargs.update(kwargs)
+                raise _AuthFail("password authentication failed")
+
+            with patch("psycopg.Connection.connect", side_effect=_fake_pg_connect):
+                pg_probe = client.post(f"/api/v1/connections/sources/{pg_id}/test", headers=headers)
+            assert pg_probe.status_code == 200
+            pg_body = pg_probe.json()
+            assert pg_body["status"] == "degraded"
+            assert "secret_ref" in (pg_body["error"] or "")
+            assert captured_kwargs["host"] == "pg.internal"
+            assert captured_kwargs["hostaddr"] == "10.20.30.40"
+            assert captured_kwargs["port"] == 5432
+            assert captured_kwargs["dbname"] == "hummingbird"
+            assert captured_kwargs["connect_timeout"] == 3
     finally:
         http_srv.shutdown()
         http_srv.server_close()
         valkey_srv.shutdown()
         valkey_srv.server_close()
+
+
+def test_valkey_noauth_returns_degraded_without_traceback() -> None:
+    class _NoAuthValkeyHandler(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            _ = self.rfile.readline()
+            _ = self.rfile.readline()
+            _ = self.rfile.readline()
+            self.wfile.write(b"-NOAUTH Authentication required.\r\n")
+
+    vk_srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _NoAuthValkeyHandler)
+    vk_thread = threading.Thread(target=vk_srv.serve_forever, daemon=True)
+    vk_thread.start()
+    try:
+        client, _, _ = _make_client("operator")
+        headers = {"Authorization": "Bearer valid-token"}
+        vk_port = vk_srv.server_address[1]
+        created = client.post(
+            "/api/v1/connections/sources",
+            headers=headers,
+            json={
+                "kind": "valkey",
+                "name": "vk-auth",
+                "endpoint_url": f"redis://127.0.0.1:{vk_port}",
+                "tls_mode": "disable",
+                "allow_private": True,
+            },
+        )
+        assert created.status_code == 201
+        resp = client.post(
+            f"/api/v1/connections/sources/{created.json()['id']}/test",
+            headers=headers,
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["status"] == "degraded"
+        assert "secret_ref" in (body["error"] or "")
+    finally:
+        vk_srv.shutdown()
+        vk_srv.server_close()
 
 
 def test_enrollment_token_ttl_revocation_expiry_and_single_use() -> None:
