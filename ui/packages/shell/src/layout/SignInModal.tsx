@@ -583,7 +583,7 @@ export function SignInModal() {
                 ldapServers.find((s) => s.id === selectedLdapId) ?? ldapServers[0] ?? null;
               if (!activeServer) {
                 setErrorMessage(
-                  'No LDAP server configured. Set one up on the Login page or SLA & Governance.',
+                  'No LDAP server configured. Set one up on the Login page or Users & Access.',
                 );
                 return;
               }

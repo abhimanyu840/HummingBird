@@ -69,7 +69,7 @@ describe('Phase 6 Shell, Theme, Admin Menu & Logo', () => {
     });
   });
 
-  it('ThemeToggle renders sun in dark mode, moon in light mode, and persists choice', async () => {
+  it('Theme toggle inside profile menu switches dark/light and persists choice', async () => {
     const store = createAppStore();
     render(
       <Provider store={store}>
@@ -79,16 +79,16 @@ describe('Phase 6 Shell, Theme, Admin Menu & Logo', () => {
       </Provider>,
     );
 
-    const btn = screen.getByRole('button', { name: 'Toggle theme' });
-    expect(btn.querySelector('[data-icon="sun"]')).not.toBeNull();
-
-    fireEvent.click(btn);
-    expect(btn.querySelector('[data-icon="moon"]')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace authentication menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Switch to light theme' }));
     expect(window.localStorage.getItem('hummingbird.themeMode')).toBe('light');
 
     await waitFor(() => {
       expect(screen.getByTestId('app-shell')).toHaveAttribute('data-theme', 'light');
     });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace authentication menu' }));
+    expect(screen.getByRole('menuitem', { name: 'Switch to dark theme' })).toBeInTheDocument();
   });
 
   it('Sidebar omits Demos, highlights active route, and renders HummingbirdLogo in top area', async () => {
@@ -104,7 +104,7 @@ describe('Phase 6 Shell, Theme, Admin Menu & Logo', () => {
     const nav = screen.getByRole('navigation', { name: 'Primary sections' });
     expect(nav).not.toHaveTextContent('Demos');
     expect(screen.queryByText('TOKEN')).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Performance' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Metrics' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getAllByTestId('hummingbird-logo').length).toBeGreaterThanOrEqual(1);
 
     await waitFor(() => {

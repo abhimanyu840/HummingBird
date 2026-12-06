@@ -85,7 +85,7 @@ describe('OverviewView', () => {
       </Provider>,
     );
 
-    expect(screen.getByRole('status', { name: /Loading command center/i })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: /Loading home overview/i })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('/api/v1/overview');
@@ -97,7 +97,7 @@ describe('OverviewView', () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Command Center')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
 
     expect(screen.getByText('Active Hosts')).toBeInTheDocument();
@@ -127,7 +127,7 @@ describe('OverviewView', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Command Center')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
 
     expect(fetchMock).not.toHaveBeenCalled();
@@ -177,10 +177,10 @@ describe('OverviewView', () => {
     });
 
     expect(screen.getByText('14,200')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'View Host Inventory' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View Servers & Devices' })).toBeInTheDocument();
   });
 
-  it('dispatches setWallboardActive(true) when Launch NOC Wallboard is clicked', async () => {
+  it('dispatches setWallboardActive(true) when Wallboard is clicked', async () => {
     const store = createAppStore();
     store.dispatch(setDataMode('demo'));
 
@@ -190,7 +190,7 @@ describe('OverviewView', () => {
       </Provider>,
     );
 
-    const launchBtn = await screen.findByRole('button', { name: 'Launch NOC Wallboard' });
+    const launchBtn = await screen.findByRole('button', { name: 'Wallboard' });
     fireEvent.click(launchBtn);
 
     expect(store.getState().uiShell.wallboardActive).toBe(true);

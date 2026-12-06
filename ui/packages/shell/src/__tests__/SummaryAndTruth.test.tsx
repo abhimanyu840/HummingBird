@@ -211,7 +211,7 @@ describe('SummaryAndTruth — summarySlice parity, Demo/Live isolation & 6 UI st
     );
 
     // 1. Loading state
-    expect(screen.getByRole('status', { name: /Loading command center/i })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: /Loading home overview/i })).toBeInTheDocument();
 
     // 2. Populated state
     await act(async () => {
@@ -260,7 +260,9 @@ describe('SummaryAndTruth — summarySlice parity, Demo/Live isolation & 6 UI st
         <OverviewView />
       </Provider>,
     );
-    expect(await screen.findByText('Tenant: default · 0 active hosts (0 agent / 0 agentless)')).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Workspace: default · 0 active hosts \(0 agent \/ 0 remote monitoring/i),
+    ).toBeInTheDocument();
     unmountEmpty();
   });
 
@@ -330,7 +332,7 @@ describe('SummaryAndTruth — summarySlice parity, Demo/Live isolation & 6 UI st
       </Provider>,
     );
 
-    expect(screen.getByRole('status', { name: /Loading integrations hub/i })).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: /Loading add data and integrations/i })).toBeInTheDocument();
     expect(await screen.findByText('Partial Live Postgres')).toBeInTheDocument();
     expect(
       screen.getByText('1 integration endpoint failed to load (Connectors)'),
@@ -402,7 +404,7 @@ describe('SummaryAndTruth — summarySlice parity, Demo/Live isolation & 6 UI st
       </Provider>,
     );
     await waitFor(() => {
-      expect(screen.queryByRole('status', { name: /Loading integrations hub/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('status', { name: /Loading add data and integrations/i })).not.toBeInTheDocument();
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText('Updated 0s ago')).toBeInTheDocument();

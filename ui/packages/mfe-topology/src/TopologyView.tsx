@@ -473,7 +473,7 @@ export function TopologyView() {
         hideSummary={t('common.hideTechnicalDetails')}
       >
         <div>
-          Graph Engine: Cytoscape.js (2D) · Layout: {layoutName === 'cose' ? 'Force (COSE)' : 'Hierarchy (Breadthfirst)'} · 3D Renderer: Babylon.js
+          Graph Engine: Cytoscape.js (2D) · Layout: {layoutName === 'cose' ? 'Force-directed (COSE)' : 'Hierarchy (Breadthfirst)'} · 3D Renderer: Babylon.js
         </div>
       </TechnicalDetails>
     </div>

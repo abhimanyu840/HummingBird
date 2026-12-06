@@ -225,7 +225,7 @@ describe('@hummingbird/mfe-topology', () => {
       expect(screen.getByTestId('topology-graph')).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole('tab', { name: 'CMDB Accuracy Diff' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Inventory check' }));
 
     expect(await screen.findByTestId('cmdb-diff-tab')).toBeInTheDocument();
     expect(screen.getByText('Monitored hosts missing from CMDB')).toBeInTheDocument();
@@ -260,7 +260,7 @@ describe('@hummingbird/mfe-topology', () => {
       expect(screen.getByTestId('topology-graph')).toBeInTheDocument();
     });
 
-    const btn2d = screen.getByRole('button', { name: '2D Cytoscape (Default)' });
+    const btn2d = screen.getByRole('button', { name: '2D Map' });
     const btn3d = screen.getByRole('button', { name: '3D Service Twin' });
     expect(btn2d).toHaveAttribute('aria-pressed', 'true');
     expect(btn3d).toHaveAttribute('aria-pressed', 'false');
@@ -317,7 +317,7 @@ describe('@hummingbird/mfe-topology', () => {
     const node2Btn = screen.getByRole('button', { name: /payments-db/i });
     expect(node2Btn).toHaveAttribute('data-blast-neighbor', 'true');
 
-    fireEvent.click(screen.getByRole('button', { name: '2D Cytoscape (Default)' }));
+    fireEvent.click(screen.getByRole('button', { name: '2D Map' }));
     await waitFor(() => {
       expect(screen.getByTestId('topology-graph')).toBeInTheDocument();
     });

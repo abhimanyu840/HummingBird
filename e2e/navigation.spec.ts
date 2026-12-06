@@ -1,15 +1,30 @@
 import { expect, test } from '@playwright/test';
 
 const NAV_LINKS = [
-  { label: 'Command Center', hash: /#\/overview/ },
-  { label: 'Service Topology', hash: /#\/topology/ },
-  { label: 'Problems & RCA', hash: /#\/incidents/ },
-  { label: 'Alert Policies', hash: /#\/alerts/ },
-  { label: 'Monitored Estate', hash: /#\/hosts/ },
-  { label: 'Performance', hash: /#\/metrics/ },
-  { label: 'Log Stream', hash: /#\/logs/ },
-  { label: 'Integrations Hub', hash: /#\/connections/ },
-  { label: 'SLA & Governance', hash: /#\/admin/ },
+  { label: 'Home', hash: /#\/home/ },
+  { label: 'Servers & Devices', hash: /#\/servers/ },
+  { label: 'Service Map', hash: /#\/service-map/ },
+  { label: 'Metrics', hash: /#\/metrics/ },
+  { label: 'Logs', hash: /#\/logs/ },
+  { label: 'Problems', hash: /#\/problems/ },
+  { label: 'Alert Rules', hash: /#\/alert-rules/ },
+  { label: 'Dashboards & Reports', hash: /#\/dashboards/ },
+  { label: 'Service Health (SLOs)', hash: /#\/slos/ },
+  { label: 'Add Data / Integrations', hash: /#\/integrations/ },
+  { label: 'Users & Access', hash: /#\/admin\/users/ },
+  { label: 'Data & Privacy', hash: /#\/admin\/privacy/ },
+  { label: 'Audit Log', hash: /#\/admin\/audit/ },
+  { label: 'Settings & License', hash: /#\/admin\/settings/ },
+];
+
+const LEGACY_REDIRECTS = [
+  { from: '/#/overview', to: /#\/home/ },
+  { from: '/#/hosts', to: /#\/servers/ },
+  { from: '/#/topology', to: /#\/service-map/ },
+  { from: '/#/incidents', to: /#\/problems/ },
+  { from: '/#/alerts', to: /#\/alert-rules/ },
+  { from: '/#/connections', to: /#\/integrations/ },
+  { from: '/#/admin', to: /#\/admin\/users/ },
 ];
 
 test.describe('Navigation & Shell', () => {
@@ -17,8 +32,9 @@ test.describe('Navigation & Shell', () => {
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto('/#/overview');
+    await page.goto('/#/home');
 
+    const rail = page.getByRole('complementary', { name: 'Workspace navigation rail' });
     const nav = page.getByRole('navigation', { name: 'Primary sections' });
     await expect(nav).not.toContainText('Demos');
     await expect(page.getByRole('button', { name: 'Pitch Demo' })).toHaveCount(0);
@@ -36,6 +52,19 @@ test.describe('Navigation & Shell', () => {
       await link.click();
       await expect(page).toHaveURL(item.hash);
       await expect(link).toHaveAttribute('aria-current', 'page');
+    }
+
+    const helpLink = rail.getByRole('link', { name: 'Help' });
+    await helpLink.click();
+    await expect(page).toHaveURL(/#\/help/);
+    await expect(helpLink).toHaveAttribute('aria-current', 'page');
+  });
+
+  test('redirects legacy U0 hash routes cleanly to U1 paths', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const redirect of LEGACY_REDIRECTS) {
+      await page.goto(redirect.from);
+      await expect(page).toHaveURL(redirect.to);
     }
   });
 });

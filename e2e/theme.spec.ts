@@ -14,7 +14,8 @@ test.describe('Theme Toggle', () => {
     const shell = page.getByTestId('app-shell');
     await expect(shell).toHaveAttribute('data-theme', 'dark');
 
-    await page.getByRole('button', { name: 'Toggle theme' }).click();
+    await page.getByRole('button', { name: 'Workspace authentication menu' }).click();
+    await page.getByRole('menuitem', { name: 'Switch to light theme' }).click();
     await expect(shell).toHaveAttribute('data-theme', 'light');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 

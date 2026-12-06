@@ -216,7 +216,7 @@ export function ConnectionsHubView() {
         <div {...stylex.props(connectionsStyles.toolbar)}>
           <div
             role="tablist"
-            aria-label="Integrations Hub Sections"
+            aria-label="Add Data / Integrations Sections"
             {...stylex.props(connectionsStyles.tabRow)}
           >
             {TABS.map((tab) => (
@@ -248,14 +248,14 @@ export function ConnectionsHubView() {
           onRetry={() => void reload()}
           context={
             partialErrors.length > 0 && !error
-              ? `Integrations Hub (${partialErrors.map((p) => p.source).join(', ')})`
-              : 'Integrations Hub'
+              ? `Add Data / Integrations (${partialErrors.map((p) => p.source).join(', ')})`
+              : 'Add Data / Integrations'
           }
         />
       ) : null}
 
       {loading ? (
-        <CardListSkeleton cards={3} label="Loading integrations hub" />
+        <CardListSkeleton cards={3} label="Loading add data and integrations" />
       ) : activeTab === 'databases' ? (
         <DatabasesTab onNotify={notify} />
       ) : activeTab === 'connectors' ? (

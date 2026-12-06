@@ -56,9 +56,9 @@ describe('Phase 10 Wave 2 — Connections Hub Components & Lifecycle', () => {
     expect(screen.queryByLabelText('Secret Ref')).not.toBeInTheDocument();
 
     fireEvent.click(modeSelect);
-    fireEvent.click(screen.getByRole('option', { name: /Vault KV v2/i }));
+    fireEvent.click(screen.getByRole('option', { name: /Secret Store Key/i }));
     const refInput = screen.getByLabelText('Secret Ref');
-    expect(refInput).toHaveAttribute('placeholder', 'prod/clickhouse-token');
+    expect(refInput).toHaveAttribute('placeholder', 'prod/metrics-token');
 
     fireEvent.change(refInput, { target: { value: '../escape' } });
     expect(
@@ -248,7 +248,7 @@ describe('Phase 10 Wave 2 — Connections Hub Components & Lifecycle', () => {
       target: { value: 'Qwen2.5-7B-Instruct' },
     });
     fireEvent.click(screen.getByLabelText('Secret Pointer Type'));
-    fireEvent.click(screen.getByRole('option', { name: /Vault KV v2/i }));
+    fireEvent.click(screen.getByRole('option', { name: /Secret Store Key/i }));
     fireEvent.change(screen.getByLabelText('Secret Ref'), {
       target: { value: 'prod/vllm-key' },
     });

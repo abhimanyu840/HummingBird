@@ -255,17 +255,18 @@ beforeEach(() => {
 });
 
 describe('Hummingbird MFE Console', () => {
-  it('toggles Dark / Light theme via single button and persists to localStorage', async () => {
+  it('toggles Dark / Light theme via profile menu and persists to localStorage', async () => {
     renderShell();
     const shell = screen.getByTestId('app-shell');
-    const toggleBtn = screen.getByRole('button', { name: 'Toggle theme' });
     expect(shell).toHaveAttribute('data-theme', 'dark');
 
-    fireEvent.click(toggleBtn);
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace authentication menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Switch to light theme' }));
     expect(shell).toHaveAttribute('data-theme', 'light');
     expect(window.localStorage.getItem('hummingbird.themeMode')).toBe('light');
 
-    fireEvent.click(toggleBtn);
+    fireEvent.click(screen.getByRole('button', { name: 'Workspace authentication menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Switch to dark theme' }));
     expect(shell).toHaveAttribute('data-theme', 'dark');
     expect(window.localStorage.getItem('hummingbird.themeMode')).toBe('dark');
 
@@ -311,7 +312,8 @@ describe('Hummingbird MFE Console', () => {
     await waitFor(() => {
       expect(screen.getByTestId('metric-chart')).toBeInTheDocument();
     });
-    expect(screen.getByText(`${MAX_CHART_POINTS} samples`)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Show technical details/i }));
+    expect(screen.getByText(new RegExp(`${MAX_CHART_POINTS} samples`))).toBeInTheDocument();
     streamSpy.mockRestore();
 
     // Verify slice cap on additional sample
@@ -334,7 +336,7 @@ describe('Hummingbird MFE Console', () => {
     renderShell();
 
     // Hosts MFE
-    fireEvent.click(screen.getByRole('link', { name: 'Monitored Estate' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Servers & Devices' }));
     expect(await screen.findByText('edge-node-02', {}, { timeout: 5000 })).toBeInTheDocument();
 
     // Drill down to Logs MFE
@@ -343,12 +345,12 @@ describe('Hummingbird MFE Console', () => {
 
     // Alert Rules MFE (badge hidden when firing_rules === 0)
     expect(screen.queryByTestId('nav-badge-alerts')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('link', { name: 'Alert Policies' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Alert Rules' }));
     expect(await screen.findByText('High CPU')).toBeInTheDocument();
 
     // Incidents MFE & AI Evidence Drawer (badge reflects open_incidents === 1)
     expect(screen.getByTestId('nav-badge-incidents')).toHaveTextContent('1');
-    fireEvent.click(screen.getByRole('link', { name: /Problems & RCA/ }));
+    fireEvent.click(screen.getByRole('link', { name: /Problems/ }));
     expect(await screen.findByText('CPU saturation on edge-node-02')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'AI Evidence' }));
     expect(
@@ -359,20 +361,22 @@ describe('Hummingbird MFE Console', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
 
     // Topology MFE
-    fireEvent.click(screen.getByRole('link', { name: 'Service Topology' }));
-    expect(await screen.findByText('Unified Topology & CMDB')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Service Map' }));
+    expect(await screen.findByRole('heading', { name: 'Service Map' })).toBeInTheDocument();
     expect(await screen.findByTestId('topology-graph')).toBeInTheDocument();
 
-    // Admin & Governance MFE (#/admin)
+    // Admin MFE (#/admin -> /admin/users)
     expect(routeFromHash('#/admin')).toBe('admin');
-    fireEvent.click(screen.getByRole('link', { name: 'SLA & Governance' }));
-    expect(await screen.findByText('Review Queue (0.60–0.84 Confidence)')).toBeInTheDocument();
-
-    // Connections Hub MFE (#/connections)
-    expect(routeFromHash('#/connections')).toBe('connections');
-    fireEvent.click(screen.getByRole('link', { name: 'Integrations Hub' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Users & Access' }));
     expect(
-      await screen.findByText('Guided Integrations, Discovery & Credential Hub'),
+      await screen.findByText('Possible duplicate servers — Same server? Confirm / Not the same'),
+    ).toBeInTheDocument();
+
+    // Connections Hub MFE (#/connections -> /integrations)
+    expect(routeFromHash('#/connections')).toBe('connections');
+    fireEvent.click(screen.getByRole('link', { name: 'Add Data / Integrations' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Add Data / Integrations' }),
     ).toBeInTheDocument();
   }, 15000);
 
@@ -403,7 +407,7 @@ describe('Hummingbird MFE Console', () => {
 
   it('switches tenant workspace via PopoverMenu and persists activeTenantId to localStorage', async () => {
     const { store } = renderShell();
-    const trigger = screen.getByRole('button', { name: 'Switch tenant workspace' });
+    const trigger = screen.getByRole('button', { name: 'Switch workspace' });
     const popoverId = trigger.getAttribute('popovertarget');
     expect(popoverId).toBeTruthy();
 
@@ -422,7 +426,7 @@ describe('Hummingbird MFE Console', () => {
     });
   });
 
-  it('opens CommandPalette on Ctrl+K, filters for Topology, and navigates on Enter', async () => {
+  it('opens CommandPalette on Ctrl+K, filters for Service Map, and navigates on Enter', async () => {
     const { store } = renderShell();
 
     expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
@@ -433,14 +437,14 @@ describe('Hummingbird MFE Console', () => {
     expect(store.getState().uiShell.commandPaletteOpen).toBe(true);
 
     const searchInput = screen.getByRole('combobox', { name: 'Search commands' });
-    fireEvent.change(searchInput, { target: { value: 'Topology' } });
-    expect(screen.getByRole('option', { name: /Service Topology/ })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: /Monitored Estate/ })).not.toBeInTheDocument();
+    fireEvent.change(searchInput, { target: { value: 'Service Map' } });
+    expect(screen.getByRole('option', { name: /Service Map/ })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Servers & Devices/ })).not.toBeInTheDocument();
 
     fireEvent.keyDown(searchInput, { key: 'Enter' });
 
-    expect(await screen.findByText('Unified Topology & CMDB')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Service Topology' })).toHaveAttribute(
+    expect(await screen.findByRole('heading', { name: 'Service Map' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Service Map' })).toHaveAttribute(
       'aria-current',
       'page',
     );
@@ -482,50 +486,52 @@ describe('Hummingbird MFE Console', () => {
     );
   });
 
-  it('mounts #/overview lazily and renders Command Center', async () => {
+  it('mounts #/overview lazily (redirecting to #/home) and renders Home', async () => {
     renderShell('/overview');
-    expect(await screen.findByRole('heading', { name: 'Command Center' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
   });
 
   it('enters NOC Wallboard mode, hides chrome, and renders wallboard-hud', async () => {
     const { store } = renderShell('/overview');
-    await screen.findByRole('heading', { name: 'Command Center' });
+    await screen.findByRole('heading', { name: 'Home' });
     expect(screen.getByRole('complementary', { name: 'Workspace navigation rail' })).toBeInTheDocument();
-    expect(screen.getByRole('banner')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Workspace authentication menu' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'NOC Wallboard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Wallboard' }));
 
     expect(store.getState().uiShell.wallboardActive).toBe(true);
     expect(
       screen.queryByRole('complementary', { name: 'Workspace navigation rail' }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole('banner')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Workspace authentication menu' }),
+    ).not.toBeInTheDocument();
     expect(screen.getByTestId('wallboard-hud')).toBeInTheDocument();
   });
 
   it('auto-rotates NOC Wallboard across 4 routes with Pause/Resume and interval switching', async () => {
     renderShell('/overview');
-    await screen.findByRole('heading', { name: 'Command Center' });
+    await screen.findByRole('heading', { name: 'Home' });
 
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      fireEvent.click(screen.getByRole('button', { name: 'NOC Wallboard' }));
-      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Command Center');
+      fireEvent.click(screen.getByRole('button', { name: 'Wallboard' }));
+      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Home');
 
-      // Default 30s interval: /overview -> /topology
+      // Default 30s interval: /home -> /service-map
       act(() => {
         vi.advanceTimersByTime(30000);
       });
-      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Service Topology');
+      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Service Map');
 
       // Pause stops rotation
       fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
       act(() => {
         vi.advanceTimersByTime(30000);
       });
-      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Service Topology');
+      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Service Map');
 
-      // Resume & switch to 15s interval: /topology -> /incidents -> /metrics -> /overview
+      // Resume & switch to 15s interval: /service-map -> /problems -> /metrics -> /home
       fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
       fireEvent.click(screen.getByRole('button', { name: '15s' }));
 
@@ -533,21 +539,21 @@ describe('Hummingbird MFE Console', () => {
         vi.advanceTimersByTime(15000);
       });
       await waitFor(() => {
-        expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Problems & RCA');
+        expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Problems');
       });
 
       await act(async () => {
         vi.advanceTimersByTime(15000);
       });
       await waitFor(() => {
-        expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Performance');
+        expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Metrics');
       });
 
       await act(async () => {
         vi.advanceTimersByTime(15000);
       });
       await waitFor(() => {
-        expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Command Center');
+        expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Home');
       });
     } finally {
       vi.useRealTimers();
@@ -556,19 +562,19 @@ describe('Hummingbird MFE Console', () => {
 
   it('exits NOC Wallboard on Escape key and Exit Wallboard button', async () => {
     const { store } = renderShell('/overview');
-    await screen.findByRole('heading', { name: 'Command Center' });
+    await screen.findByRole('heading', { name: 'Home' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'NOC Wallboard' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Wallboard' }));
     expect(screen.getByTestId('wallboard-hud')).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(store.getState().uiShell.wallboardActive).toBe(false);
     expect(screen.queryByTestId('wallboard-hud')).not.toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'Workspace navigation rail' })).toBeInTheDocument();
-    expect(screen.getByRole('banner')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Workspace authentication menu' })).toBeInTheDocument();
 
     // Re-enter and exit via HUD button
-    fireEvent.click(screen.getByRole('button', { name: 'NOC Wallboard' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Wallboard' }));
     expect(screen.getByTestId('wallboard-hud')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Exit Wallboard/ }));
     expect(store.getState().uiShell.wallboardActive).toBe(false);

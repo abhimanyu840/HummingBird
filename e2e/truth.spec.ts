@@ -114,7 +114,7 @@ const SEEDED_OVERVIEW = {
 };
 
 test.describe('Phase U0 Truth Parity (U0-13)', () => {
-  test('displays exact seeded counts across Command Center, Monitored Estate, Problems, Alert Policies, and Sidebar badges + dark/light screenshots', async ({
+  test('displays exact seeded counts across Home, Servers & Devices, Problems, Alert Rules, and Sidebar badges + dark/light screenshots', async ({
     page,
   }) => {
     fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -183,9 +183,11 @@ test.describe('Phase U0 Truth Parity (U0-13)', () => {
     await expect(page.locator('body')).not.toContainText('1,248');
     await expect(page.locator('body')).not.toContainText('48,620');
 
-    // Command Center assertions
-    await expect(page.getByRole('heading', { name: 'Command Center' })).toBeVisible();
-    await expect(page.getByText('Tenant: default · 5 active hosts (5 agent / 0 agentless)')).toBeVisible();
+    // Home assertions
+    await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
+    await expect(
+      page.getByText(/Workspace: default · 5 active hosts \(5 agent \/ 0 remote monitoring/i),
+    ).toBeVisible();
     await expect(page.getByLabel('Active Hosts')).toContainText('5');
     await expect(page.getByLabel('Ingestion Rate')).toContainText('125');
     await expect(page.getByLabel('Open Incidents')).toContainText('2');
@@ -203,29 +205,30 @@ test.describe('Phase U0 Truth Parity (U0-13)', () => {
       fullPage: true,
     });
 
-    // Toggle to Light Mode and capture Light Mode screenshot
-    await page.getByRole('button', { name: 'Toggle theme' }).click();
+    // Toggle to Light Mode via profile menu and capture Light Mode screenshot
+    await page.getByRole('button', { name: 'Workspace authentication menu' }).click();
+    await page.getByRole('menuitem', { name: 'Switch to light theme' }).click();
     await expect(page.getByTestId('app-shell')).toHaveAttribute('data-theme', 'light');
     await page.screenshot({
       path: path.join(SCREENSHOT_DIR, 'truth-overview-light.png'),
       fullPage: true,
     });
 
-    // Navigate to Monitored Estate (#/hosts)
-    await page.getByRole('link', { name: 'Monitored Estate' }).click();
+    // Navigate to Servers & Devices (#/servers)
+    await page.getByRole('link', { name: 'Servers & Devices' }).click();
     await expect(page.getByText('truth-host-01')).toBeVisible();
     await expect(page.getByLabel('Total Hosts')).toContainText('5');
     await expect(page.getByLabel('Online')).toContainText('3');
     await expect(page.getByLabel('Degraded / Offline')).toContainText('2');
     await expect(page.getByLabel('Ingestion Rate')).toContainText('125.0/s');
 
-    // Navigate to Problems & RCA (#/incidents)
-    await page.getByRole('link', { name: /Problems & RCA/ }).click();
+    // Navigate to Problems (#/problems)
+    await page.getByRole('link', { name: /Problems/ }).click();
     await expect(page.getByText('Truth Incident 01: High CPU on truth-host-01')).toBeVisible();
     await expect(page.getByText('Truth Incident 02: Stale heartbeat on truth-host-04')).toBeVisible();
 
-    // Navigate to Alert Policies (#/alerts)
-    await page.getByRole('link', { name: /Alert Policies/ }).click();
+    // Navigate to Alert Rules (#/alert-rules)
+    await page.getByRole('link', { name: /Alert Rules/ }).click();
     await expect(page.getByText('Truth Alert Rule 1')).toBeVisible();
     await expect(page.getByText('Truth Alert Rule 7')).toBeVisible();
   });

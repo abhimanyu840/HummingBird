@@ -171,7 +171,7 @@ export function OverviewView() {
     return (
       <div {...stylex.props(overviewStyles.stack)}>
         <Card>
-          <EmptyState message="No command center overview data available." />
+          <EmptyState message="No home overview data available." />
         </Card>
       </div>
     );

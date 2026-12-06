@@ -346,7 +346,7 @@ export function AlertRuleBuilderView() {
         <ErrorPanel
           error={error}
           onRetry={() => void loadRules()}
-          context="Alert Policies"
+          context="Alert Rules"
         />
       )}
 

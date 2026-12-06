@@ -218,7 +218,7 @@ export function IncidentListView() {
         <ErrorPanel
           error={error}
           onRetry={() => void loadIncidents()}
-          context="Problems & RCA"
+          context="Problems"
         />
       )}
 
