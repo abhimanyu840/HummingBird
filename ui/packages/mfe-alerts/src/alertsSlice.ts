@@ -1,18 +1,35 @@
 import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit';
 import { rootReducer, type SerializedApiError } from '@hummingbird/shell';
-import type { AlertRule } from './alertsApi';
+import type {
+  AlertRule,
+  AlertSilence,
+  FiringAlert,
+  NotificationChannel,
+} from './alertsApi';
 
 export interface AlertsState {
   rules: AlertRule[];
+  channels: NotificationChannel[];
+  firing: FiringAlert[];
+  silences: AlertSilence[];
   loading: boolean;
   error: SerializedApiError | string | null;
+  channelsError: SerializedApiError | string | null;
+  firingError: SerializedApiError | string | null;
+  silencesError: SerializedApiError | string | null;
   lastFetchedAt: number | null;
 }
 
 const initialState: AlertsState = {
   rules: [],
+  channels: [],
+  firing: [],
+  silences: [],
   loading: true,
   error: null,
+  channelsError: null,
+  firingError: null,
+  silencesError: null,
   lastFetchedAt: null,
 };
 
@@ -45,6 +62,51 @@ export const alertsSlice = createSlice({
       state.error = action.payload;
       state.loading = false;
     },
+    setChannels(state, action: PayloadAction<NotificationChannel[]>) {
+      state.channels = action.payload;
+      state.channelsError = null;
+    },
+    addChannel(state, action: PayloadAction<NotificationChannel>) {
+      state.channels.unshift(action.payload);
+    },
+    updateChannel(state, action: PayloadAction<NotificationChannel>) {
+      const idx = state.channels.findIndex((c) => c.id === action.payload.id);
+      if (idx >= 0) {
+        state.channels[idx] = action.payload;
+      }
+    },
+    removeChannel(state, action: PayloadAction<string>) {
+      state.channels = state.channels.filter((c) => c.id !== action.payload);
+    },
+    setChannelsError(state, action: PayloadAction<SerializedApiError | string | null>) {
+      state.channelsError = action.payload;
+    },
+    setFiringAlerts(state, action: PayloadAction<FiringAlert[]>) {
+      state.firing = action.payload;
+      state.firingError = null;
+    },
+    updateFiringAlert(state, action: PayloadAction<FiringAlert>) {
+      const idx = state.firing.findIndex((f) => f.id === action.payload.id);
+      if (idx >= 0) {
+        state.firing[idx] = action.payload;
+      }
+    },
+    setFiringError(state, action: PayloadAction<SerializedApiError | string | null>) {
+      state.firingError = action.payload;
+    },
+    setSilences(state, action: PayloadAction<AlertSilence[]>) {
+      state.silences = action.payload;
+      state.silencesError = null;
+    },
+    addSilence(state, action: PayloadAction<AlertSilence>) {
+      state.silences.unshift(action.payload);
+    },
+    removeSilence(state, action: PayloadAction<string>) {
+      state.silences = state.silences.filter((s) => s.id !== action.payload);
+    },
+    setSilencesError(state, action: PayloadAction<SerializedApiError | string | null>) {
+      state.silencesError = action.payload;
+    },
   },
 });
 
@@ -53,5 +115,23 @@ declare module '@hummingbird/shell' {
 }
 
 export const injectedAlertsReducer = alertsSlice.injectInto(rootReducer);
-export const { setRulesLoading, setRules, addRule, updateRule, removeRule, setRulesError } =
-  alertsSlice.actions;
+export const {
+  setRulesLoading,
+  setRules,
+  addRule,
+  updateRule,
+  removeRule,
+  setRulesError,
+  setChannels,
+  addChannel,
+  updateChannel,
+  removeChannel,
+  setChannelsError,
+  setFiringAlerts,
+  updateFiringAlert,
+  setFiringError,
+  setSilences,
+  addSilence,
+  removeSilence,
+  setSilencesError,
+} = alertsSlice.actions;
