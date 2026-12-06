@@ -1,3 +1,51 @@
 export { HostInventoryView } from './HostInventoryView';
-export { hostsSlice, setHosts, setHostsSearch } from './hostsSlice';
-export { fetchHosts, type HostSummary } from './hostsApi';
+export { HostDetailView } from './HostDetailView';
+export {
+  MaintenanceWindowModal,
+  AddTagModal,
+  CsvImportExportModal,
+  AgentManagementModal,
+  sanitizeCsvCell,
+  buildHostsCsv,
+  parseTagImportInput,
+} from './HostInventoryModals';
+export {
+  hostsSlice,
+  DEFAULT_HOSTS_FILTERS,
+  setHosts,
+  setHostsLoading,
+  setHostsError,
+  setHostsSearch,
+  setHostsFilters,
+  resetHostsFilters,
+  type HostsFilters,
+  type HostsGroupBy,
+  type HostsState,
+} from './hostsSlice';
+export {
+  fetchHosts,
+  fetchHostDetail,
+  updateHostMetadata,
+  bulkUpdateHostTags,
+  decommissionHost,
+  fetchMaintenanceWindows,
+  createMaintenanceWindow,
+  cancelMaintenanceWindow,
+  fetchEnrolledAgents,
+  requestAgentUpdate,
+  fetchCmdbSyncStatus,
+  type HostType,
+  type HostSummary,
+  type HostDetailResponse,
+  type HostOpenProblem,
+  type HostLogEntry,
+  type HostAuditChange,
+  type HostTopologyNeighbor,
+  type HostAgentInfo,
+  type MaintenanceWindowItem,
+  type HostMetadataUpdatePayload,
+  type BulkTagsPayload,
+  type MaintenanceWindowCreatePayload,
+  type EnrolledAgentItem,
+  type CmdbSyncStatus,
+} from './hostsApi';
