@@ -1,0 +1,273 @@
+{
+  "title": {
+    "format": "{{page}} · {{product}}"
+  },
+  "nav": {
+    "groups": {
+      "monitor": "Monitor",
+      "respond": "Respond",
+      "report": "Report",
+      "connect": "Connect",
+      "admin": "Admin"
+    },
+    "home": "Home",
+    "servers": "Servers & Devices",
+    "serviceMap": "Service Map",
+    "metrics": "Metrics",
+    "logs": "Logs",
+    "problems": "Problems",
+    "alertRules": "Alert Rules",
+    "dashboardsAndReports": "Dashboards & Reports",
+    "dashboards": "Dashboards",
+    "reports": "Reports",
+    "slos": "Service Health (SLOs)",
+    "integrations": "Add Data / Integrations",
+    "usersAccess": "Users & Access",
+    "dataPrivacy": "Data & Privacy",
+    "auditLog": "Audit Log",
+    "settingsLicense": "Settings & License",
+    "help": "Help"
+  },
+  "pages": {
+    "home": {
+      "title": "Home",
+      "description": "See overall health, active problems, and data sources across your workspace."
+    },
+    "servers": {
+      "title": "Servers & Devices",
+      "description": "Check CPU, memory, disk, and online status for every monitored machine."
+    },
+    "serviceMap": {
+      "title": "Service Map",
+      "description": "Explore how services depend on each other and spot possible duplicate servers."
+    },
+    "metrics": {
+      "title": "Metrics",
+      "description": "Inspect live and historical performance trends across your infrastructure."
+    },
+    "logs": {
+      "title": "Logs",
+      "description": "Search and filter recent log messages from your servers and applications."
+    },
+    "problems": {
+      "title": "Problems",
+      "description": "Review active incidents, their likely cause, and supporting evidence."
+    },
+    "alertRules": {
+      "title": "Alert Rules",
+      "description": "Manage threshold rules and notification targets for your workspace."
+    },
+    "dashboards": {
+      "title": "Dashboards",
+      "description": "View curated performance and capacity boards for your teams."
+    },
+    "reports": {
+      "title": "Reports",
+      "description": "Generate and review scheduled availability and summary reports."
+    },
+    "slos": {
+      "title": "Service Health (SLOs)",
+      "description": "Track uptime and latency targets against your error budgets."
+    },
+    "integrations": {
+      "title": "Add Data / Integrations",
+      "description": "Connect agents, remote monitoring, and external tools into your workspace."
+    },
+    "admin": {
+      "usersAccess": {
+        "title": "Users & Access",
+        "description": "Manage user roles, workspace permissions, and sign-in methods."
+      },
+      "dataPrivacy": {
+        "title": "Data & Privacy",
+        "description": "Review local-only data retention, PII masking, and storage boundaries."
+      },
+      "auditLog": {
+        "title": "Audit Log",
+        "description": "Inspect configuration changes and administrative actions."
+      },
+      "settingsLicense": {
+        "title": "Settings & License",
+        "description": "View system diagnostics, technical details, and workspace settings."
+      }
+    },
+    "help": {
+      "title": "Help",
+      "description": "Plain-language glossary, honest product scope, and quick-start guides."
+    }
+  },
+  "header": {
+    "searchPlaceholder": "Search servers, problems, or pages...",
+    "searchLabel": "Search",
+    "notificationsLabel": "Notifications",
+    "notificationsEmpty": "No new notifications",
+    "helpLabel": "Help",
+    "workspaceSwitcherLabel": "Switch workspace",
+    "switchToLight": "Switch to light theme",
+    "switchToDark": "Switch to dark theme",
+    "signIn": "Sign in",
+    "signOut": "Sign out"
+  },
+  "common": {
+    "live": "Live",
+    "history": "History",
+    "showAggregation": "Show: Each reading / Average / Max / 95th percentile",
+    "aggregationEach": "Each reading",
+    "aggregationAvg": "Average",
+    "aggregationMax": "Max",
+    "aggregationP95": "95th percentile",
+    "forFiveMinutes": "For: 5 minutes",
+    "workspace": "Workspace",
+    "likelyCause": "Likely cause",
+    "howWeKnow": "How we know",
+    "possibleDuplicateServers": "Possible duplicate servers",
+    "inventoryCheck": "Inventory check",
+    "remoteMonitoring": "Remote monitoring (no software on the server)",
+    "showTechnicalDetails": "Show technical details",
+    "hideTechnicalDetails": "Hide technical details",
+    "wallboard": "Wallboard",
+    "dataStaysHere": "Your data stays here",
+    "demoData": "DEMO DATA"
+  },
+  "scope": {
+    "title": "What {{product}} does — and does not do",
+    "oneLiner": "See what's wrong across all your servers, network and apps in one place, find the cause fast, and keep your data inside your own walls.",
+    "promisesTitle": "Three promises",
+    "promises": [
+      {
+        "title": "One place to see everything",
+        "description": "Bring servers, network devices, logs, and alerts together in a single console."
+      },
+      {
+        "title": "Know what is wrong and why",
+        "description": "Surface the likely cause and supporting evidence quickly when something breaks."
+      },
+      {
+        "title": "Your data stays with you",
+        "description": "Runs inside your own network with zero external cloud dependencies or data sharing."
+      }
+    ],
+    "nonGoalsTitle": "What this app does NOT do",
+    "nonGoals": [
+      {
+        "title": "Does not replace deep code-level APM",
+        "description": "Use dedicated profiling or tracing tools for line-by-line method timing inside application code."
+      },
+      {
+        "title": "Does not do browser/mobile user monitoring or session replay",
+        "description": "Does not track end-user clicks, page loads, or mobile app sessions."
+      },
+      {
+        "title": "Does not do security scanning or SIEM",
+        "description": "Does not perform vulnerability scanning, intrusion detection, or security event correlation."
+      },
+      {
+        "title": "Does not manage end-user devices",
+        "description": "Designed for servers, infrastructure, and services—not laptops, phones, or MDM."
+      }
+    ]
+  },
+  "glossary": {
+    "searchPlaceholder": "Filter glossary terms...",
+    "emptyState": "No glossary terms match your search.",
+    "terms": [
+      {
+        "term": "Agent",
+        "plainName": "Lightweight host monitor",
+        "definition": "A small, self-contained program installed on a server to collect CPU, memory, disk, network, and log data.",
+        "technicalNote": "Sub-10 MB static Rust binary communicating exclusively over mTLS (:9443)."
+      },
+      {
+        "term": "Remote monitoring",
+        "plainName": "Remote monitoring (no software on the server)",
+        "definition": "Collecting health and metrics over the network using protocols like SNMP, WinRM, SSH, or cloud APIs without installing an agent.",
+        "technicalNote": "Executed by sharded Go agentless collectors."
+      },
+      {
+        "term": "Workspace",
+        "plainName": "Isolated environment (Tenant)",
+        "definition": "A dedicated boundary that keeps one team, customer, or environment's servers, alerts, and data separate from others.",
+        "technicalNote": "Enforced via tenant_id across Kafka topics, ClickHouse, Valkey, and PostgreSQL RLS."
+      },
+      {
+        "term": "Likely cause",
+        "plainName": "Probable root cause",
+        "definition": "The upstream failure or metric spike most likely responsible for a problem, paired with 'How we know' evidence.",
+        "technicalNote": "Computed by deterministic topology BFS and z-score anomaly correlation before optional local LLM summary."
+      },
+      {
+        "term": "Inventory check",
+        "plainName": "CMDB accuracy diff",
+        "definition": "A comparison between servers seen reporting telemetry and records in your CMDB or asset inventory.",
+        "technicalNote": "Highlights unmonitored CMDB assets and shadow hosts missing from CMDB."
+      },
+      {
+        "term": "Possible duplicate servers",
+        "plainName": "Entity resolution / merge candidates",
+        "definition": "Hosts or services discovered from multiple sources that may represent the same machine.",
+        "technicalNote": "Scored via weighted entity resolution across hostname, IP, and serial/cloud IDs."
+      },
+      {
+        "term": "Live vs History",
+        "plainName": "Real-time stream vs stored time series",
+        "definition": "Live shows incoming readings as they arrive; History queries stored metrics over a selected time window.",
+        "technicalNote": "Live uses gateway SSE/live.Hub; History queries ClickHouse rollups."
+      },
+      {
+        "term": "PromQL",
+        "plainName": "Metric query language",
+        "definition": "A standard expression language used in Metrics and Alert Rules to filter, aggregate, and calculate rates over time.",
+        "technicalNote": "Compiled server-side to ClickHouse SQL with tenant isolation."
+      },
+      {
+        "term": "SLO",
+        "plainName": "Service Health target",
+        "definition": "A measurable reliability goal (such as 99.9% uptime) paired with an error budget showing how much downtime remains.",
+        "technicalNote": "Service Level Objective tracked in Service Health (SLOs)."
+      },
+      {
+        "term": "mTLS",
+        "plainName": "Mutual TLS encryption",
+        "definition": "Two-way certificate verification ensuring both the server agent and the gateway prove their identity before exchanging data.",
+        "technicalNote": "SPIFFE SAN certificate verification on gateway port :9443."
+      }
+    ]
+  },
+  "help": {
+    "tabs": {
+      "glossary": "Glossary",
+      "scope": "Scope",
+      "guides": "Guides"
+    },
+    "guides": {
+      "title": "Quick-start guides",
+      "description": "Jump straight to the key workflows in your workspace.",
+      "items": [
+        {
+          "title": "Check workspace health",
+          "description": "Review overall status, active problems, and data freshness on Home.",
+          "href": "#/home",
+          "cta": "Go to Home"
+        },
+        {
+          "title": "Inspect servers & devices",
+          "description": "See CPU, memory, disk, and online state for every monitored host.",
+          "href": "#/servers",
+          "cta": "Open Servers & Devices"
+        },
+        {
+          "title": "Connect a new data source",
+          "description": "Set up a host agent, remote monitoring, or external integration.",
+          "href": "#/integrations",
+          "cta": "Open Add Data / Integrations"
+        },
+        {
+          "title": "Understand product scope",
+          "description": "Read the three promises and explicit non-goals for this console.",
+          "href": "#/help/scope",
+          "cta": "View Scope"
+        }
+      ]
+    }
+  }
+}

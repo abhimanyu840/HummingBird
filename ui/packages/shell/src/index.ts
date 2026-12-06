@@ -81,3 +81,6 @@ export {
   type AppDispatch,
 } from './store/store';
 export { AppShell } from './layout/AppShell';
+export { HelpPage, type HelpPageProps, type HelpSection } from './layout/HelpPage';
+export { BRAND_CONFIG, type BrandConfig } from './config/brand';
+export { t, useI18n, enDictionary, type EnDictionary } from './i18n';

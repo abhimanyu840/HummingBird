@@ -21,6 +21,11 @@ export {
   type DropdownChangeEvent,
 } from './primitives/Dropdown';
 export { Icon, type IconName, type IconProps } from './primitives/Icon';
+export { PageHeader, type PageHeaderProps } from './primitives/PageHeader';
+export {
+  TechnicalDetails,
+  type TechnicalDetailsProps,
+} from './primitives/TechnicalDetails';
 export { HummingbirdLogo, type HummingbirdLogoProps } from './primitives/HummingbirdLogo';
 export { Sparkline, type SparklineProps, type SparklineTone } from './primitives/Sparkline';
 export { KpiSparkCard, type KpiSparkCardProps } from './primitives/KpiSparkCard';

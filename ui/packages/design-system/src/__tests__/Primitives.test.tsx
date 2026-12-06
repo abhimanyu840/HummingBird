@@ -8,9 +8,11 @@ import {
   Icon,
   KpiSparkCard,
   Modal,
+  PageHeader,
   PopoverMenu,
   Sparkline,
   StatusPill,
+  TechnicalDetails,
   ToastRegion,
   type CommandItem,
   type ToastItem,
@@ -206,5 +208,76 @@ describe('@hummingbird/design-system primitives', () => {
     // Escape closes dialog
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+
+  it('PageHeader renders h2 title, description, actions, and Help link or button', () => {
+    const onHelpClick = vi.fn();
+    const { rerender } = render(
+      <PageHeader
+        title="Servers & Devices"
+        description="Check health and status of your monitored machines."
+        primaryAction={<button type="button">Add server</button>}
+        secondaryControls={<span>Updated 1m ago</span>}
+        helpTo="/help/glossary"
+      />,
+    );
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Servers & Devices' })).toBeInTheDocument();
+    expect(screen.getByText('Check health and status of your monitored machines.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add server' })).toBeInTheDocument();
+    expect(screen.getByText('Updated 1m ago')).toBeInTheDocument();
+    const helpLink = screen.getByRole('link', { name: 'Help' });
+    expect(helpLink).toHaveAttribute('href', '#/help/glossary');
+
+    rerender(
+      <PageHeader
+        title="Home"
+        description="Overview of your environment."
+        helpLabel="Need help?"
+        onHelpClick={onHelpClick}
+      />,
+    );
+
+    const helpButton = screen.getByRole('button', { name: 'Need help?' });
+    fireEvent.click(helpButton);
+    expect(onHelpClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('TechnicalDetails is collapsed by default and toggles content on click', () => {
+    render(
+      <TechnicalDetails>
+        <span>ClickHouse Gorilla+ZSTD</span>
+      </TechnicalDetails>,
+    );
+
+    const toggle = screen.getByRole('button', { name: 'Show technical details' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('ClickHouse Gorilla+ZSTD')).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveTextContent('Hide technical details');
+    expect(screen.getByRole('region')).toHaveTextContent('ClickHouse Gorilla+ZSTD');
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('ClickHouse Gorilla+ZSTD')).not.toBeInTheDocument();
+  });
+
+  it('Icon renders inline SVGs for new icon names with no external URLs', () => {
+    const { container } = render(
+      <div>
+        <Icon name="help" size={16} />
+        <Icon name="bell" size={16} />
+        <Icon name="dashboard" size={16} />
+        <Icon name="report" size={16} />
+        <Icon name="info" size={16} />
+      </div>,
+    );
+
+    for (const name of ['help', 'bell', 'dashboard', 'report', 'info']) {
+      expect(container.querySelector(`svg[data-icon="${name}"]`)).toBeInTheDocument();
+    }
+    expect(container.innerHTML).not.toMatch(/https?:\/\//i);
   });
 });

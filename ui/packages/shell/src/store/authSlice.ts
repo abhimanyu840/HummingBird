@@ -18,7 +18,7 @@ const initialState: AuthState = {
   token: DEFAULT_DEV_TOKEN,
   authMethod: 'token',
   userLabel: 'Local Admin',
-  role: 'viewer',
+  role: 'admin',
   email: '',
   signInModalOpen: false,
 };
