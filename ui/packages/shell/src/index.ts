@@ -1,4 +1,10 @@
-export { apiFetch, ApiError } from './api/client';
+export {
+  apiFetch,
+  ApiError,
+  serializeApiError,
+  type ErrorCauseClass,
+  type SerializedApiError,
+} from './api/client';
 export {
   fetchOverview,
   type SubsystemStatus,
@@ -18,6 +24,18 @@ export {
   type AuthMethod,
   type AuthState,
 } from './store/authSlice';
+export {
+  summarySlice,
+  fetchSummary,
+  resetSummary,
+  useFleetSummary,
+  useProblemSummary,
+  useAlertSummary,
+  type FleetSummary,
+  type ProblemSummary,
+  type AlertSummary,
+  type SummaryState,
+} from './store/summarySlice';
 export {
   uiShellSlice,
   DEFAULT_TENANTS,

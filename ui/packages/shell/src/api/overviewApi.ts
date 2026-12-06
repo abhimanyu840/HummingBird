@@ -37,10 +37,14 @@ export interface AgentFootprintSummary {
 export interface OverviewResponse {
   tenant_id: string;
   active_hosts: number;
+  online_hosts?: number;
+  stale_hosts?: number;
+  offline_hosts?: number;
   agent_hosts: number;
   agentless_hosts: number;
   metrics_per_sec: number;
   open_incidents: number;
+  firing_rules?: number;
   alerts_total: number;
   noise_reduction_ratio: number;
   data_sources: DataSourceHealthItem[];

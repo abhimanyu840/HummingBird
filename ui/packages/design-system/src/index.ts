@@ -25,6 +25,17 @@ export { HummingbirdLogo, type HummingbirdLogoProps } from './primitives/Humming
 export { Sparkline, type SparklineProps, type SparklineTone } from './primitives/Sparkline';
 export { KpiSparkCard, type KpiSparkCardProps } from './primitives/KpiSparkCard';
 export { StatusPill, type StatusPillProps, type StatusPillTone } from './primitives/StatusPill';
+export {
+  ErrorPanel,
+  type ErrorCause,
+  type ErrorPanelErrorLike,
+  type ErrorPanelProps,
+} from './primitives/ErrorPanel';
+export {
+  FreshnessBadge,
+  formatRelativeTime,
+  type FreshnessBadgeProps,
+} from './primitives/FreshnessBadge';
 export { Modal, Drawer, type ModalProps, type DrawerProps } from './primitives/Dialog';
 export {
   PopoverMenu,

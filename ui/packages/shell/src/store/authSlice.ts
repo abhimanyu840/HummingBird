@@ -9,6 +9,8 @@ export interface AuthState {
   token: string;
   authMethod: AuthMethod;
   userLabel: string;
+  role: string;
+  email: string;
   signInModalOpen: boolean;
 }
 
@@ -16,6 +18,8 @@ const initialState: AuthState = {
   token: DEFAULT_DEV_TOKEN,
   authMethod: 'token',
   userLabel: 'Local Admin',
+  role: 'viewer',
+  email: '',
   signInModalOpen: false,
 };
 
@@ -28,11 +32,19 @@ export const authSlice = createSlice({
     },
     setAuthSession(
       state,
-      action: PayloadAction<{ token: string; authMethod: AuthMethod; userLabel: string }>,
+      action: PayloadAction<{
+        token: string;
+        authMethod: AuthMethod;
+        userLabel: string;
+        role?: string;
+        email?: string;
+      }>,
     ) {
       state.token = action.payload.token;
       state.authMethod = action.payload.authMethod;
       state.userLabel = action.payload.userLabel;
+      state.role = action.payload.role ?? state.role;
+      state.email = action.payload.email ?? state.email;
     },
     setSignInModalOpen(state, action: PayloadAction<boolean>) {
       state.signInModalOpen = action.payload;
@@ -41,6 +53,8 @@ export const authSlice = createSlice({
       state.token = '';
       state.authMethod = 'token';
       state.userLabel = 'Signed out';
+      state.role = 'viewer';
+      state.email = '';
     },
   },
 });
