@@ -29,10 +29,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 ## Current Position
 
-Phase: 24 (U3: Login and Access) — COMPLETE (`passed` 10/10 requirements, 6/6 plans; `[HUMAN REVIEW]` pending on `24-01`/`U3-02`; next: Phase 25 / U4)
-Plan: 6 of 6 complete (`24-01` through `24-06` + `24-VERIFICATION.md`)
-Status: Phase 24 (U3) shipped (pending `[HUMAN REVIEW]` sign-off on `00009_user_invites.sql` & `enterprise.py`); ready for `/gsd-plan-phase 25` (U4: Home)
-Last activity: 2026-12-06 — Completed Phase 24 (U3) Login and Access across Postgres/FastAPI, Shell login/session/invite/profile, and AdminView
+Phase: 25 (U4: Home) — COMPLETE (`passed` 10/10 requirements, 5/5 plans; next: Phase 26 / U5)
+Plan: 5 of 5 complete (`25-01` through `25-05` + `25-VERIFICATION.md`)
+Status: Phase 25 (U4) shipped; ready for `/gsd-plan-phase 26` (U5: Servers & Devices)
+Last activity: 2026-12-06 — Completed Phase 25 (U4) Home across `mfe-overview` and `shell` Wallboard TV mode
 
 ## Performance Metrics
 
