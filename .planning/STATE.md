@@ -1,19 +1,21 @@
 ---
 gsd_state_version: "1.0"
-status: Milestone v2.0 planned — ready for Phase 7
-stopped_at: Planned v2.0 Enterprise SaaS UI, 3D Topology & Connections Hub (Phases 7–11)
-last_updated: "2026-12-06T01:58:00Z"
+milestone: v2.3
+milestone_name: Validation, Hardening & Gap Closure
+current_phase: 10
+current_phase_name: "Guided Integrations, Discovery & Credential Hub (#/connections)"
+status: "Phase 10 Complete — Guided Integrations, Discovery & Credential Hub (#/connections) verified (19/19)"
+stopped_at: Phase 11 context gathered
+last_updated: "2026-12-06T02:07:40.859Z"
 last_activity: 2026-12-06
-last_activity_desc: Milestone v2.0 researched, designed, and roadmap initialized (Phases 7–11)
-state_head: f6cad0c
+last_activity_desc: Phase 10 executed and verified (10-02..10-05, 19/19 must-haves)
+state_head: 35c13abb047758a06deb932c0be316c539a389f7
 progress:
-  total_phases: 5
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
-  percent: 0
-current_phase: 7
-current_phase_name: Charcoal SaaS Design System, App Shell & Auth Experience
+  total_phases: 1
+  completed_phases: 2
+  total_plans: 2
+  completed_plans: 4
+  percent: 100
 ---
 
 # Project State
@@ -23,14 +25,14 @@ current_phase_name: Charcoal SaaS Design System, App Shell & Auth Experience
 See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 **Core value:** Deliver accurate, deterministic-first topology correlation and root-cause analysis across hybrid agent, agentless, and CMDB/monitoring sources inside the customer's own network — starting from a sub-10 MB Rust host agent and high-throughput Go/ClickHouse ingestion pipeline.
-**Current focus:** Phase 6 — Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery (Milestone Complete)
+**Current focus:** Phase 10 — Guided Integrations, Discovery & Credential Hub (#/connections)
 
 ## Current Position
 
-Phase: Milestone v1.0 complete
-Plan: —
-Status: Awaiting next milestone
-Last activity: 2026-12-06 — Milestone v1.0 completed and archived
+Phase: 10 (Guided Integrations, Discovery & Credential Hub (#/connections)) — EXECUTING
+Plan: 1 of 5
+Status: Phase 10 Complete — Guided Integrations, Discovery & Credential Hub (#/connections) verified (19/19)
+Last activity: 2026-12-06 — Phase 10 executed and verified (10-02..10-05, 19/19 must-haves)
 
 ## Performance Metrics
 
@@ -105,9 +107,9 @@ Last activity: 2026-12-06 — Milestone v1.0 completed and archived
 
 ## Session Continuity
 
-Last session: 2026-12-06T00:22:00Z
-Stopped at: Verified Phase 6 complete (6/6 phases, 28/28 v1 requirements)
-Resume file: None
+Last session: 2026-12-06T02:07:40.796Z
+Stopped at: Phase 11 context gathered
+Resume file: .planning/phases/11-promql-studio-mfe-polish/11-CONTEXT.md
 
 ## Operator Next Steps
 
