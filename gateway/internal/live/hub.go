@@ -153,31 +153,29 @@ func (h *Hub) RegisterHTTP(mux *http.ServeMux, dualAuth *auth.DualAuthenticator)
 		}
 
 		q := r.URL.Query()
-		tenantID := strings.TrimSpace(q.Get("tenant_id"))
+		queryTenantID := strings.TrimSpace(q.Get("tenant_id"))
+		var tenantID string
 
 		if h.internalKey != "" {
 			provided := r.Header.Get("X-Internal-Live-Key")
-			if provided != "" && subtle.ConstantTimeCompare([]byte(provided), []byte(h.internalKey)) == 1 {
-				if tenantID == "" {
+			if provided != "" {
+				if subtle.ConstantTimeCompare([]byte(provided), []byte(h.internalKey)) != 1 {
+					http.Error(w, "unauthorized", http.StatusUnauthorized)
+					return
+				}
+				if queryTenantID == "" {
 					http.Error(w, "tenant_id is required", http.StatusBadRequest)
 					return
 				}
-			} else if dualAuth != nil {
-				id, err := dualAuth.AuthenticateHTTP(r)
-				if err != nil {
-					if errors.Is(err, auth.ErrUnauthenticated) {
-						http.Error(w, "unauthorized", http.StatusUnauthorized)
-						return
-					}
-					http.Error(w, "auth backend unavailable", http.StatusServiceUnavailable)
-					return
-				}
-				tenantID = id.TenantID
-			} else {
+				tenantID = queryTenantID
+			}
+		}
+
+		if tenantID == "" {
+			if dualAuth == nil {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}
-		} else if dualAuth != nil && r.Header.Get("Authorization") != "" {
 			id, err := dualAuth.AuthenticateHTTP(r)
 			if err != nil {
 				if errors.Is(err, auth.ErrUnauthenticated) {
@@ -187,10 +185,11 @@ func (h *Hub) RegisterHTTP(mux *http.ServeMux, dualAuth *auth.DualAuthenticator)
 				http.Error(w, "auth backend unavailable", http.StatusServiceUnavailable)
 				return
 			}
+			if id.TenantID == "" || (queryTenantID != "" && queryTenantID != id.TenantID) {
+				http.Error(w, "forbidden", http.StatusForbidden)
+				return
+			}
 			tenantID = id.TenantID
-		} else if dualAuth != nil && tenantID == "" {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
 		}
 
 		flusher, ok := w.(http.Flusher)

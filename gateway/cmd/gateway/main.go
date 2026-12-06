@@ -103,6 +103,9 @@ func main() {
 	}()
 
 	liveHub := live.NewHub()
+	if strings.TrimSpace(os.Getenv("HUMMINGBIRD_LIVE_INTERNAL_KEY")) == "" {
+		log.Printf("live hub: HUMMINGBIRD_LIVE_INTERNAL_KEY unset; internal relay path disabled (direct auth required)")
+	}
 	tappedSink := live.NewTapSink(s, liveHub)
 
 	// 1. Existing mTLS gRPC ingest/config server (:9443).
