@@ -735,5 +735,43 @@
         "history": "History"
       }
     }
+  },
+  "metrics": {
+    "metricLabel": "Metric",
+    "targetLabel": "Servers & devices",
+    "allTargets": "All servers & devices",
+    "compareServers": "Compare servers",
+    "timeWindowLabel": "Time range",
+    "customRange": "Custom",
+    "comparePrevious": "Compare to previous period",
+    "autoRefresh": "Auto-refresh",
+    "aggregationLabel": "Show",
+    "groupByLabel": "Group by",
+    "viewLabel": "View",
+    "rangeChart": "Chart",
+    "tableView": "Table",
+    "advancedQuery": "Advanced query",
+    "starterViews": "Starter views",
+    "aggEach": "Each reading",
+    "aggAvg": "Average",
+    "aggMax": "Max",
+    "aggMin": "Min",
+    "aggP95": "95th percentile",
+    "groupNone": "None",
+    "groupHost": "Host",
+    "groupTag": "Tag",
+    "createAlert": "Create alert from this",
+    "addToDashboard": "Add to dashboard",
+    "copyLink": "Copy link",
+    "exportCsv": "Export CSV",
+    "exportPng": "Export PNG",
+    "openLogs": "Open related logs",
+    "pinnedToast": "Pinned chart to Dashboards",
+    "linkCopiedToast": "Link copied to clipboard",
+    "colSeriesHost": "Series / Host",
+    "colLatest": "Latest",
+    "colMin": "Min",
+    "colMax": "Max",
+    "colAvg": "Avg"
   }
 }
