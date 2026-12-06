@@ -8,6 +8,7 @@
 - ✅ **v2.2 Universal Telemetry Ingestion & Custom JSON** — Phases 12–15 (committed at `7d963e1`, pending `HK-01` human security review; [plan](../ai-workspace/plans/hummingbird-v2.2-universal-telemetry-plan.md))
 - ⏸️ **v2.0 Enterprise SaaS UI & Connections Hub** — Phases 7, 8, 9 shipped; Phases 10, 11 queued ([plan](../ai-workspace/plans/hummingbird-v2-saas-ui-plan.md))
 - ⏸️ **v2.4 Enterprise Differentiators** — Phase 20 (`DIFF-01..07`, strictly blocked until Steps 1–4 complete; [plan](../ai-workspace/plans/hummingbird-v2.4-differentiators-plan.md))
+- 🚧 **v2.5 UI/UX Overhaul (User-First, SaaS-Grade, Pitch-Ready)** — Phases 21–41 (`U0`–`U20` per [03-improvement-ui.md](../ai-workspace/prompts/specs/03-improvement-ui.md); supersedes v2.0 Phases 10–11 where conflicting)
 
 ## Phases
 
@@ -50,3 +51,29 @@
 ### ⏸️ v2.4 Enterprise Differentiators (Priority 4 — After Validation)
 
 - [ ] **Phase 20: Change Correlation, Approval-Gated ITSM Write-Back, SLOs & Capacity** (`DIFF-01..07`, `CONN-18`)
+
+### 🚧 v2.5 UI/UX Overhaul — User-First, SaaS-Grade, Pitch-Ready ([03-improvement-ui.md](../ai-workspace/prompts/specs/03-improvement-ui.md))
+
+> Goal: a person who has never seen the product can open it, understand what it does within 10 seconds, and complete a real task without help. Supersedes v2.0 Phases 10–11 where conflicting.
+
+- [ ] **Phase 21 (U0): Truth and Trust** (`U0-01..U0-13`) — Fix `/overview` & `/connections` 404s, remove hardcoded KPIs/badges/sparklines, unify fleet/problem/alert counts, derive host status from heartbeats, separate demo fixtures from live, hide/tag test hosts, remove unmeasured claims & misleading identity chips, add `ErrorPanel` & stale-data guard, Playwright truth test
+- [ ] **Phase 22 (U1): Product Story, Navigation and Language** (`U1-01..U1-08`) — Task-oriented IA, role-based nav, centralized `en.json` i18n + glossary, standard page header, hide technical jargon behind "Technical details", header simplification, Scope page, dynamic browser title/favicon
+- [ ] **Phase 23 (U2): First-Run Experience and Onboarding** (`U2-01..U2-09`) — Setup checklist on Home, Add-a-server wizard, Monitor-without-installing wizard, welcome screen, guided tour, sandbox sample data, contextual empty states, in-context help, role-specific landing
+- [ ] **Phase 24 (U3): Login and Access** (`U3-01..U3-10`) — Move LDAP config off login page, LDAP security review gate `[HUMAN REVIEW]`, login redesign, real hero screenshot, SSO discovery, error states, session handling, invite flow, profile menu, login a11y
+- [ ] **Phase 25 (U4): Home (replaces Command Center)** (`U4-01..U4-10`) — Truthful health strip, "Needs attention" list, recent changes, setup checklist card, service health snapshot, remove empty 3D canvas, data freshness, Wallboard mode, personalization, empty-workspace Home
+- [ ] **Phase 26 (U5): Servers & Devices (replaces Monitored Estate)** (`U5-01..U5-10`)
+- [ ] **Phase 27 (U6): Metrics (replaces Performance)** (`U6-01..U6-10`)
+- [ ] **Phase 28 (U7): Logs** (`U7-01..U7-09`)
+- [ ] **Phase 29 (U8): Alert Rules (replaces Alert Policies)** (`U8-01..U8-10`)
+- [ ] **Phase 30 (U9): Problems (replaces Problems & RCA)** (`U9-01..U9-10`)
+- [ ] **Phase 31 (U10): Service Map (replaces Service Topology)** (`U10-01..U10-10`)
+- [ ] **Phase 32 (U11): Add Data / Integrations (replaces Integrations Hub)** (`U11-01..U11-10`)
+- [ ] **Phase 33 (U12): Admin (Users, Access, Data & Privacy, Audit, Settings, License)** (`U12-01..U12-13`)
+- [ ] **Phase 34 (U13): Dashboards and Reports** (`U13-01..U13-07`)
+- [ ] **Phase 35 (U14): Service Health, SLOs and Capacity** (`U14-01..U14-06`)
+- [ ] **Phase 36 (U15): Help, Guidance and Support** (`U15-01..U15-08`)
+- [ ] **Phase 37 (U16): Design System and Visual Polish** (`U16-01..U16-11`)
+- [ ] **Phase 38 (U17): Accessibility, Internationalization, Responsive** (`U17-01..U17-06`)
+- [ ] **Phase 39 (U18): Quality, Testing and Measurement** (`U18-01..U18-10`)
+- [ ] **Phase 40 (U19): Pitch Kit and Demo Mode** (`U19-01..U19-08`)
+- [ ] **Phase 41 (U20): SaaS-Grade Completeness** (`U20-01..U20-10`)
