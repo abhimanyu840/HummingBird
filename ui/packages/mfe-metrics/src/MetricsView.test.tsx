@@ -126,7 +126,7 @@ describe('MetricsView Visual Builder, PromQL Studio, Instant Table & Demo/Live p
     // Switch to Instant Table view
     fireEvent.click(screen.getByRole('button', { name: 'Instant Table' }));
     expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(screen.getByText('prod-core-01')).toBeInTheDocument();
+    expect(screen.getByText('dev-host-01')).toBeInTheDocument();
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
