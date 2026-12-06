@@ -36,3 +36,8 @@ export {
   type CommandItem,
   type CommandPaletteProps,
 } from './primitives/CommandPalette';
+export {
+  VirtualTable,
+  type VirtualTableColumn,
+  type VirtualTableProps,
+} from './primitives/VirtualTable';
