@@ -24,7 +24,14 @@ export interface BabylonFleetTwinProps {
   onSelectCluster: (cluster: FleetClusterNode) => void;
 }
 
+function isJsdomEnvironment(): boolean {
+  return typeof navigator !== 'undefined' && /\bjsdom\b/i.test(navigator.userAgent);
+}
+
 function hasWebGLContext(canvas: HTMLCanvasElement): boolean {
+  if (isJsdomEnvironment()) {
+    return false;
+  }
   try {
     return Boolean(
       canvas.getContext('webgl2', { antialias: true }) ||
@@ -168,7 +175,7 @@ export function BabylonFleetTwin({
   }, [clusters, selectedClusterId, theme, webglUnavailable]);
 
   useEffect(() => {
-    if (!webglUnavailable) return;
+    if (!webglUnavailable || isJsdomEnvironment()) return;
     const canvas2d = fallbackCanvasRef.current;
     if (!canvas2d) return;
 
