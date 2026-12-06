@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+import json
+from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi.testclient import TestClient
 
@@ -161,6 +162,56 @@ class _ExtendedFakeLogStorage:
             truncated=(len(filtered) + 50) > len(filtered[:limit]),
         )
 
+    async def query_logs_since(
+        self,
+        tenant_id: UUID,
+        since_ts: datetime,
+        host_id: str | None = None,
+        severities: list[str] | None = None,
+        search: str | None = None,
+        source: str | None = None,
+        service: str | None = None,
+        limit: int = 200,
+    ) -> list[LogEntry]:
+        self.since_calls.append(
+            {
+                "tenant_id": tenant_id,
+                "since_ts": since_ts,
+                "host_id": host_id,
+                "severities": severities,
+                "search": search,
+                "source": source,
+                "service": service,
+                "limit": limit,
+            }
+        )
+        if len(self.since_calls) > 1:
+            return []
+        return list(self.entries)[:limit]
+
+    async def query_logs_context(
+        self,
+        tenant_id: UUID,
+        host_id: str,
+        target_ts: datetime,
+        source: str | None = None,
+        before: int = 10,
+        after: int = 10,
+        window_seconds: int = 300,
+    ) -> tuple[list[LogEntry], list[LogEntry]]:
+        self.context_calls.append(
+            {
+                "tenant_id": tenant_id,
+                "host_id": host_id,
+                "target_ts": target_ts,
+                "source": source,
+                "before": before,
+                "after": after,
+                "window_seconds": window_seconds,
+            }
+        )
+        return ([self.entries[1]], [self.entries[0]])
+
 
 class _LegacyFakeStorage:
     """Mimics FakeStorage in test_alerts.py / test_hosts_u5.py (only query_logs)."""
@@ -280,3 +331,77 @@ def test_query_logs_legacy_fake_storage_fallback_still_masks_pii() -> None:
     assert "admin@example.com" not in data["logs"][0]["body"]
     assert data["logs"][0]["attributes"]["ip"] == "[REDACTED_IP]"
     assert data["logs"][0]["pii_redacted"] is True
+
+
+def test_stream_logs_yields_sse_masked_events_and_enforces_tenant() -> None:
+    storage = _ExtendedFakeLogStorage()
+    client = _make_client(storage, role="viewer", tenant_id=TENANT_A)
+
+    lines: list[str] = []
+    with client.stream(
+        "GET",
+        "/api/v1/logs/stream",
+        params={"host_id": "web-01", "severity": "ERROR"},
+        headers={"Authorization": "Bearer test-token", "X-Tenant-ID": str(TENANT_B)},
+    ) as resp:
+        assert resp.status_code == 200
+        assert "text/event-stream" in resp.headers["content-type"]
+        for line in resp.iter_lines():
+            lines.append(line)
+            if line.startswith("data: "):
+                break
+
+    joined = "\n".join(lines)
+    assert ": connected" in joined
+    assert "event: log" in joined
+    data_line = next(line for line in lines if line.startswith("data: "))
+    payload = json.loads(data_line.removeprefix("data: "))
+    assert "alice@example.com" not in payload["body"]
+    assert "[REDACTED_EMAIL]" in payload["body"]
+    assert payload["attributes"]["client_ip"] == "[REDACTED_IP]"
+    assert payload["pii_redacted"] is True
+    assert storage.since_calls[0]["tenant_id"] == TENANT_A
+    assert storage.since_calls[0]["limit"] <= 200
+
+
+def test_context_logs_returns_bounded_before_and_after_masked() -> None:
+    storage = _ExtendedFakeLogStorage()
+    client = _make_client(storage, role="viewer", tenant_id=TENANT_A)
+
+    resp = client.get(
+        "/api/v1/logs/context",
+        params={
+            "host_id": "web-01",
+            "timestamp": "2026-12-06T12:00:00Z",
+            "before": 5,
+            "after": 5,
+        },
+        headers={"Authorization": "Bearer test-token", "X-Tenant-ID": str(TENANT_B)},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["tenant_id"] == str(TENANT_A)
+    assert data["host_id"] == "web-01"
+    assert len(data["before"]) == 1
+    assert len(data["after"]) == 1
+    assert "alice@example.com" not in data["after"][0]["body"]
+    assert data["after"][0]["pii_redacted"] is True
+    assert storage.context_calls[0]["tenant_id"] == TENANT_A
+    assert storage.context_calls[0]["before"] == 5
+    assert storage.context_calls[0]["after"] == 5
+
+
+def test_context_logs_rejects_out_of_bounds_limits() -> None:
+    storage = _ExtendedFakeLogStorage()
+    client = _make_client(storage, role="viewer")
+
+    resp = client.get(
+        "/api/v1/logs/context",
+        params={
+            "host_id": "web-01",
+            "timestamp": "2026-12-06T12:00:00Z",
+            "before": 51,
+        },
+        headers={"Authorization": "Bearer test-token"},
+    )
+    assert resp.status_code == 422

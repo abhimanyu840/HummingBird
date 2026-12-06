@@ -642,6 +642,103 @@ class ClickHouseTelemetryStorage:
             truncated=summary.total > len(entries),
         )
 
+    async def query_logs_since(
+        self,
+        tenant_id: UUID,
+        since_ts: datetime,
+        host_id: str | None = None,
+        severities: list[str] | None = None,
+        search: str | None = None,
+        source: str | None = None,
+        service: str | None = None,
+        limit: int = 200,
+    ) -> list[LogEntry]:
+        since_utc = self._ensure_utc(since_ts)
+        capped_limit = max(1, min(limit, 200))
+        clauses, params = self._build_log_filter_clauses(
+            tenant_id=tenant_id,
+            host_id=host_id,
+            severities=severities,
+            search=search,
+            source=source,
+            service=service,
+        )
+        clauses.append("timestamp > %(since)s")
+        params["since"] = since_utc
+        params["limit"] = capped_limit
+
+        sql = (
+            "SELECT timestamp, host_id, severity, source, body, attributes "
+            "FROM logs WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY timestamp ASC LIMIT %(limit)s"
+        )
+        rows = await asyncio.to_thread(self._execute_raw_sync, sql, params)
+        return self._rows_to_log_entries(rows)
+
+    async def query_logs_context(
+        self,
+        tenant_id: UUID,
+        host_id: str,
+        target_ts: datetime,
+        source: str | None = None,
+        before: int = 10,
+        after: int = 10,
+        window_seconds: int = 300,
+    ) -> tuple[list[LogEntry], list[LogEntry]]:
+        target_utc = self._ensure_utc(target_ts)
+        min_ts = target_utc - timedelta(seconds=window_seconds)
+        max_ts = target_utc + timedelta(seconds=window_seconds)
+
+        base_clauses = ["tenant_id = %(tenant_id)s", "host_id = %(host_id)s"]
+        base_params: dict[str, Any] = {
+            "tenant_id": str(tenant_id),
+            "host_id": host_id,
+            "target": target_utc,
+            "min_ts": min_ts,
+            "max_ts": max_ts,
+        }
+        if source is not None and source.strip():
+            base_clauses.append("source = %(source)s")
+            base_params["source"] = source.strip()
+
+        base_where = " AND ".join(base_clauses)
+
+        async def _fetch_before() -> list[LogEntry]:
+            if before <= 0:
+                return []
+            sql = (
+                "SELECT timestamp, host_id, severity, source, body, attributes "
+                f"FROM logs WHERE {base_where} "
+                "AND timestamp <= %(target)s AND timestamp >= %(min_ts)s "
+                "ORDER BY timestamp DESC LIMIT %(before_limit)s"
+            )
+            rows = await asyncio.to_thread(
+                self._execute_raw_sync, sql, {**base_params, "before_limit": before}
+            )
+            entries = self._rows_to_log_entries(rows)
+            entries.reverse()
+            return entries
+
+        async def _fetch_after() -> list[LogEntry]:
+            if after <= 0:
+                return []
+            sql = (
+                "SELECT timestamp, host_id, severity, source, body, attributes "
+                f"FROM logs WHERE {base_where} "
+                "AND timestamp > %(target)s AND timestamp <= %(max_ts)s "
+                "ORDER BY timestamp ASC LIMIT %(after_limit)s"
+            )
+            rows = await asyncio.to_thread(
+                self._execute_raw_sync, sql, {**base_params, "after_limit": after}
+            )
+            return self._rows_to_log_entries(rows)
+
+        before_entries, after_entries = await asyncio.gather(
+            _fetch_before(), _fetch_after()
+        )
+        return before_entries, after_entries
+
     async def query_host_resource_gauges(
         self,
         tenant_id: UUID,

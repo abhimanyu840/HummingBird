@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+import asyncio
+from collections.abc import AsyncIterable
+from datetime import UTC, datetime
 from typing import Literal
 
 from ai.llm.pii import mask_pii
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
 
 from app.auth import AuthContext
@@ -136,4 +139,97 @@ async def query_logs(
         logs=masked_logs,
         summary=summary,
         has_any_logs=len(masked_logs) > 0,
+    )
+
+
+def _parse_severities(severity: str | None) -> list[str] | None:
+    if severity is None:
+        return None
+    parts = [s.strip() for s in severity.split(",") if s.strip()]
+    return parts or None
+
+
+@router.get("/stream", response_class=EventSourceResponse)
+async def stream_logs(
+    request: Request,
+    host_id: str | None = None,
+    severity: str | None = None,
+    search: str | None = None,
+    source: str | None = None,
+    service: str | None = None,
+    since: datetime | None = None,
+    auth: AuthContext = Depends(require_permission("logs:read")),  # noqa: B008
+    storage: TelemetryStorage = Depends(get_telemetry_storage),  # noqa: B008
+) -> AsyncIterable[ServerSentEvent]:
+    poll_interval = getattr(request.app.state, "sse_poll_interval_seconds", 1.5)
+    last_ts = since if since is not None else datetime.now(UTC)
+    if last_ts.tzinfo is None:
+        last_ts = last_ts.replace(tzinfo=UTC)
+    severities = _parse_severities(severity)
+
+    yield ServerSentEvent(comment="connected")
+
+    while not await request.is_disconnected():
+        if hasattr(storage, "query_logs_since"):
+            entries = await storage.query_logs_since(
+                tenant_id=auth.tenant_id,
+                since_ts=last_ts,
+                host_id=host_id,
+                severities=severities,
+                search=search,
+                source=source,
+                service=service,
+                limit=200,
+            )
+        else:
+            entries = []
+
+        for entry in entries[:200]:
+            if entry.timestamp > last_ts:
+                last_ts = entry.timestamp
+            masked = _mask_log_entry(entry)
+            yield ServerSentEvent(
+                data=masked.model_dump(mode="json"),
+                event="log",
+                id=masked.timestamp.isoformat(),
+            )
+        await asyncio.sleep(poll_interval)
+
+
+class LogsContextResponse(BaseModel):
+    tenant_id: str
+    host_id: str
+    before: list[LogEntry] = Field(default_factory=list)
+    after: list[LogEntry] = Field(default_factory=list)
+
+
+@router.get("/context", response_model=LogsContextResponse)
+async def get_log_context(
+    host_id: str = Query(min_length=1),
+    timestamp: datetime = Query(...),
+    source: str | None = None,
+    before: int = Query(default=10, ge=0, le=50),
+    after: int = Query(default=10, ge=0, le=50),
+    window_seconds: int = Query(default=300, ge=10, le=3600),
+    auth: AuthContext = Depends(require_permission("logs:read")),  # noqa: B008
+    storage: TelemetryStorage = Depends(get_telemetry_storage),  # noqa: B008
+) -> LogsContextResponse:
+    if hasattr(storage, "query_logs_context"):
+        before_entries, after_entries = await storage.query_logs_context(
+            tenant_id=auth.tenant_id,
+            host_id=host_id,
+            target_ts=timestamp,
+            source=source,
+            before=before,
+            after=after,
+            window_seconds=window_seconds,
+        )
+    else:
+        before_entries, after_entries = [], []
+
+    return LogsContextResponse(
+        tenant_id=str(auth.tenant_id),
+        host_id=host_id,
+        before=[_mask_log_entry(e) for e in before_entries],
+        after=[_mask_log_entry(e) for e in after_entries],
     )
