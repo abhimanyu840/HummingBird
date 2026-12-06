@@ -9,6 +9,7 @@ from uuid import UUID
 
 from fastapi.testclient import TestClient
 
+from app.audit import get_audit_logger
 from app.auth import AuthContext, get_token_verifier
 from app.config import Settings
 from app.main import create_app
@@ -212,6 +213,30 @@ class _ExtendedFakeLogStorage:
         )
         return ([self.entries[1]], [self.entries[0]])
 
+    async def reveal_log_pii(
+        self,
+        tenant_id: UUID,
+        host_id: str,
+        timestamp: datetime,
+        source: str | None = None,
+    ) -> LogEntry | None:
+        self.reveal_calls.append(
+            {
+                "tenant_id": tenant_id,
+                "host_id": host_id,
+                "timestamp": timestamp,
+                "source": source,
+            }
+        )
+        for entry in self.entries:
+            if (
+                entry.host_id == host_id
+                and entry.timestamp == timestamp
+                and (source is None or entry.source == source)
+            ):
+                return entry
+        return None
+
 
 class _LegacyFakeStorage:
     """Mimics FakeStorage in test_alerts.py / test_hosts_u5.py (only query_logs)."""
@@ -249,10 +274,40 @@ class _LegacyFakeStorage:
         ]
 
 
+class _FakeAuditLogger:
+    def __init__(self, should_fail: bool = False) -> None:
+        self.should_fail = should_fail
+        self.calls: list[dict[str, Any]] = []
+
+    async def log(
+        self,
+        tenant_id: UUID,
+        actor_id: UUID | None,
+        action: str,
+        resource_type: str,
+        resource_id: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> str:
+        if self.should_fail:
+            raise RuntimeError("postgres audit unavailable")
+        self.calls.append(
+            {
+                "tenant_id": tenant_id,
+                "actor_id": actor_id,
+                "action": action,
+                "resource_type": resource_type,
+                "resource_id": resource_id,
+                "metadata": metadata,
+            }
+        )
+        return "audit-row-123"
+
+
 def _make_client(
     storage: Any,
     role: str = "viewer",
     tenant_id: UUID = TENANT_A,
+    audit_logger: Any | None = None,
 ) -> TestClient:
     cfg = Settings(
         pg_app_dsn="postgresql://unused",
@@ -268,6 +323,8 @@ def _make_client(
         role=role, tenant_id=tenant_id
     )
     app.dependency_overrides[get_telemetry_storage] = lambda: storage
+    if audit_logger is not None:
+        app.dependency_overrides[get_audit_logger] = lambda: audit_logger
     return TestClient(app)
 
 
@@ -405,3 +462,91 @@ def test_context_logs_rejects_out_of_bounds_limits() -> None:
         headers={"Authorization": "Bearer test-token"},
     )
     assert resp.status_code == 422
+
+
+def test_reveal_pii_forbids_viewer_and_operator() -> None:
+    storage = _ExtendedFakeLogStorage()
+    audit = _FakeAuditLogger()
+    payload = {
+        "host_id": "web-01",
+        "timestamp": "2026-12-06T12:00:00Z",
+        "source": "/var/log/auth.log",
+        "reason": "Incident IR-42 investigation",
+    }
+
+    for role in ("viewer", "operator"):
+        client = _make_client(storage, role=role, audit_logger=audit)
+        resp = client.post(
+            "/api/v1/logs/reveal",
+            json=payload,
+            headers={"Authorization": "Bearer test-token"},
+        )
+        assert resp.status_code == 403
+        assert len(audit.calls) == 0
+
+
+def test_reveal_pii_allows_auditor_and_admin_with_mandatory_audit() -> None:
+    payload = {
+        "host_id": "web-01",
+        "timestamp": "2026-12-06T12:00:00Z",
+        "source": "/var/log/auth.log",
+        "reason": "Incident IR-42 investigation",
+    }
+
+    for role in ("auditor", "admin"):
+        storage = _ExtendedFakeLogStorage()
+        audit = _FakeAuditLogger()
+        client = _make_client(storage, role=role, tenant_id=TENANT_A, audit_logger=audit)
+        resp = client.post(
+            "/api/v1/logs/reveal",
+            json=payload,
+            headers={"Authorization": "Bearer test-token", "X-Tenant-ID": str(TENANT_B)},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["tenant_id"] == str(TENANT_A)
+        assert "alice@example.com" in data["body"]
+        assert data["attributes"]["client_ip"] == "10.20.30.40"
+        assert data["audit_id"] == "audit-row-123"
+        assert len(audit.calls) == 1
+        assert audit.calls[0]["tenant_id"] == TENANT_A
+        assert audit.calls[0]["actor_id"] == USER_ID
+        assert audit.calls[0]["action"] == "logs.pii.reveal"
+        assert audit.calls[0]["metadata"]["reason"] == "Incident IR-42 investigation"
+
+
+def test_reveal_pii_returns_404_when_log_not_found() -> None:
+    storage = _ExtendedFakeLogStorage()
+    audit = _FakeAuditLogger()
+    client = _make_client(storage, role="admin", audit_logger=audit)
+
+    resp = client.post(
+        "/api/v1/logs/reveal",
+        json={
+            "host_id": "missing-host",
+            "timestamp": "2026-12-06T12:00:00Z",
+            "reason": "Incident IR-42 investigation",
+        },
+        headers={"Authorization": "Bearer test-token"},
+    )
+    assert resp.status_code == 404
+    assert len(audit.calls) == 0
+
+
+def test_reveal_pii_fails_closed_on_audit_failure() -> None:
+    storage = _ExtendedFakeLogStorage()
+    audit = _FakeAuditLogger(should_fail=True)
+    client = _make_client(storage, role="admin", audit_logger=audit)
+
+    resp = client.post(
+        "/api/v1/logs/reveal",
+        json={
+            "host_id": "web-01",
+            "timestamp": "2026-12-06T12:00:00Z",
+            "source": "/var/log/auth.log",
+            "reason": "Incident IR-42 investigation",
+        },
+        headers={"Authorization": "Bearer test-token"},
+    )
+    assert resp.status_code == 503
+    assert "alice@example.com" not in resp.text

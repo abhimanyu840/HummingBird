@@ -739,6 +739,36 @@ class ClickHouseTelemetryStorage:
         )
         return before_entries, after_entries
 
+    async def reveal_log_pii(
+        self,
+        tenant_id: UUID,
+        host_id: str,
+        timestamp: datetime,
+        source: str | None = None,
+    ) -> LogEntry | None:
+        ts_utc = self._ensure_utc(timestamp)
+        clauses = [
+            "tenant_id = %(tenant_id)s",
+            "host_id = %(host_id)s",
+            "timestamp = %(ts)s",
+        ]
+        params: dict[str, Any] = {
+            "tenant_id": str(tenant_id),
+            "host_id": host_id,
+            "ts": ts_utc,
+        }
+        if source is not None and source.strip():
+            clauses.append("source = %(source)s")
+            params["source"] = source.strip()
+
+        sql = (
+            "SELECT timestamp, host_id, severity, source, body, attributes "
+            "FROM logs WHERE " + " AND ".join(clauses) + " LIMIT 1"
+        )
+        rows = await asyncio.to_thread(self._execute_raw_sync, sql, params)
+        entries = self._rows_to_log_entries(rows)
+        return entries[0] if entries else None
+
     async def query_host_resource_gauges(
         self,
         tenant_id: UUID,

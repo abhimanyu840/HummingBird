@@ -41,6 +41,7 @@ _AUDITOR_PERMISSIONS: frozenset[str] = _VIEWER_PERMISSIONS | frozenset(
     {
         "audit:read",
         "tokens:read",
+        "logs:reveal_pii",
     }
 )
 

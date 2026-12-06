@@ -8,10 +8,11 @@ from datetime import UTC, datetime
 from typing import Literal
 
 from ai.llm.pii import mask_pii
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, Field
 
+from app.audit import AuditLogger, get_audit_logger
 from app.auth import AuthContext
 from app.rbac import require_permission
 from app.storage import (
@@ -205,8 +206,8 @@ class LogsContextResponse(BaseModel):
 
 @router.get("/context", response_model=LogsContextResponse)
 async def get_log_context(
+    timestamp: datetime,
     host_id: str = Query(min_length=1),
-    timestamp: datetime = Query(...),
     source: str | None = None,
     before: int = Query(default=10, ge=0, le=50),
     after: int = Query(default=10, ge=0, le=50),
@@ -232,4 +233,68 @@ async def get_log_context(
         host_id=host_id,
         before=[_mask_log_entry(e) for e in before_entries],
         after=[_mask_log_entry(e) for e in after_entries],
+    )
+
+
+class LogRevealRequest(BaseModel):
+    host_id: str = Field(min_length=1)
+    timestamp: datetime
+    source: str | None = None
+    reason: str = Field(min_length=5, max_length=256)
+
+
+class LogRevealResponse(BaseModel):
+    tenant_id: str
+    host_id: str
+    timestamp: datetime
+    source: str
+    body: str
+    attributes: dict[str, str]
+    audit_id: str
+
+
+@router.post("/reveal", response_model=LogRevealResponse)
+async def reveal_log_pii(
+    payload: LogRevealRequest,
+    auth: AuthContext = Depends(require_permission("logs:reveal_pii")),  # noqa: B008
+    storage: TelemetryStorage = Depends(get_telemetry_storage),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> LogRevealResponse:
+    entry: LogEntry | None = None
+    if hasattr(storage, "reveal_log_pii"):
+        entry = await storage.reveal_log_pii(
+            tenant_id=auth.tenant_id,
+            host_id=payload.host_id,
+            timestamp=payload.timestamp,
+            source=payload.source,
+        )
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Log entry not found",
+        )
+
+    try:
+        audit_id = await audit.log(
+            tenant_id=auth.tenant_id,
+            actor_id=auth.actor_id,
+            action="logs.pii.reveal",
+            resource_type="log",
+            resource_id=f"{payload.host_id}:{payload.timestamp.isoformat()}",
+            metadata={"source": payload.source, "reason": payload.reason},
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Audit logging unavailable; PII reveal aborted",
+        ) from exc
+
+    return LogRevealResponse(
+        tenant_id=str(auth.tenant_id),
+        host_id=entry.host_id,
+        timestamp=entry.timestamp,
+        source=entry.source,
+        body=entry.body,
+        attributes=entry.attributes,
+        audit_id=audit_id,
     )
