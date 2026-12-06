@@ -1,4 +1,14 @@
-"""Enterprise audit logs, OIDC/SAML SSO providers, and Dynatrace/ManageEngine sync routes."""
+"""Enterprise audit logs, OIDC/SAML SSO providers, invites, and connector sync routes.
+
+[HUMAN REVIEW] U3-02 LDAP Security Gate:
+- No backend LDAP (ldap3) implementation exists in api/.
+- Unauthenticated client-side LDAP setup and fake LDAP bypass are removed (U3-01).
+- Any future backend LDAP bind/search endpoint MUST pass [HUMAN REVIEW] before merge:
+  1. Escape filter inputs via ldap3.utils.conv.escape_filter_chars (no LDAP injection).
+  2. Require LDAPS (ldaps://) or StartTLS with CERT_REQUIRED certificate verification.
+  3. Store bind credentials via Vault secret_ref (validate_secret_ref; never plaintext/echoed).
+  4. Enforce IP rate limiting, account lockout/backoff, and AuditLogger events.
+"""
 
 from __future__ import annotations
 
@@ -6,14 +16,17 @@ import asyncio
 import hashlib
 import json
 import secrets
+import threading
+import time
+from collections import defaultdict, deque
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol, TypeVar
 from uuid import UUID, uuid4
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field, field_validator
 
 from app.audit import AuditLogger, get_audit_logger
 from app.auth import (
@@ -41,8 +54,74 @@ class SsoProviderCreateRequest(BaseModel):
     saml_cert_pem: str | None = None
     role_claim: str = Field(default="roles", min_length=1, max_length=128)
     tenant_claim: str = Field(default="tenant_id", min_length=1, max_length=128)
+    email_domains: list[str] = Field(default_factory=list, max_length=32)
     enabled: bool = True
     allow_private: bool = False
+
+    @field_validator("email_domains", mode="before")
+    @classmethod
+    def _normalize_email_domains(cls, value: Any) -> list[str]:
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            raise ValueError("email_domains must be a list of domain strings")
+        seen: set[str] = set()
+        normalized: list[str] = []
+        for item in value:
+            if not isinstance(item, str):
+                raise ValueError("each email domain must be a string")
+            domain = item.strip().lower().lstrip("@")
+            if not domain:
+                continue
+            if " " in domain or "@" in domain or "." not in domain:
+                raise ValueError(f"invalid email domain: {item!r}")
+            if domain not in seen:
+                seen.add(domain)
+                normalized.append(domain)
+        return normalized
+
+
+def _validate_and_normalize_email(raw: str) -> str:
+    email = raw.strip().lower()
+    if "@" not in email or any(ch.isspace() for ch in email):
+        raise ValueError("Invalid email address")
+    local, domain = email.rsplit("@", 1)
+    if not local or not domain or "." not in domain:
+        raise ValueError("Invalid email address")
+    return email
+
+
+class SsoDiscoverRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, value: str) -> str:
+        return _validate_and_normalize_email(value)
+
+
+class InviteCreateRequest(BaseModel):
+    email: str = Field(min_length=3, max_length=320)
+    role: Literal["viewer", "operator", "auditor", "admin"] = "viewer"
+    ttl_hours: int = Field(default=72, ge=1, le=168)
+
+    @field_validator("email")
+    @classmethod
+    def _check_email(cls, value: str) -> str:
+        return _validate_and_normalize_email(value)
+
+
+class InviteAcceptRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=512)
+    display_name: str = Field(min_length=1, max_length=128)
+
+    @field_validator("display_name")
+    @classmethod
+    def _strip_display_name(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("display_name must not be empty")
+        return stripped
 
 
 class SamlExchangeRequest(BaseModel):
@@ -141,7 +220,7 @@ class PostgresEnterpriseStore:
                 cur.execute(
                     """
                     SELECT id, protocol, name, issuer, audience, jwks_url,
-                           role_claim, tenant_claim, enabled, created_at, updated_at
+                           role_claim, tenant_claim, email_domains, enabled, created_at, updated_at
                     FROM sso_providers
                     WHERE tenant_id = %s
                     ORDER BY name ASC
@@ -159,9 +238,10 @@ class PostgresEnterpriseStore:
                 "jwks_url": r[5],
                 "role_claim": str(r[6]),
                 "tenant_claim": str(r[7]),
-                "enabled": bool(r[8]),
-                "created_at": r[9].isoformat() if isinstance(r[9], datetime) else str(r[9]),
-                "updated_at": r[10].isoformat() if isinstance(r[10], datetime) else str(r[10]),
+                "email_domains": list(r[8] or []),
+                "enabled": bool(r[9]),
+                "created_at": r[10].isoformat() if isinstance(r[10], datetime) else str(r[10]),
+                "updated_at": r[11].isoformat() if isinstance(r[11], datetime) else str(r[11]),
             }
             for r in rows
         ]
@@ -181,9 +261,9 @@ class PostgresEnterpriseStore:
                         INSERT INTO sso_providers (
                             tenant_id, protocol, name, issuer, audience,
                             jwks_url, jwks_json, saml_cert_pem,
-                            role_claim, tenant_claim, enabled, updated_at
+                            role_claim, tenant_claim, email_domains, enabled, updated_at
                         )
-                        VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, now())
+                        VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, %s, now())
                         ON CONFLICT (tenant_id, name) DO UPDATE SET
                             protocol = EXCLUDED.protocol,
                             issuer = EXCLUDED.issuer,
@@ -193,10 +273,11 @@ class PostgresEnterpriseStore:
                             saml_cert_pem = EXCLUDED.saml_cert_pem,
                             role_claim = EXCLUDED.role_claim,
                             tenant_claim = EXCLUDED.tenant_claim,
+                            email_domains = EXCLUDED.email_domains,
                             enabled = EXCLUDED.enabled,
                             updated_at = now()
                         RETURNING id, protocol, name, issuer, audience, jwks_url,
-                                  role_claim, tenant_claim, enabled
+                                  role_claim, tenant_claim, email_domains, enabled
                         """,
                         (
                             str(tenant_id),
@@ -209,6 +290,7 @@ class PostgresEnterpriseStore:
                             body.saml_cert_pem,
                             body.role_claim,
                             body.tenant_claim,
+                            body.email_domains,
                             body.enabled,
                         ),
                     )
@@ -224,7 +306,8 @@ class PostgresEnterpriseStore:
                         "jwks_url": r[5],
                         "role_claim": str(r[6]),
                         "tenant_claim": str(r[7]),
-                        "enabled": bool(r[8]),
+                        "email_domains": list(r[8] or []),
+                        "enabled": bool(r[9]),
                     }
 
     async def list_audit_logs(
@@ -463,14 +546,18 @@ def _create_token_sync(
                 if role_row is None:
                     role_id = uuid4()
                     cur.execute(
-                        "INSERT INTO roles (id, tenant_id, name, permissions) VALUES (%s, %s, %s, '[]'::jsonb)",
+                        "INSERT INTO roles (id, tenant_id, name, permissions) "
+                        "VALUES (%s, %s, %s, '[]'::jsonb)",
                         (str(role_id), str(tenant_id), body.role),
                     )
                 else:
                     role_id = role_row[0]
                 cur.execute(
                     """
-                    INSERT INTO api_tokens (id, tenant_id, role_id, name, token_hash, token_prefix, expires_at, created_by)
+                    INSERT INTO api_tokens (
+                        id, tenant_id, role_id, name, token_hash,
+                        token_prefix, expires_at, created_by
+                    )
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     """,
                     (
@@ -579,7 +666,9 @@ async def revoke_api_token(
     settings: Settings = Depends(get_settings),  # noqa: B008
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
 ) -> dict[str, Any]:
-    revoked = await asyncio.to_thread(_revoke_token_sync, settings.pg_app_dsn, auth.tenant_id, token_id)
+    revoked = await asyncio.to_thread(
+        _revoke_token_sync, settings.pg_app_dsn, auth.tenant_id, token_id
+    )
     if not revoked:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API token not found")
     await audit.log(
@@ -591,3 +680,348 @@ async def revoke_api_token(
         {},
     )
     return {"deleted": True, "revoked": True, "id": str(token_id)}
+
+
+class _SlidingWindowRateLimiter:
+    """In-memory per-IP sliding window rate limiter for unauthenticated discovery."""
+
+    def __init__(self, max_requests: int = 30, window_seconds: float = 60.0) -> None:
+        self._max_requests = max_requests
+        self._window_seconds = window_seconds
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+        self._lock = threading.Lock()
+
+    def allow(self, key: str, now: float | None = None) -> bool:
+        ts = time.monotonic() if now is None else now
+        cutoff = ts - self._window_seconds
+        with self._lock:
+            bucket = self._hits[key]
+            while bucket and bucket[0] <= cutoff:
+                bucket.popleft()
+            if len(bucket) >= self._max_requests:
+                return False
+            bucket.append(ts)
+            return True
+
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+
+_discover_rate_limiter = _SlidingWindowRateLimiter(max_requests=30, window_seconds=60.0)
+
+
+def _discover_sso_by_domain_sync(dsn: str, domain: str) -> list[dict[str, Any]]:
+    with psycopg.Connection.connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, protocol, name, issuer
+                FROM discover_sso_by_domain(%s)
+                """,
+                (domain,),
+            )
+            rows = cur.fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "protocol": str(r[1]),
+            "name": str(r[2]),
+            "issuer": str(r[3]),
+        }
+        for r in rows
+    ]
+
+
+def _create_invite_sync(
+    dsn: str,
+    tenant_id: UUID,
+    actor_id: UUID | None,
+    body: InviteCreateRequest,
+) -> dict[str, Any]:
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    invite_id = uuid4()
+    expires_at = datetime.now(UTC) + timedelta(hours=body.ttl_hours)
+
+    with psycopg.Connection.connect(dsn) as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute("SELECT set_config('app.tenant_id', %s, true)", (str(tenant_id),))
+                cur.execute(
+                    """
+                    INSERT INTO user_invites (
+                        id, tenant_id, email, role, token_hash, expires_at, created_by
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        str(invite_id),
+                        str(tenant_id),
+                        body.email,
+                        body.role,
+                        token_hash,
+                        expires_at,
+                        str(actor_id) if actor_id else None,
+                    ),
+                )
+
+    return {
+        "id": str(invite_id),
+        "email": body.email,
+        "role": body.role,
+        "expires_at": expires_at.isoformat(),
+        "invite_url": f"#/invite?token={raw_token}",
+    }
+
+
+def _list_invites_sync(dsn: str, tenant_id: UUID) -> list[dict[str, Any]]:
+    with psycopg.Connection.connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT set_config('app.tenant_id', %s, true)", (str(tenant_id),))
+            cur.execute(
+                """
+                SELECT id, email, role, expires_at, used_at, created_by, created_at
+                FROM user_invites
+                WHERE tenant_id = %s
+                ORDER BY created_at DESC
+                LIMIT 200
+                """,
+                (str(tenant_id),),
+            )
+            rows = cur.fetchall()
+    return [
+        {
+            "id": str(r[0]),
+            "email": str(r[1]),
+            "role": str(r[2]),
+            "expires_at": r[3].isoformat() if isinstance(r[3], datetime) else str(r[3]),
+            "used_at": (
+                r[4].isoformat()
+                if isinstance(r[4], datetime)
+                else (str(r[4]) if r[4] else None)
+            ),
+            "created_by": str(r[5]) if r[5] is not None else None,
+            "created_at": r[6].isoformat() if isinstance(r[6], datetime) else str(r[6]),
+        }
+        for r in rows
+    ]
+
+
+def _accept_invite_sync(
+    dsn: str,
+    raw_token: str,
+    display_name: str,
+) -> dict[str, Any]:
+    token_hash = hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
+    now = datetime.now(UTC)
+
+    with psycopg.Connection.connect(dsn) as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id, tenant_id, email, role, expires_at, used_at
+                    FROM resolve_user_invite(%s)
+                    """,
+                    (token_hash,),
+                )
+                row = cur.fetchone()
+                if row is None:
+                    return {"status": "not_found"}
+
+                invite_id, tenant_id, email, role, expires_at, used_at = row
+                if used_at is not None:
+                    return {"status": "used"}
+                if expires_at <= now:
+                    return {"status": "expired"}
+
+                cur.execute(
+                    "SELECT set_config('app.tenant_id', %s, true)",
+                    (str(tenant_id),),
+                )
+                cur.execute(
+                    """
+                    UPDATE user_invites
+                    SET used_at = now()
+                    WHERE id = %s
+                      AND tenant_id = %s
+                      AND used_at IS NULL
+                      AND expires_at > now()
+                    RETURNING id
+                    """,
+                    (str(invite_id), str(tenant_id)),
+                )
+                if cur.fetchone() is None:
+                    return {"status": "used"}
+
+                cur.execute(
+                    """
+                    INSERT INTO users (tenant_id, email, display_name, status)
+                    VALUES (%s, %s, %s, 'active')
+                    ON CONFLICT (tenant_id, email) DO UPDATE SET
+                        display_name = EXCLUDED.display_name,
+                        status = 'active',
+                        updated_at = now()
+                    RETURNING id
+                    """,
+                    (str(tenant_id), email, display_name),
+                )
+                user_row = cur.fetchone()
+                if user_row is None:
+                    raise RuntimeError("Failed to activate invited user")
+                user_id = user_row[0]
+
+                cur.execute(
+                    "SELECT id FROM roles WHERE tenant_id = %s AND name = %s LIMIT 1",
+                    (str(tenant_id), role),
+                )
+                role_row = cur.fetchone()
+                if role_row is None:
+                    role_id = uuid4()
+                    cur.execute(
+                        "INSERT INTO roles (id, tenant_id, name, permissions) "
+                        "VALUES (%s, %s, %s, '[]'::jsonb)",
+                        (str(role_id), str(tenant_id), role),
+                    )
+                else:
+                    role_id = role_row[0]
+
+                raw_secret = secrets.token_urlsafe(32)
+                prefix = f"hb_{secrets.token_hex(4)}"
+                issued_token = f"{prefix}_{raw_secret}"
+                issued_hash = hashlib.sha256(issued_token.encode("utf-8")).hexdigest()
+                token_id = uuid4()
+                token_expires_at = now + timedelta(days=90)
+                cur.execute(
+                    """
+                    INSERT INTO api_tokens (
+                        id, tenant_id, role_id, name, token_hash,
+                        token_prefix, expires_at, created_by
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        str(token_id),
+                        str(tenant_id),
+                        str(role_id),
+                        f"invite:{email}",
+                        issued_hash,
+                        prefix,
+                        token_expires_at,
+                        str(user_id),
+                    ),
+                )
+
+    return {
+        "status": "ok",
+        "invite_id": str(invite_id),
+        "user_id": str(user_id),
+        "tenant_id": str(tenant_id),
+        "email": str(email),
+        "role": str(role),
+        "display_name": display_name,
+        "token": issued_token,
+    }
+
+
+@router.post("/auth/sso/discover")
+async def discover_sso_by_email(
+    body: SsoDiscoverRequest,
+    request: Request,
+    settings: Settings = Depends(get_settings),  # noqa: B008
+) -> dict[str, Any]:
+    client_ip = request.client.host if request.client else "unknown"
+    if not _discover_rate_limiter.allow(client_ip):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many SSO discovery requests. Please wait and try again.",
+        )
+    domain = body.email.rsplit("@", 1)[1]
+    providers = await asyncio.to_thread(_discover_sso_by_domain_sync, settings.pg_app_dsn, domain)
+    sanitized = [
+        {
+            "id": str(p["id"]),
+            "name": str(p["name"]),
+            "protocol": str(p["protocol"]),
+            "issuer": str(p["issuer"]),
+        }
+        for p in providers
+    ]
+    return {
+        "sso_configured": len(sanitized) > 0,
+        "providers": sanitized,
+    }
+
+
+@router.post("/auth/invites", status_code=status.HTTP_201_CREATED)
+async def create_user_invite(
+    body: InviteCreateRequest,
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    created = await asyncio.to_thread(
+        _create_invite_sync, settings.pg_app_dsn, auth.tenant_id, auth.actor_id, body
+    )
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "auth.invite.create",
+        "user_invite",
+        created["id"],
+        {"email": created["email"], "role": created["role"], "expires_at": created["expires_at"]},
+    )
+    return created
+
+
+@router.get("/auth/invites")
+async def list_user_invites(
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+) -> dict[str, Any]:
+    items = await asyncio.to_thread(_list_invites_sync, settings.pg_app_dsn, auth.tenant_id)
+    return {"tenant_id": str(auth.tenant_id), "invites": items}
+
+
+@router.post("/auth/invites/accept")
+async def accept_user_invite(
+    body: InviteAcceptRequest,
+    settings: Settings = Depends(get_settings),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    result = await asyncio.to_thread(
+        _accept_invite_sync, settings.pg_app_dsn, body.token, body.display_name
+    )
+    outcome = result.get("status")
+    if outcome == "not_found":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid invite token",
+        )
+    if outcome == "used":
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Invite token has already been used",
+        )
+    if outcome == "expired":
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Invite token has expired",
+        )
+
+    await audit.log(
+        UUID(result["tenant_id"]),
+        UUID(result["user_id"]),
+        "auth.invite.accept",
+        "user_invite",
+        result["invite_id"],
+        {"email": result["email"], "role": result["role"]},
+    )
+    return {
+        "token": result["token"],
+        "role": result["role"],
+        "email": result["email"],
+        "tenant_id": result["tenant_id"],
+        "display_name": result["display_name"],
+    }
