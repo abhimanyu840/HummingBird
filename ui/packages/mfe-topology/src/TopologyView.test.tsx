@@ -233,4 +233,94 @@ describe('@hummingbird/mfe-topology', () => {
     expect(screen.getByText('ephemeral-worker-09')).toBeInTheDocument();
     expect(screen.getByText('legacy-billing-01')).toBeInTheDocument();
   });
+
+  it('defaults to 2D Cytoscape (Default) without mounting 3D Service Twin', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/v1/topology') {
+          return jsonResponse(sampleTopology);
+        }
+        if (url === '/api/v1/topology/cmdb-diff') {
+          return jsonResponse(sampleCmdbDiff);
+        }
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    const store = createAppStore();
+    render(
+      <Provider store={store}>
+        <TopologyView />
+      </Provider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('topology-graph')).toBeInTheDocument();
+    });
+
+    const btn2d = screen.getByRole('button', { name: '2D Cytoscape (Default)' });
+    const btn3d = screen.getByRole('button', { name: '3D Service Twin' });
+    expect(btn2d).toHaveAttribute('aria-pressed', 'true');
+    expect(btn3d).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByLabelText('Graph layout')).toBeInTheDocument();
+    expect(screen.queryByTestId('topology-3d-fallback')).not.toBeInTheDocument();
+  });
+
+  it('toggles to 3D Service Twin with WebGL 2D fallback and shares selection across modes', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/v1/topology') {
+          return jsonResponse(sampleTopology);
+        }
+        if (url === '/api/v1/topology/cmdb-diff') {
+          return jsonResponse(sampleCmdbDiff);
+        }
+        return jsonResponse({}, 404);
+      }),
+    );
+
+    const store = createAppStore();
+    render(
+      <Provider store={store}>
+        <TopologyView />
+      </Provider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('topology-graph')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: '3D Service Twin' }));
+
+    expect(await screen.findByTestId('topology-3d-fallback')).toBeInTheDocument();
+    expect(screen.getByText('2D Fallback · WebGL unavailable')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '3D Service Twin' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(screen.queryByLabelText('Graph layout')).not.toBeInTheDocument();
+
+    const node1Btn = screen.getByRole('button', { name: /edge-node-01 <script>alert\(1\)<\/script>/i });
+    fireEvent.click(node1Btn);
+
+    const inspector = await screen.findByTestId('topology-inspector');
+    expect(inspector).toBeInTheDocument();
+    expect(screen.getByText(/1 blast-radius neighbors/i)).toBeInTheDocument();
+
+    const node2Btn = screen.getByRole('button', { name: /payments-db/i });
+    expect(node2Btn).toHaveAttribute('data-blast-neighbor', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: '2D Cytoscape (Default)' }));
+    await waitFor(() => {
+      expect(screen.getByTestId('topology-graph')).toBeInTheDocument();
+    });
+    expect(screen.getByTestId('topology-inspector')).toBeInTheDocument();
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+    consoleErrorSpy.mockRestore();
+  });
 });

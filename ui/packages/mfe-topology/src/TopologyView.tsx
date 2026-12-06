@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Badge,
@@ -30,6 +30,10 @@ import {
   type TopologyLayoutName,
 } from './topologySlice';
 import { topologyStyles } from './topology.stylex';
+
+const BabylonTopologyTwin = lazy(() =>
+  import('./BabylonTopologyTwin').then((m) => ({ default: m.BabylonTopologyTwin })),
+);
 
 const DEMO_TOPOLOGY: TopologyGraphData = {
   nodes: [
@@ -148,6 +152,7 @@ export function TopologyView() {
   const loading = topologyState?.loading ?? true;
   const error = topologyState?.error ?? null;
 
+  const [rendererMode, setRendererMode] = useState<'2d' | '3d'>('2d');
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
 
@@ -261,14 +266,47 @@ export function TopologyView() {
             </div>
 
             {activeTab === 'map' && (
-              <Select
-                aria-label="Graph layout"
-                value={layoutName}
-                onChange={(e) => dispatch(setLayoutName(e.target.value as TopologyLayoutName))}
-              >
-                <option value="cose">Force (COSE)</option>
-                <option value="breadthfirst">Hierarchy (Breadthfirst)</option>
-              </Select>
+              <>
+                <div
+                  role="group"
+                  aria-label="Topology renderer"
+                  {...stylex.props(topologyStyles.rendererGroup)}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={rendererMode === '2d'}
+                    onClick={() => setRendererMode('2d')}
+                    {...stylex.props(
+                      topologyStyles.rendererBtn,
+                      rendererMode === '2d' && topologyStyles.rendererBtnActive,
+                    )}
+                  >
+                    2D Cytoscape (Default)
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={rendererMode === '3d'}
+                    onClick={() => setRendererMode('3d')}
+                    {...stylex.props(
+                      topologyStyles.rendererBtn,
+                      rendererMode === '3d' && topologyStyles.rendererBtnActive,
+                    )}
+                  >
+                    3D Service Twin
+                  </button>
+                </div>
+
+                {rendererMode === '2d' && (
+                  <Select
+                    aria-label="Graph layout"
+                    value={layoutName}
+                    onChange={(e) => dispatch(setLayoutName(e.target.value as TopologyLayoutName))}
+                  >
+                    <option value="cose">Force (COSE)</option>
+                    <option value="breadthfirst">Hierarchy (Breadthfirst)</option>
+                  </Select>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -300,15 +338,28 @@ export function TopologyView() {
           )}
         >
           <Card>
-            <TopologyGraph
-              nodes={topology.nodes}
-              edges={topology.edges}
-              layoutName={layoutName}
-              theme={resolvedTheme}
-              selectedNodeId={selectedNodeId}
-              onSelectNode={(id) => dispatch(setSelectedNodeId(id))}
-              onSelectEdge={(id) => dispatch(setSelectedEdgeId(id))}
-            />
+            {rendererMode === '2d' ? (
+              <TopologyGraph
+                nodes={topology.nodes}
+                edges={topology.edges}
+                layoutName={layoutName}
+                theme={resolvedTheme}
+                selectedNodeId={selectedNodeId}
+                onSelectNode={(id) => dispatch(setSelectedNodeId(id))}
+                onSelectEdge={(id) => dispatch(setSelectedEdgeId(id))}
+              />
+            ) : (
+              <Suspense fallback={<ChartSkeleton />}>
+                <BabylonTopologyTwin
+                  nodes={topology.nodes}
+                  edges={topology.edges}
+                  theme={resolvedTheme}
+                  selectedNodeId={selectedNodeId}
+                  onSelectNode={(id) => dispatch(setSelectedNodeId(id))}
+                  onSelectEdge={(id) => dispatch(setSelectedEdgeId(id))}
+                />
+              </Suspense>
+            )}
           </Card>
 
           {selectedNode && (
