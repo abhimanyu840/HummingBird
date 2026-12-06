@@ -8,11 +8,12 @@ import {
   paginateArray,
   Select,
   StatusPill,
+  TechnicalDetails,
   type ColumnDef,
   type StatusPillTone,
   type ToastItem,
 } from '@hummingbird/design-system';
-import { useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import { useAppDispatch, useAppSelector, useI18n } from '@hummingbird/shell';
 import {
   createSource,
   deleteSource,
@@ -54,6 +55,7 @@ function statusTone(status: string): StatusPillTone {
 }
 
 export function DatabasesTab({ onNotify }: DatabasesTabProps) {
+  const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
@@ -382,7 +384,7 @@ export function DatabasesTab({ onNotify }: DatabasesTabProps) {
           onClose={closeDrawer}
           side="right"
           title={editing ? 'Edit Data Source' : 'Add Data Source'}
-          description="Configure a tenant-scoped database or object storage connection."
+          description="Configure a workspace-scoped database or object storage connection."
           footer={
             <>
               <Button type="button" variant="secondary" disabled={saving} onClick={closeDrawer}>
@@ -413,10 +415,10 @@ export function DatabasesTab({ onNotify }: DatabasesTabProps) {
                 disabled={saving}
                 onChange={(e) => setKind(e.target.value as DataSourceKind)}
               >
-                <option value="clickhouse">ClickHouse</option>
-                <option value="postgres">PostgreSQL + pgvector</option>
-                <option value="valkey">Valkey</option>
-                <option value="seaweedfs">SeaweedFS</option>
+                <option value="clickhouse">Metrics Time-Series Store</option>
+                <option value="postgres">Relational &amp; Vector Store</option>
+                <option value="valkey">In-Memory Cache</option>
+                <option value="seaweedfs">Object Storage</option>
               </Select>
             </label>
 
@@ -427,7 +429,7 @@ export function DatabasesTab({ onNotify }: DatabasesTabProps) {
                 value={name}
                 disabled={saving}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="ClickHouse Primary TSDB"
+                placeholder="Primary Metrics Store"
               />
             </label>
 
@@ -438,9 +440,19 @@ export function DatabasesTab({ onNotify }: DatabasesTabProps) {
                 value={endpointUrl}
                 disabled={saving}
                 onChange={(e) => setEndpointUrl(e.target.value)}
-                placeholder="https://clickhouse-prod.internal:8443"
+                placeholder="https://metrics-store.internal:8443"
               />
             </label>
+
+            <TechnicalDetails
+              summary={t('common.showTechnicalDetails')}
+              hideSummary={t('common.hideTechnicalDetails')}
+            >
+              <div>
+                Supported storage engines: ClickHouse (Gorilla+ZSTD), PostgreSQL + pgvector,
+                Valkey, SeaweedFS. Example endpoint: https://clickhouse-prod.internal:8443
+              </div>
+            </TechnicalDetails>
 
             <label {...stylex.props(connectionsStyles.fieldLabel)}>
               <span>TLS Mode</span>

@@ -11,7 +11,9 @@ import {
   ErrorPanel,
   FreshnessBadge,
   KpiSparkCard,
+  PageHeader,
   StatusPill,
+  TechnicalDetails,
   type StatusPillTone,
 } from '@hummingbird/design-system';
 import {
@@ -24,6 +26,7 @@ import {
   useAppDispatch,
   useAppSelector,
   useFleetSummary,
+  useI18n,
   useProblemSummary,
   type OverviewResponse,
   type SerializedApiError,
@@ -48,6 +51,7 @@ function statusTone(status: SubsystemStatus | FleetClusterNode['health']): Statu
 }
 
 export function OverviewView() {
+  const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
@@ -139,7 +143,7 @@ export function OverviewView() {
   if (loading && !overview) {
     return (
       <div {...stylex.props(overviewStyles.stack)}>
-        <CardListSkeleton cards={4} label="Loading command center" />
+        <CardListSkeleton cards={4} label="Loading home overview" />
       </div>
     );
   }
@@ -147,21 +151,18 @@ export function OverviewView() {
   if (dataMode === 'live' && error && !overview) {
     return (
       <div {...stylex.props(overviewStyles.stack)}>
-        <Card>
-          <div {...stylex.props(overviewStyles.headerCard)}>
-            <div {...stylex.props(overviewStyles.titleGroup)}>
-              <h2 {...stylex.props(overviewStyles.title)}>Command Center</h2>
-              <p {...stylex.props(overviewStyles.subtitle)}>Tenant: {activeTenantId}</p>
-            </div>
-            <div {...stylex.props(overviewStyles.controls)}>
-              <FreshnessBadge updatedAt={lastFetchedAt} hasError={true} />
-              <Button type="button" variant="primary" onClick={handleLaunchWallboard}>
-                Launch NOC Wallboard
-              </Button>
-            </div>
-          </div>
-        </Card>
-        <ErrorPanel error={error} onRetry={() => void reload()} context="Command Center" />
+        <PageHeader
+          title={t('nav.home')}
+          description={`${t('pages.home.description')} · ${t('common.workspace')}: ${activeTenantId}`}
+          secondaryControls={<FreshnessBadge updatedAt={lastFetchedAt} hasError={true} />}
+          primaryAction={
+            <Button type="button" variant="primary" onClick={handleLaunchWallboard}>
+              {t('common.wallboard')}
+            </Button>
+          }
+          helpTo="/help/scope"
+        />
+        <ErrorPanel error={error} onRetry={() => void reload()} context={t('nav.home')} />
       </div>
     );
   }
@@ -193,35 +194,26 @@ export function OverviewView() {
 
   return (
     <div {...stylex.props(overviewStyles.stack)}>
-      <Card>
-        <div {...stylex.props(overviewStyles.headerCard)}>
-          <div {...stylex.props(overviewStyles.titleGroup)}>
-            <h2 {...stylex.props(overviewStyles.title)}>Command Center</h2>
-            <p {...stylex.props(overviewStyles.subtitle)}>
-              Tenant: {data.tenant_id || activeTenantId} · {activeHosts.toLocaleString()}{' '}
-              active hosts ({agentHosts.toLocaleString()} agent /{' '}
-              {agentlessHosts.toLocaleString()} agentless)
-            </p>
-          </div>
-          <div {...stylex.props(overviewStyles.controls)}>
-            {dataMode === 'demo' ? (
-              <Badge tone="warn">Pitch Demo</Badge>
-            ) : (
-              <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
-            )}
-            <Button
-              type="button"
-              variant="primary"
-              onClick={handleLaunchWallboard}
-            >
-              Launch NOC Wallboard
-            </Button>
-          </div>
-        </div>
-      </Card>
+      <PageHeader
+        title={t('nav.home')}
+        description={`${t('pages.home.description')} · ${t('common.workspace')}: ${data.tenant_id || activeTenantId} · ${activeHosts.toLocaleString()} active hosts (${agentHosts.toLocaleString()} agent / ${agentlessHosts.toLocaleString()} ${t('common.remoteMonitoring').toLowerCase()})`}
+        secondaryControls={
+          dataMode === 'demo' ? (
+            <Badge tone="warn">Pitch Demo</Badge>
+          ) : (
+            <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
+          )
+        }
+        primaryAction={
+          <Button type="button" variant="primary" onClick={handleLaunchWallboard}>
+            {t('common.wallboard')}
+          </Button>
+        }
+        helpTo="/help/scope"
+      />
 
       {error && (
-        <ErrorPanel error={error} onRetry={() => void reload()} context="Command Center" />
+        <ErrorPanel error={error} onRetry={() => void reload()} context={t('nav.home')} />
       )}
 
       <div {...stylex.props(overviewStyles.kpiGrid)}>
@@ -370,7 +362,7 @@ export function OverviewView() {
                 <span {...stylex.props(overviewStyles.metaKey)}>Active Hosts</span>
                 <span {...stylex.props(overviewStyles.metaVal)}>
                   {selectedCluster.hosts.toLocaleString()} ({selectedCluster.agentHosts} agent /{' '}
-                  {selectedCluster.agentlessHosts} agentless)
+                  {selectedCluster.agentlessHosts} remote monitoring)
                 </span>
               </li>
               <li {...stylex.props(overviewStyles.metaRow)}>
@@ -394,7 +386,7 @@ export function OverviewView() {
             </ul>
             <div {...stylex.props(overviewStyles.drawerActions)}>
               <Button type="button" variant="primary" onClick={handleViewHosts}>
-                View Host Inventory
+                View {t('nav.servers')}
               </Button>
               <Button
                 type="button"
@@ -407,6 +399,22 @@ export function OverviewView() {
           </div>
         )}
       </Drawer>
+
+      <TechnicalDetails
+        summary={t('common.showTechnicalDetails')}
+        hideSummary={t('common.hideTechnicalDetails')}
+      >
+        <div>
+          Storage &amp; Telemetry Pipeline: ClickHouse TSDB (Gorilla+ZSTD) · PostgreSQL 19 +
+          pgvector · Valkey · Kafka KRaft · mTLS :9443
+        </div>
+      </TechnicalDetails>
+
+      <div>
+        <a href="#/help/scope" {...stylex.props(overviewStyles.subtitle)}>
+          What Hummingbird does and doesn&apos;t do
+        </a>
+      </div>
     </div>
   );
 }

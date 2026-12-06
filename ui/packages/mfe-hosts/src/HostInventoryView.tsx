@@ -11,6 +11,7 @@ import {
   FreshnessBadge,
   Input,
   KpiSparkCard,
+  PageHeader,
   paginateArray,
   StatusPill,
   type ColumnDef,
@@ -21,6 +22,7 @@ import {
   useAppDispatch,
   useAppSelector,
   useFleetSummary,
+  useI18n,
 } from '@hummingbird/shell';
 import { fetchHosts, type HostSummary } from './hostsApi';
 import { setHosts, setHostsError, setHostsLoading, setHostsSearch } from './hostsSlice';
@@ -76,6 +78,7 @@ function formatMps(mps: number): string {
 }
 
 export function HostInventoryView() {
+  const { t } = useI18n();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
   const token = useAppSelector((s) => s.auth.token);
@@ -268,6 +271,19 @@ export function HostInventoryView() {
 
   return (
     <div {...stylex.props(hostsStyles.stack)}>
+      <PageHeader
+        title={t('nav.servers')}
+        description={t('pages.servers.description')}
+        secondaryControls={
+          dataMode === 'demo' ? (
+            <StatusPill tone="info" label="Demo Fleet (10,000)" />
+          ) : (
+            <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
+          )
+        }
+        helpTo="/help/glossary"
+      />
+
       <div {...stylex.props(hostsStyles.kpiStrip)}>
         <KpiSparkCard
           label="Total Hosts"
@@ -297,14 +313,6 @@ export function HostInventoryView() {
 
       <Card>
         <div {...stylex.props(hostsStyles.toolbar)}>
-          <div {...stylex.props(hostsStyles.titleGroup)}>
-            <h2 {...stylex.props(hostsStyles.title)}>Host Inventory</h2>
-            {dataMode === 'demo' ? (
-              <StatusPill tone="info" label="Demo Fleet (10,000)" />
-            ) : (
-              <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
-            )}
-          </div>
           <div {...stylex.props(hostsStyles.toolbarControls)}>
             <label {...stylex.props(hostsStyles.checkboxLabel)}>
               <input
@@ -325,7 +333,7 @@ export function HostInventoryView() {
       </Card>
 
       {error ? (
-        <ErrorPanel error={error} onRetry={() => void reload()} context="Host Inventory" />
+        <ErrorPanel error={error} onRetry={() => void reload()} context={t('nav.servers')} />
       ) : null}
 
       {!error || hosts.length > 0 ? (

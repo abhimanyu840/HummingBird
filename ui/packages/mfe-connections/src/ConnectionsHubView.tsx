@@ -6,10 +6,16 @@ import {
   CardListSkeleton,
   ErrorPanel,
   FreshnessBadge,
+  PageHeader,
   ToastRegion,
   type ToastItem,
 } from '@hummingbird/design-system';
-import { serializeApiError, useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import {
+  serializeApiError,
+  useAppDispatch,
+  useAppSelector,
+  useI18n,
+} from '@hummingbird/shell';
 import {
   fetchAiEngine,
   fetchConnectors,
@@ -59,6 +65,7 @@ const ENDPOINT_LABELS = [
 ] as const;
 
 export function ConnectionsHubView() {
+  const { t } = useI18n();
   const dispatch = useAppDispatch();
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
@@ -191,19 +198,22 @@ export function ConnectionsHubView() {
 
   return (
     <div {...stylex.props(connectionsStyles.stack)}>
+      <PageHeader
+        title={t('nav.integrations')}
+        description={t('pages.integrations.description')}
+        secondaryControls={
+          dataMode === 'live' ? (
+            <FreshnessBadge
+              updatedAt={lastFetchedAt}
+              hasError={Boolean(error) || partialErrors.length > 0}
+            />
+          ) : null
+        }
+        helpTo="/help/glossary"
+      />
+
       <Card>
         <div {...stylex.props(connectionsStyles.toolbar)}>
-          <div {...stylex.props(connectionsStyles.actions)}>
-            <h2 {...stylex.props(connectionsStyles.title)}>
-              Guided Integrations, Discovery &amp; Credential Hub
-            </h2>
-            {dataMode === 'live' ? (
-              <FreshnessBadge
-                updatedAt={lastFetchedAt}
-                hasError={Boolean(error) || partialErrors.length > 0}
-              />
-            ) : null}
-          </div>
           <div
             role="tablist"
             aria-label="Integrations Hub Sections"

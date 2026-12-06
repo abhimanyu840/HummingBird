@@ -12,7 +12,7 @@ import {
   type StatusPillTone,
   type ToastItem,
 } from '@hummingbird/design-system';
-import { useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import { useAppDispatch, useAppSelector, useI18n } from '@hummingbird/shell';
 import {
   createConnector,
   deleteConnector,
@@ -54,6 +54,7 @@ function statusTone(status: string): StatusPillTone {
 }
 
 export function ConnectorsTab({ onNotify }: ConnectorsTabProps) {
+  const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
@@ -400,7 +401,7 @@ export function ConnectorsTab({ onNotify }: ConnectorsTabProps) {
           onClose={closeDrawer}
           side="right"
           title={editing ? 'Edit Connector' : 'Add Connector'}
-          description="Configure a ServiceNow, Dynatrace, ManageEngine, or agentless collector."
+          description={`Configure a ServiceNow, Dynatrace, ManageEngine, or ${t('common.remoteMonitoring').toLowerCase()} source.`}
           footer={
             <>
               <Button type="button" variant="secondary" disabled={saving} onClick={closeDrawer}>

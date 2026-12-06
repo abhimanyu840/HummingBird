@@ -27,7 +27,7 @@ export const DEMO_OVERVIEW: OverviewResponse = {
     {
       id: 'ds-ch-01',
       kind: 'clickhouse',
-      name: 'ClickHouse TSDB (Gorilla+ZSTD)',
+      name: 'Metrics Time-Series Store',
       status: 'healthy',
       latency_ms: 4.2,
       last_checked_at: '2026-12-06T07:20:00Z',

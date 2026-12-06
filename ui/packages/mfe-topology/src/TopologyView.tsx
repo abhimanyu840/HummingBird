@@ -8,8 +8,10 @@ import {
   EmptyState,
   ErrorPanel,
   FreshnessBadge,
+  PageHeader,
   Select,
   TableSkeleton,
+  TechnicalDetails,
 } from '@hummingbird/design-system';
 import {
   navigateToHost,
@@ -17,6 +19,7 @@ import {
   serializeApiError,
   useAppDispatch,
   useAppSelector,
+  useI18n,
 } from '@hummingbird/shell';
 import { CmdbDiffTab } from './CmdbDiffTab';
 import { TopologyGraph } from './TopologyGraph';
@@ -133,6 +136,7 @@ function severityTone(severity?: string): 'ok' | 'warn' | 'crit' | 'neutral' {
 }
 
 export function TopologyView() {
+  const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
@@ -232,19 +236,17 @@ export function TopologyView() {
 
   return (
     <div {...stylex.props(topologyStyles.stack)}>
+      <PageHeader
+        title={t('nav.serviceMap')}
+        description={`${t('pages.serviceMap.description')} · ${topology.nodes.length} entities · ${topology.edges.length} relationships · ${topology.incidents.length} active incidents`}
+        secondaryControls={<FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />}
+        helpTo="/help/glossary"
+      />
+
       <Card>
         <div {...stylex.props(topologyStyles.toolbar)}>
-          <div {...stylex.props(topologyStyles.titleGroup)}>
-            <h2 {...stylex.props(topologyStyles.title)}>Unified Topology & CMDB</h2>
-            <p {...stylex.props(topologyStyles.subtitle)}>
-              {topology.nodes.length} entities · {topology.edges.length} relationships ·{' '}
-              {topology.incidents.length} active incidents
-            </p>
-          </div>
-
           <div {...stylex.props(topologyStyles.controls)}>
-            <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
-            <div role="tablist" aria-label="Topology views" {...stylex.props(topologyStyles.tabBar)}>
+            <div role="tablist" aria-label="Service Map views" {...stylex.props(topologyStyles.tabBar)}>
               <button
                 type="button"
                 role="tab"
@@ -255,7 +257,7 @@ export function TopologyView() {
                   activeTab === 'map' && topologyStyles.tabBtnActive,
                 )}
               >
-                Topology Map
+                {t('nav.serviceMap')}
               </button>
               <button
                 type="button"
@@ -267,7 +269,7 @@ export function TopologyView() {
                   activeTab === 'cmdb-diff' && topologyStyles.tabBtnActive,
                 )}
               >
-                CMDB Accuracy Diff
+                {t('common.inventoryCheck')}
               </button>
             </div>
 
@@ -275,7 +277,7 @@ export function TopologyView() {
               <>
                 <div
                   role="group"
-                  aria-label="Topology renderer"
+                  aria-label="Map renderer"
                   {...stylex.props(topologyStyles.rendererGroup)}
                 >
                   <button
@@ -287,7 +289,7 @@ export function TopologyView() {
                       rendererMode === '2d' && topologyStyles.rendererBtnActive,
                     )}
                   >
-                    2D Cytoscape (Default)
+                    2D Map
                   </button>
                   <button
                     type="button"
@@ -308,8 +310,8 @@ export function TopologyView() {
                     value={layoutName}
                     onChange={(e) => dispatch(setLayoutName(e.target.value as TopologyLayoutName))}
                   >
-                    <option value="cose">Force (COSE)</option>
-                    <option value="breadthfirst">Hierarchy (Breadthfirst)</option>
+                    <option value="cose">Auto layout</option>
+                    <option value="breadthfirst">Hierarchy layout</option>
                   </Select>
                 )}
               </>
@@ -322,7 +324,7 @@ export function TopologyView() {
         <ErrorPanel
           error={error}
           onRetry={() => void loadTopology()}
-          context="Service Topology"
+          context={t('nav.serviceMap')}
         />
       )}
 
@@ -330,7 +332,7 @@ export function TopologyView() {
         activeTab === 'map' ? (
           <ChartSkeleton />
         ) : (
-          <TableSkeleton rows={5} label="Loading CMDB accuracy diff" />
+          <TableSkeleton rows={5} label="Loading inventory check" />
         )
       ) : activeTab === 'cmdb-diff' ? (
         <CmdbDiffTab cmdbDiff={cmdbDiff} onViewHostMetrics={handleViewHostMetrics} />
@@ -465,6 +467,15 @@ export function TopologyView() {
           )}
         </div>
       )}
+
+      <TechnicalDetails
+        summary={t('common.showTechnicalDetails')}
+        hideSummary={t('common.hideTechnicalDetails')}
+      >
+        <div>
+          Graph Engine: Cytoscape.js (2D) · Layout: {layoutName === 'cose' ? 'Force (COSE)' : 'Hierarchy (Breadthfirst)'} · 3D Renderer: Babylon.js
+        </div>
+      </TechnicalDetails>
     </div>
   );
 }
