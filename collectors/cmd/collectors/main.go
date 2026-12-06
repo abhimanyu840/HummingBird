@@ -18,11 +18,13 @@ import (
 	"github.com/abhimanyu840/HummingBird/collectors/internal/cloud"
 	"github.com/abhimanyu840/HummingBird/collectors/internal/k8s"
 	"github.com/abhimanyu840/HummingBird/collectors/internal/ratelimit"
+	"github.com/abhimanyu840/HummingBird/collectors/internal/restapi"
 	"github.com/abhimanyu840/HummingBird/collectors/internal/shard"
 	"github.com/abhimanyu840/HummingBird/collectors/internal/snmp"
 	"github.com/abhimanyu840/HummingBird/collectors/internal/ssh"
 	"github.com/abhimanyu840/HummingBird/collectors/internal/vault"
 	"github.com/abhimanyu840/HummingBird/collectors/internal/winrm"
+	"github.com/abhimanyu840/HummingBird/mapper"
 	ingestv1 "github.com/abhimanyu840/HummingBird/proto/gen/go/hummingbird/ingest/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
@@ -30,19 +32,24 @@ import (
 
 // TargetSpec defines a configured agentless polling target.
 type TargetSpec struct {
-	Protocol  string   `json:"protocol"` // snmp, winrm, ssh, k8s, cloud
-	TenantID  string   `json:"tenant_id"`
-	SiteID    string   `json:"site_id"`
-	TargetID  string   `json:"target_id"`
-	Host      string   `json:"host"`
-	Port      int      `json:"port"`
-	SecretRef string   `json:"secret_ref"`
-	Version   string   `json:"version,omitempty"`
-	OIDs      []string `json:"oids,omitempty"`
-	Provider  string   `json:"provider,omitempty"`
-	Region    string   `json:"region,omitempty"`
-	APIServer string   `json:"api_server,omitempty"`
-	UseTLS    bool     `json:"use_tls,omitempty"`
+	Protocol     string          `json:"protocol"` // snmp, winrm, ssh, k8s, cloud, restapi, redfish
+	TenantID     string          `json:"tenant_id"`
+	SiteID       string          `json:"site_id"`
+	TargetID     string          `json:"target_id"`
+	Host         string          `json:"host"`
+	Port         int             `json:"port"`
+	SecretRef    string          `json:"secret_ref"`
+	Version      string          `json:"version,omitempty"`
+	OIDs         []string        `json:"oids,omitempty"`
+	Provider     string          `json:"provider,omitempty"`
+	Region       string          `json:"region,omitempty"`
+	APIServer    string          `json:"api_server,omitempty"`
+	UseTLS       bool            `json:"use_tls,omitempty"`
+	BaseURL      string          `json:"base_url,omitempty"`
+	EndpointPath string          `json:"endpoint_path,omitempty"`
+	AllowPrivate bool            `json:"allow_private,omitempty"`
+	AllowHTTP    bool            `json:"allow_http,omitempty"`
+	Profile      *mapper.Profile `json:"profile,omitempty"`
 }
 
 func main() {
@@ -78,20 +85,52 @@ func main() {
 	sshCol := ssh.NewCollector(credsProvider, nil)
 	k8sCol := k8s.NewCollector(credsProvider, nil)
 	cloudCol := cloud.NewCollector(credsProvider, nil)
+	restCol := restapi.NewCollector(credsProvider)
 
-	targets := loadTargetsFromEnv()
-	var owned []TargetSpec
-	for _, t := range targets {
-		if shard.OwnsTarget(t.TenantID, t.SiteID, t.TargetID, shardIndex, shardCount) {
-			owned = append(owned, t)
+	syncer := restapi.NewControlPlaneSyncer(
+		os.Getenv("HUMMINGBIRD_API_URL"),
+		os.Getenv("HUMMINGBIRD_API_TOKEN"),
+		os.Getenv("HUMMINGBIRD_TENANT_ID"),
+	)
+	syncInterval := time.Duration(envIntOrDefault("TARGET_SYNC_INTERVAL_SECONDS", 60)) * time.Second
+
+	loadOwned := func() []TargetSpec {
+		targets := loadTargetsFromEnv()
+		if synced, err := syncer.FetchTargets(ctx); err != nil {
+			log.Printf("control plane target sync failed (using env fallback): %v", err)
+		} else {
+			for _, st := range synced {
+				p := st.Profile
+				targets = append(targets, TargetSpec{
+					Protocol:     "restapi",
+					TenantID:     st.TenantID,
+					SiteID:       st.SiteID,
+					TargetID:     st.TargetID,
+					SecretRef:    st.SecretRef,
+					BaseURL:      st.BaseURL,
+					EndpointPath: st.EndpointPath,
+					AllowPrivate: st.AllowPrivate,
+					Profile:      &p,
+				})
+			}
 		}
+		var owned []TargetSpec
+		for _, t := range targets {
+			if shard.OwnsTarget(t.TenantID, t.SiteID, t.TargetID, shardIndex, shardCount) {
+				owned = append(owned, t)
+			}
+		}
+		return owned
 	}
 
+	owned := loadOwned()
 	log.Printf("collectors started (shard=%d/%d, owned_targets=%d, interval=%s)", shardIndex, shardCount, len(owned), pollInterval)
 
 	var wg sync.WaitGroup
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
+	syncTicker := time.NewTicker(syncInterval)
+	defer syncTicker.Stop()
 
 	runPoll := func() {
 		for _, t := range owned {
@@ -103,19 +142,24 @@ func main() {
 				if err := limiter.Wait(ctx, key); err != nil {
 					return
 				}
-				env, err := collectOne(ctx, t, snmpCol, winrmCol, sshCol, k8sCol, cloudCol)
+				envs, err := collectOne(ctx, t, snmpCol, winrmCol, sshCol, k8sCol, cloudCol, restCol)
 				if err != nil {
 					log.Printf("collect %s (%s) failed: %v", t.TargetID, t.Protocol, err)
 					return
 				}
 				sendCtx, sendCancel := context.WithTimeout(ctx, 10*time.Second)
 				defer sendCancel()
-				_, err = ingestClient.IngestBatch(sendCtx, &ingestv1.IngestBatchRequest{
-					Envelope: env,
-					BatchId:  fmt.Sprintf("%s-%d", t.TargetID, time.Now().UnixNano()),
-				})
-				if err != nil {
-					log.Printf("ship %s failed: %v", t.TargetID, err)
+				for i, env := range envs {
+					if env == nil {
+						continue
+					}
+					_, err = ingestClient.IngestBatch(sendCtx, &ingestv1.IngestBatchRequest{
+						Envelope: env,
+						BatchId:  fmt.Sprintf("%s-%d-%d", t.TargetID, time.Now().UnixNano(), i),
+					})
+					if err != nil {
+						log.Printf("ship %s failed: %v", t.TargetID, err)
+					}
 				}
 			}()
 		}
@@ -137,6 +181,8 @@ func main() {
 				log.Printf("collectors drain timeout exceeded")
 			}
 			return
+		case <-syncTicker.C:
+			owned = loadOwned()
 		case <-ticker.C:
 			runPoll()
 		}
@@ -151,10 +197,11 @@ func collectOne(
 	sshCol *ssh.Collector,
 	k8sCol *k8s.Collector,
 	cloudCol *cloud.Collector,
-) (*ingestv1.Envelope, error) {
+	restCol *restapi.Collector,
+) ([]*ingestv1.Envelope, error) {
 	switch strings.ToLower(strings.TrimSpace(t.Protocol)) {
 	case "snmp":
-		return snmpCol.Collect(ctx, snmp.Target{
+		env, err := snmpCol.Collect(ctx, snmp.Target{
 			TenantID:  t.TenantID,
 			SiteID:    t.SiteID,
 			TargetID:  t.TargetID,
@@ -164,8 +211,9 @@ func collectOne(
 			SecretRef: t.SecretRef,
 			OIDs:      t.OIDs,
 		})
+		return []*ingestv1.Envelope{env}, err
 	case "winrm":
-		return winrmCol.Collect(ctx, winrm.Target{
+		env, err := winrmCol.Collect(ctx, winrm.Target{
 			TenantID:  t.TenantID,
 			SiteID:    t.SiteID,
 			TargetID:  t.TargetID,
@@ -174,8 +222,9 @@ func collectOne(
 			UseTLS:    t.UseTLS,
 			SecretRef: t.SecretRef,
 		})
+		return []*ingestv1.Envelope{env}, err
 	case "ssh":
-		return sshCol.Collect(ctx, ssh.Target{
+		env, err := sshCol.Collect(ctx, ssh.Target{
 			TenantID:  t.TenantID,
 			SiteID:    t.SiteID,
 			TargetID:  t.TargetID,
@@ -183,22 +232,40 @@ func collectOne(
 			Port:      t.Port,
 			SecretRef: t.SecretRef,
 		})
+		return []*ingestv1.Envelope{env}, err
 	case "k8s":
-		return k8sCol.Collect(ctx, k8s.Target{
+		env, err := k8sCol.Collect(ctx, k8s.Target{
 			TenantID:  t.TenantID,
 			SiteID:    t.SiteID,
 			TargetID:  t.TargetID,
 			APIServer: t.APIServer,
 			SecretRef: t.SecretRef,
 		})
+		return []*ingestv1.Envelope{env}, err
 	case "cloud":
-		return cloudCol.Collect(ctx, cloud.Target{
+		env, err := cloudCol.Collect(ctx, cloud.Target{
 			TenantID:  t.TenantID,
 			SiteID:    t.SiteID,
 			TargetID:  t.TargetID,
 			Provider:  t.Provider,
 			Region:    t.Region,
 			SecretRef: t.SecretRef,
+		})
+		return []*ingestv1.Envelope{env}, err
+	case "restapi", "redfish":
+		if t.Profile == nil {
+			return nil, fmt.Errorf("restapi target %s requires mapping profile", t.TargetID)
+		}
+		return restCol.Collect(ctx, restapi.Target{
+			TenantID:     t.TenantID,
+			SiteID:       t.SiteID,
+			TargetID:     t.TargetID,
+			BaseURL:      t.BaseURL,
+			EndpointPath: t.EndpointPath,
+			SecretRef:    t.SecretRef,
+			AllowPrivate: t.AllowPrivate,
+			AllowHTTP:    t.AllowHTTP,
+			Profile:      *t.Profile,
 		})
 	default:
 		return nil, fmt.Errorf("unknown protocol %q", t.Protocol)

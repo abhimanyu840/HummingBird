@@ -18,6 +18,7 @@ import (
 	"github.com/abhimanyu840/HummingBird/gateway/internal/auth"
 	"github.com/abhimanyu840/HummingBird/gateway/internal/config"
 	"github.com/abhimanyu840/HummingBird/gateway/internal/ingest"
+	"github.com/abhimanyu840/HummingBird/gateway/internal/jsoningest"
 	"github.com/abhimanyu840/HummingBird/gateway/internal/live"
 	"github.com/abhimanyu840/HummingBird/gateway/internal/otlp"
 	"github.com/abhimanyu840/HummingBird/gateway/internal/promwrite"
@@ -70,8 +71,10 @@ func main() {
 	}
 
 	var tokenVerifier auth.TokenVerifier
+	var pgPool *pgxpool.Pool
 	if pgAppDSN != "" {
-		pgPool, err := pgxpool.New(ctx, pgAppDSN)
+		var err error
+		pgPool, err = pgxpool.New(ctx, pgAppDSN)
 		if err != nil {
 			log.Fatalf("initialize postgres token pool: %v", err)
 		}
@@ -79,6 +82,10 @@ func main() {
 		tokenVerifier = auth.NewPostgresTokenVerifier(pgPool)
 	}
 	dualAuth := auth.NewDualAuthenticator(tokenVerifier)
+	var profileResolver jsoningest.ProfileResolver
+	if pgPool != nil {
+		profileResolver = jsoningest.NewPostgresProfileResolver(pgPool)
+	}
 
 	s, err := sink.NewSink(ctx, sink.Config{
 		QueueBackend:  queueBackend,
@@ -133,6 +140,8 @@ func main() {
 	otlpSrv.RegisterHTTP(httpMux)
 	promHandler := promwrite.NewHandler(dualAuth, tappedSink)
 	promHandler.RegisterHTTP(httpMux)
+	jsonHandler := jsoningest.NewHandler(dualAuth, tappedSink, profileResolver)
+	jsonHandler.RegisterHTTP(httpMux)
 	liveHub.RegisterHTTP(httpMux, dualAuth)
 	httpMux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {

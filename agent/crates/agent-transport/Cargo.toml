@@ -20,12 +20,14 @@ http = [
 otlp = ["http", "dep:opentelemetry-proto"]
 prom-remote-write = ["http", "dep:snap"]
 kafka = ["dep:rskafka"]
-clickhouse-http = ["http"]
-postgres = []
+dev-lab = []
+clickhouse-http = ["dev-lab", "http"]
+postgres = ["dev-lab"]
 
 [dependencies]
 prost = "0.14.6"
 prost-types = "0.14.6"
+ring = "0.17.14"
 tokio = { version = "1.54.1", features = ["rt", "time", "net", "io-util"] }
 tonic = { version = "0.14.9", default-features = false, features = ["channel", "codegen", "tls-ring"] }
 tonic-prost = "0.14.9"

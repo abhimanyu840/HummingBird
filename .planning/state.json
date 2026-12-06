@@ -1,43 +1,83 @@
 {
   "contract": "1.0.0",
   "flavor": "core",
-  "milestone": null,
+  "milestone": "v2.3 — Validation, Hardening & Gap Closure",
   "phases": [
     {
-      "number": "1",
-      "name": "Foundations, Contracts & Dev Stack",
+      "number": "16",
+      "name": "Housekeeping, Unified Test/CI & High-Risk Safety Isolation",
+      "status": "pending"
+    },
+    {
+      "number": "17",
+      "name": "Security Hardening & Agent Packaging / Linux Footprint",
+      "status": "pending"
+    },
+    {
+      "number": "18",
+      "name": "Real-World Connectors, Cluster HA Smoke & Platform Self-Monitoring",
+      "status": "pending"
+    },
+    {
+      "number": "19",
+      "name": "500k/sec Scale Soak, Full HA/DR, AI Evaluation Harness & Platform Completeness",
+      "status": "pending"
+    },
+    {
+      "number": "12",
+      "name": "Mapping Profile Schema, Postgres Migration (`00006`) & Control Plane API",
       "status": "complete"
     },
     {
-      "number": "2",
-      "name": "Vertical Slice & Agent Footprint Gate",
+      "number": "13",
+      "name": "Go Declarative Mapping Engine (`GJSON` + `cel-go`) & Universal JSON Push Gateway",
       "status": "complete"
     },
     {
-      "number": "3",
-      "name": "MVP Host Collection, Agentless Collectors & Alerting",
+      "number": "14",
+      "name": "Universal Go `restapi` / Redfish Collector with Auth & Pagination Flow Runner",
       "status": "complete"
     },
     {
-      "number": "4",
-      "name": "Unified Topology, Alert Correlation & ServiceNow CMDB",
+      "number": "15",
+      "name": "Rust Host Agent `local-json` Puller & End-to-End Verification",
       "status": "complete"
     },
     {
-      "number": "5",
-      "name": "Self-Hosted AI, Dynatrace/ManageEngine Connectors & Enterprise Hardening",
+      "number": "7",
+      "name": "Charcoal SaaS Design System, Customer-First Rail & Auth Experience",
       "status": "complete"
     },
     {
-      "number": "6",
-      "name": "Multi-Output Agent, PromQL Endpoint & Air-Gapped Helm Delivery",
+      "number": "8",
+      "name": "Backend Connections, Discovery & Overview API (`00007`)",
       "status": "complete"
+    },
+    {
+      "number": "10",
+      "name": "Guided Integrations, Discovery & Credential Hub (`#/connections`)",
+      "status": "pending"
+    },
+    {
+      "number": "11",
+      "name": "Problems & RCA Hub, Performance Explorer, Estate & SLA Reports",
+      "status": "in_progress"
+    },
+    {
+      "number": "9",
+      "name": "Babylon.js 3D Fleet & Topology Twins + Command Center & NOC Wallboard",
+      "status": "pending"
+    },
+    {
+      "number": "20",
+      "name": "Change Correlation, Approval-Gated ITSM Write-Back, SLOs & Capacity",
+      "status": "pending"
     }
   ],
   "next": {
-    "command": "/gsd-progress",
-    "label": "Show progress",
-    "reason": "Unsure of state — showing progress"
+    "command": "/gsd-progress --next",
+    "label": "Advance to the next step",
+    "reason": "Phase 11 of 1 · 100% · executing"
   },
-  "updated_at": "2026-12-05T19:03:31.305Z"
+  "updated_at": "2026-12-06T02:15:47.083Z"
 }

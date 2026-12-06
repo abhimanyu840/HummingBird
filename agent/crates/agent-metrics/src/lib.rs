@@ -4,6 +4,9 @@ use std::collections::HashMap;
 use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+#[cfg(feature = "local-json")]
+pub mod local_json;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CollectedSample {
     pub metric_name: String,

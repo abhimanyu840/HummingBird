@@ -1,0 +1,654 @@
+[
+  {
+    "route": "login",
+    "theme": "dark",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/login-dark-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": []
+  },
+  {
+    "route": "overview",
+    "theme": "dark",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/overview-dark-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": []
+  },
+  {
+    "route": "topology",
+    "theme": "dark",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/topology-dark-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": []
+  },
+  {
+    "route": "incidents",
+    "theme": "dark",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/incidents-dark-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": []
+  },
+  {
+    "route": "alerts",
+    "theme": "dark",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/alerts-dark-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": []
+  },
+  {
+    "route": "hosts",
+    "theme": "dark",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/hosts-dark-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": []
+  },
+  {
+    "route": "metrics",
+    "theme": "dark",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/metrics-dark-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": []
+  },
+  {
+    "route": "logs",
+    "theme": "dark",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/logs-dark-desktop.png",
+    "errors": [
+      "Failed to load resource: the server responded with a status of 504 (Outdated Optimize Dep)",
+      "Failed to load resource: the server responded with a status of 504 (Outdated Optimize Dep)",
+      "Failed to load resource: the server responded with a status of 504 (Outdated Optimize Dep)",
+      "Failed to load resource: the server responded with a status of 504 (Outdated Optimize Dep)",
+      "Failed to load resource: the server responded with a status of 504 (Outdated Optimize Dep)",
+      "Failed to load resource: the server responded with a status of 504 (Outdated Optimize Dep)"
+    ],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/node_modules/.vite/deps/@babylonjs_core_Lights_hemisphericLight.js?v=a91b4a31 -> net::ERR_ABORTED",
+      "GET http://localhost:5173/node_modules/.vite/deps/@babylonjs_core_Materials_standardMaterial.js?v=9d3dcbb6 -> net::ERR_ABORTED",
+      "GET http://localhost:5173/node_modules/.vite/deps/@babylonjs_core_Maths_math__color.js?v=6e6864ef -> net::ERR_ABORTED",
+      "GET http://localhost:5173/node_modules/.vite/deps/@babylonjs_core_Maths_math__vector.js?v=c8683966 -> net::ERR_ABORTED",
+      "GET http://localhost:5173/node_modules/.vite/deps/@babylonjs_core_Meshes_Builders_boxBuilder.js?v=e3fd9186 -> net::ERR_ABORTED",
+      "GET http://localhost:5173/node_modules/.vite/deps/@babylonjs_core_scene.js?v=c52d1eb6 -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "connections",
+    "theme": "dark",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/connections-dark-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/packages/mfe-overview/src/overview.stylex.ts -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-hosts/src/index.ts -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-metrics/src/index.ts?t=1796543019896 -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-logs/src/index.ts -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-connections/src/index.ts?t=1796519227231 -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-topology/src/TopologyView.tsx -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-topology/src/TopologyGraph.tsx -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-topology/src/CmdbDiffTab.tsx -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-topology/src/topologyApi.ts -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-topology/src/topologySlice.ts -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-alerts/src/AlertRuleBuilderView.tsx -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-alerts/src/alertsSlice.ts -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-alerts/src/alertsApi.ts -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-incidents/src/IncidentListView.tsx -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-incidents/src/AiEvidenceDrawer.tsx -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-incidents/src/incidentsSlice.ts -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-incidents/src/incidentsApi.ts -> net::ERR_ABORTED",
+      "GET http://localhost:5173/packages/mfe-incidents/src/rcaApi.ts -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "admin",
+    "theme": "dark",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/admin-dark-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/resolution/candidates -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "login",
+    "theme": "dark",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/login-dark-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": []
+  },
+  {
+    "route": "overview",
+    "theme": "dark",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/overview-dark-mobile.png",
+    "errors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/overview -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "topology",
+    "theme": "dark",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/topology-dark-mobile.png",
+    "errors": [],
+    "warnings": [
+      "Do not assign mappings to elements without corresponding data (i.e. ele `fbc65a3b-5042-4a74-87ff-7de9a633a494` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b688969f-8974-4c8d-85cc-e7838ee51e9c` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `306e45e9-b172-4b2a-9d3f-f5ae8a5d3b1d` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b1face40-8c5d-4727-9627-1c5a8640d533` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `35b9f44e-b43c-45e1-89e4-6671ed2d8c3a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `8bf8590d-63e5-47d8-afe2-bd4a7ac7ba0f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `99830dcf-24b4-4af7-832f-07781e243f4b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `ac19f11d-3749-4384-a831-40f6a51dc06f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `80eb4dee-8f43-43b9-b751-e63b73290e5b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `c8f6bd29-8edf-4800-ac5b-f4014ca64d03` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `7cdd4eeb-f0aa-461f-ad37-282c2d3414a7` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `6a523ec3-6e80-42a2-9723-1ff462a27fde` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `86c91d74-7060-498b-b9b6-3bfca14fabdb` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `63168211-4258-43bf-94f4-da8bd9ad640a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `0e7aea26-744c-4bb8-b943-c968300b8231` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `fbc65a3b-5042-4a74-87ff-7de9a633a494` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b688969f-8974-4c8d-85cc-e7838ee51e9c` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `306e45e9-b172-4b2a-9d3f-f5ae8a5d3b1d` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b1face40-8c5d-4727-9627-1c5a8640d533` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `35b9f44e-b43c-45e1-89e4-6671ed2d8c3a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `8bf8590d-63e5-47d8-afe2-bd4a7ac7ba0f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `99830dcf-24b4-4af7-832f-07781e243f4b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `ac19f11d-3749-4384-a831-40f6a51dc06f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `80eb4dee-8f43-43b9-b751-e63b73290e5b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `c8f6bd29-8edf-4800-ac5b-f4014ca64d03` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `7cdd4eeb-f0aa-461f-ad37-282c2d3414a7` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `6a523ec3-6e80-42a2-9723-1ff462a27fde` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `86c91d74-7060-498b-b9b6-3bfca14fabdb` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `63168211-4258-43bf-94f4-da8bd9ad640a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `0e7aea26-744c-4bb8-b943-c968300b8231` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `fbc65a3b-5042-4a74-87ff-7de9a633a494` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b688969f-8974-4c8d-85cc-e7838ee51e9c` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `306e45e9-b172-4b2a-9d3f-f5ae8a5d3b1d` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b1face40-8c5d-4727-9627-1c5a8640d533` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `35b9f44e-b43c-45e1-89e4-6671ed2d8c3a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `8bf8590d-63e5-47d8-afe2-bd4a7ac7ba0f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `99830dcf-24b4-4af7-832f-07781e243f4b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `ac19f11d-3749-4384-a831-40f6a51dc06f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `80eb4dee-8f43-43b9-b751-e63b73290e5b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `c8f6bd29-8edf-4800-ac5b-f4014ca64d03` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `7cdd4eeb-f0aa-461f-ad37-282c2d3414a7` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `6a523ec3-6e80-42a2-9723-1ff462a27fde` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `86c91d74-7060-498b-b9b6-3bfca14fabdb` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `63168211-4258-43bf-94f4-da8bd9ad640a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `0e7aea26-744c-4bb8-b943-c968300b8231` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined"
+    ],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/topology -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/topology/cmdb-diff -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "incidents",
+    "theme": "dark",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/incidents-dark-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/incidents -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "alerts",
+    "theme": "dark",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/alerts-dark-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/alerts/rules -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "hosts",
+    "theme": "dark",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/hosts-dark-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/hosts -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "metrics",
+    "theme": "dark",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/metrics-dark-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/metrics/query?metric_name=system.cpu.utilization&host_id=dev-host-01&window=15m -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "logs",
+    "theme": "dark",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/logs-dark-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/logs/query?host_id=dev-host-01&limit=200 -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "connections",
+    "theme": "dark",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/connections-dark-mobile.png",
+    "errors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/connections/sources -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/connections/connectors -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/telemetry/profiles -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/telemetry/targets -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/telemetry/json-endpoints -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/connections/agents/enrollment-tokens -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/connections/agents -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/connections/ai-engine -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/overview -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "admin",
+    "theme": "dark",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/admin-dark-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/resolution/candidates -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "login",
+    "theme": "light",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/login-light-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": []
+  },
+  {
+    "route": "overview",
+    "theme": "light",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/overview-light-desktop.png",
+    "errors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/overview -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "topology",
+    "theme": "light",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/topology-light-desktop.png",
+    "errors": [],
+    "warnings": [
+      "Do not assign mappings to elements without corresponding data (i.e. ele `fbc65a3b-5042-4a74-87ff-7de9a633a494` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b688969f-8974-4c8d-85cc-e7838ee51e9c` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `306e45e9-b172-4b2a-9d3f-f5ae8a5d3b1d` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b1face40-8c5d-4727-9627-1c5a8640d533` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `35b9f44e-b43c-45e1-89e4-6671ed2d8c3a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `8bf8590d-63e5-47d8-afe2-bd4a7ac7ba0f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `99830dcf-24b4-4af7-832f-07781e243f4b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `ac19f11d-3749-4384-a831-40f6a51dc06f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `80eb4dee-8f43-43b9-b751-e63b73290e5b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `c8f6bd29-8edf-4800-ac5b-f4014ca64d03` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `7cdd4eeb-f0aa-461f-ad37-282c2d3414a7` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `6a523ec3-6e80-42a2-9723-1ff462a27fde` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `86c91d74-7060-498b-b9b6-3bfca14fabdb` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `63168211-4258-43bf-94f4-da8bd9ad640a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `0e7aea26-744c-4bb8-b943-c968300b8231` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `fbc65a3b-5042-4a74-87ff-7de9a633a494` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b688969f-8974-4c8d-85cc-e7838ee51e9c` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `306e45e9-b172-4b2a-9d3f-f5ae8a5d3b1d` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b1face40-8c5d-4727-9627-1c5a8640d533` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `35b9f44e-b43c-45e1-89e4-6671ed2d8c3a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `8bf8590d-63e5-47d8-afe2-bd4a7ac7ba0f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `99830dcf-24b4-4af7-832f-07781e243f4b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `ac19f11d-3749-4384-a831-40f6a51dc06f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `80eb4dee-8f43-43b9-b751-e63b73290e5b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `c8f6bd29-8edf-4800-ac5b-f4014ca64d03` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `7cdd4eeb-f0aa-461f-ad37-282c2d3414a7` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `6a523ec3-6e80-42a2-9723-1ff462a27fde` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `86c91d74-7060-498b-b9b6-3bfca14fabdb` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `63168211-4258-43bf-94f4-da8bd9ad640a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `0e7aea26-744c-4bb8-b943-c968300b8231` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `fbc65a3b-5042-4a74-87ff-7de9a633a494` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b688969f-8974-4c8d-85cc-e7838ee51e9c` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `306e45e9-b172-4b2a-9d3f-f5ae8a5d3b1d` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b1face40-8c5d-4727-9627-1c5a8640d533` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `35b9f44e-b43c-45e1-89e4-6671ed2d8c3a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `8bf8590d-63e5-47d8-afe2-bd4a7ac7ba0f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `99830dcf-24b4-4af7-832f-07781e243f4b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `ac19f11d-3749-4384-a831-40f6a51dc06f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `80eb4dee-8f43-43b9-b751-e63b73290e5b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `c8f6bd29-8edf-4800-ac5b-f4014ca64d03` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `7cdd4eeb-f0aa-461f-ad37-282c2d3414a7` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `6a523ec3-6e80-42a2-9723-1ff462a27fde` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `86c91d74-7060-498b-b9b6-3bfca14fabdb` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `63168211-4258-43bf-94f4-da8bd9ad640a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `0e7aea26-744c-4bb8-b943-c968300b8231` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined"
+    ],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/topology -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/topology/cmdb-diff -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "incidents",
+    "theme": "light",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/incidents-light-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/incidents -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "alerts",
+    "theme": "light",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/alerts-light-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/alerts/rules -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "hosts",
+    "theme": "light",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/hosts-light-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/hosts -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "metrics",
+    "theme": "light",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/metrics-light-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/metrics/query?metric_name=system.cpu.utilization&host_id=dev-host-01&window=15m -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "logs",
+    "theme": "light",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/logs-light-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/metrics/stream?metric_name=system.cpu.utilization&host_id=dev-host-01&since=2026-12-06T08%3A09%3A49.564000Z&source=gateway -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/logs/query?host_id=dev-host-01&limit=200 -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "connections",
+    "theme": "light",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/connections-light-desktop.png",
+    "errors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/connections/sources -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/connections/connectors -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/telemetry/profiles -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/telemetry/targets -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/telemetry/json-endpoints -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/connections/agents/enrollment-tokens -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/connections/agents -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/connections/ai-engine -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/overview -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "admin",
+    "theme": "light",
+    "viewport": "desktop",
+    "screenshot": "ui-review/00-baseline/admin-light-desktop.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/resolution/candidates -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "login",
+    "theme": "light",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/login-light-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": []
+  },
+  {
+    "route": "overview",
+    "theme": "light",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/overview-light-mobile.png",
+    "errors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/overview -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "topology",
+    "theme": "light",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/topology-light-mobile.png",
+    "errors": [],
+    "warnings": [
+      "Do not assign mappings to elements without corresponding data (i.e. ele `fbc65a3b-5042-4a74-87ff-7de9a633a494` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b688969f-8974-4c8d-85cc-e7838ee51e9c` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `306e45e9-b172-4b2a-9d3f-f5ae8a5d3b1d` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b1face40-8c5d-4727-9627-1c5a8640d533` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `35b9f44e-b43c-45e1-89e4-6671ed2d8c3a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `8bf8590d-63e5-47d8-afe2-bd4a7ac7ba0f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `99830dcf-24b4-4af7-832f-07781e243f4b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `ac19f11d-3749-4384-a831-40f6a51dc06f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `80eb4dee-8f43-43b9-b751-e63b73290e5b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `c8f6bd29-8edf-4800-ac5b-f4014ca64d03` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `7cdd4eeb-f0aa-461f-ad37-282c2d3414a7` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `6a523ec3-6e80-42a2-9723-1ff462a27fde` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `86c91d74-7060-498b-b9b6-3bfca14fabdb` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `63168211-4258-43bf-94f4-da8bd9ad640a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `0e7aea26-744c-4bb8-b943-c968300b8231` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `fbc65a3b-5042-4a74-87ff-7de9a633a494` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b688969f-8974-4c8d-85cc-e7838ee51e9c` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `306e45e9-b172-4b2a-9d3f-f5ae8a5d3b1d` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b1face40-8c5d-4727-9627-1c5a8640d533` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `35b9f44e-b43c-45e1-89e4-6671ed2d8c3a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `8bf8590d-63e5-47d8-afe2-bd4a7ac7ba0f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `99830dcf-24b4-4af7-832f-07781e243f4b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `ac19f11d-3749-4384-a831-40f6a51dc06f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `80eb4dee-8f43-43b9-b751-e63b73290e5b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `c8f6bd29-8edf-4800-ac5b-f4014ca64d03` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `7cdd4eeb-f0aa-461f-ad37-282c2d3414a7` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `6a523ec3-6e80-42a2-9723-1ff462a27fde` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `86c91d74-7060-498b-b9b6-3bfca14fabdb` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `63168211-4258-43bf-94f4-da8bd9ad640a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `0e7aea26-744c-4bb8-b943-c968300b8231` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `fbc65a3b-5042-4a74-87ff-7de9a633a494` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b688969f-8974-4c8d-85cc-e7838ee51e9c` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `306e45e9-b172-4b2a-9d3f-f5ae8a5d3b1d` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `b1face40-8c5d-4727-9627-1c5a8640d533` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `35b9f44e-b43c-45e1-89e4-6671ed2d8c3a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `8bf8590d-63e5-47d8-afe2-bd4a7ac7ba0f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `99830dcf-24b4-4af7-832f-07781e243f4b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `ac19f11d-3749-4384-a831-40f6a51dc06f` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `80eb4dee-8f43-43b9-b751-e63b73290e5b` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `c8f6bd29-8edf-4800-ac5b-f4014ca64d03` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `7cdd4eeb-f0aa-461f-ad37-282c2d3414a7` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `6a523ec3-6e80-42a2-9723-1ff462a27fde` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `86c91d74-7060-498b-b9b6-3bfca14fabdb` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `63168211-4258-43bf-94f4-da8bd9ad640a` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined",
+      "Do not assign mappings to elements without corresponding data (i.e. ele `0e7aea26-744c-4bb8-b943-c968300b8231` has no mapping for property `label` with data field `label`); try a `[label]` selector to limit scope to elements with `label` defined"
+    ],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/topology -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/topology/cmdb-diff -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "incidents",
+    "theme": "light",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/incidents-light-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/incidents -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "alerts",
+    "theme": "light",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/alerts-light-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/alerts/rules -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "hosts",
+    "theme": "light",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/hosts-light-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/hosts -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "metrics",
+    "theme": "light",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/metrics-light-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/metrics/query?metric_name=system.cpu.utilization&host_id=dev-host-01&window=15m -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "logs",
+    "theme": "light",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/logs-light-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/metrics/stream?metric_name=system.cpu.utilization&host_id=dev-host-01&since=2026-12-06T08%3A10%3A04.566000Z&source=gateway -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/logs/query?host_id=dev-host-01&limit=200 -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "connections",
+    "theme": "light",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/connections-light-mobile.png",
+    "errors": [
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)",
+      "Failed to load resource: the server responded with a status of 404 (Not Found)"
+    ],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/connections/sources -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/connections/connectors -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/telemetry/profiles -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/telemetry/targets -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/telemetry/json-endpoints -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/connections/agents/enrollment-tokens -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/connections/agents -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/connections/ai-engine -> net::ERR_ABORTED",
+      "GET http://localhost:5173/api/v1/overview -> net::ERR_ABORTED"
+    ]
+  },
+  {
+    "route": "admin",
+    "theme": "light",
+    "viewport": "mobile",
+    "screenshot": "ui-review/00-baseline/admin-light-mobile.png",
+    "errors": [],
+    "warnings": [],
+    "failedRequests": [
+      "GET http://localhost:5173/api/v1/resolution/candidates -> net::ERR_ABORTED"
+    ]
+  }
+]

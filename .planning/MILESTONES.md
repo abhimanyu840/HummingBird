@@ -1,5 +1,18 @@
 # Milestones
 
+## v2.2 Universal Telemetry Ingestion & Custom JSON (Shipped: 2026-12-06)
+
+**Phases completed:** 4 phases (Phases 12–15 in `ai-workspace/plans/hummingbird-v2.2-universal-telemetry-plan.md`)
+**Scope:** Vendor-agnostic REST/Redfish/JSON polling, declarative GJSON + `cel-go` mapping profiles, universal `POST /api/v1/ingest/json` push gateway, connect-time SSRF defense, and zero-dependency Rust host agent `local-json` loopback puller.
+
+**Key accomplishments:**
+- Added Postgres `00006_universal_telemetry.sql` (`FORCE ROW LEVEL SECURITY` on `tenant_id`), FastAPI `/api/v1/telemetry/*` CRUD + dry-run test sandbox, and 5 starter vendor presets (Redfish, Hitachi Ops Center, NetApp ONTAP, Cisco/Arista, Brocade FOS).
+- Built shared Go `mapper/` (`tidwall/gjson` + sandboxed `cel.dev/cel-go` with `cel.CostLimit(10_000)` + `16`-label/`128`-byte budget) and `gateway/internal/jsoningest` (`POST /api/v1/ingest/json` & `/api/v1/ingest/json/{profile_or_slug}`).
+- Built `collectors/internal/restapi` with connect-time SSRF DNS pinning (`SEC-13`), Vault-backed Auth Flow Runner (`session_login` + `401` retry, OAuth2, Basic, Bearer), `offset`/`cursor`/`@odata.nextLink` pagination, Control Plane sync, and mock vendor tests (`CONN-13`).
+- Added opt-in feature-flagged `local-json` loopback (`127.0.0.1`) puller in `agent-metrics` + `agent-core` with zero new Cargo dependencies (`2.75 MiB` release binary, `7.36 MiB` idle RSS).
+
+---
+
 ## v2.1 Agent Power & Optimization (Shipped: 2026-12-06)
 
 **Phases completed:** 4 phases (Phase 1–4 in `ai-workspace/plans/hummingbird-agent-v2-milestone-plan.md`)

@@ -624,3 +624,308 @@ func TestAuditLogsImmutableTrigger(t *testing.T) {
 		t.Fatal("expected DELETE on audit_logs as migrator to fail via trg_audit_logs_immutable, got nil")
 	}
 }
+
+func TestUniversalTelemetryRLS(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	migratorDB := openPostgres(t, "HUMMINGBIRD_PG_MIGRATE_DSN", defaultPGMigrateDSN)
+	appDB := openPostgres(t, "HUMMINGBIRD_PG_APP_DSN", defaultPGAppDSN)
+
+	tenantA := uuid.NewString()
+	tenantB := uuid.NewString()
+	profileA := uuid.NewString()
+	profileB := uuid.NewString()
+	targetB := uuid.NewString()
+	endpointB := uuid.NewString()
+
+	for _, tid := range []string{tenantA, tenantB} {
+		if _, err := migratorDB.ExecContext(ctx, `INSERT INTO tenants (id, name, slug) VALUES ($1, $2, $3)`, tid, "Tenant "+tid[:8], "slug-"+tid[:8]); err != nil {
+			t.Fatalf("insert tenant %s: %v", tid, err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = migratorDB.ExecContext(context.Background(), `DELETE FROM tenants WHERE id IN ($1, $2)`, tenantA, tenantB)
+	})
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO telemetry_mapping_profiles (id, tenant_id, name, vendor_family) VALUES ($1, $2, 'prof-a', 'custom_json'), ($3, $4, 'prof-b', 'redfish')`,
+		profileA, tenantA, profileB, tenantB,
+	); err != nil {
+		t.Fatalf("insert profiles: %v", err)
+	}
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO telemetry_poll_targets (id, tenant_id, site_id, target_id, profile_id, base_url) VALUES ($1, $2, 'dc1', 'array-b', $3, 'https://10.0.0.10')`,
+		targetB, tenantB, profileB,
+	); err != nil {
+		t.Fatalf("insert targetB: %v", err)
+	}
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO json_ingest_endpoints (id, tenant_id, slug, profile_id) VALUES ($1, $2, 'ops-center-b', $3)`,
+		endpointB, tenantB, profileB,
+	); err != nil {
+		t.Fatalf("insert endpointB: %v", err)
+	}
+
+	tx, err := appDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin app tx: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenantA); err != nil {
+		t.Fatalf("set_config tenantA: %v", err)
+	}
+
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM telemetry_mapping_profiles`).Scan(&count); err != nil {
+		t.Fatalf("select profiles as tenantA: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("expected 1 profile visible to tenantA, got %d", count)
+	}
+
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM telemetry_poll_targets`).Scan(&count); err != nil {
+		t.Fatalf("select targets as tenantA: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("expected 0 targets visible to tenantA, got %d", count)
+	}
+
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM json_ingest_endpoints`).Scan(&count); err != nil {
+		t.Fatalf("select endpoints as tenantA: %v", err)
+	}
+	if count != 0 {
+		t.Fatalf("expected 0 json endpoints visible to tenantA, got %d", count)
+	}
+
+	res, err := tx.ExecContext(ctx, `UPDATE telemetry_mapping_profiles SET description = 'hijacked' WHERE id = $1`, profileB)
+	if err != nil {
+		t.Fatalf("cross-tenant update exec: %v", err)
+	}
+	if affected, _ := res.RowsAffected(); affected != 0 {
+		t.Fatalf("expected 0 rows affected on cross-tenant update, got %d", affected)
+	}
+}
+
+func TestSaasConnectionsRLS(t *testing.T) {
+	migratorDB := openPostgres(t, "HUMMINGBIRD_PG_MIGRATE_DSN", defaultPGMigrateDSN)
+	appDB := openPostgres(t, "HUMMINGBIRD_PG_APP_DSN", defaultPGAppDSN)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	saasTables := []string{
+		"data_source_connections",
+		"connector_configs",
+		"agent_enrollment_tokens",
+		"ai_engine_configs",
+	}
+
+	// 1. Unset app.tenant_id must return 0 rows on all 4 Phase 8 tables.
+	for _, table := range saasTables {
+		var count int
+		if err := appDB.QueryRowContext(ctx, `SELECT count(*) FROM `+table).Scan(&count); err != nil {
+			t.Fatalf("select %s without app.tenant_id: %v", table, err)
+		}
+		if count != 0 {
+			t.Fatalf("expected 0 rows in %s when app.tenant_id is unset, got %d", table, count)
+		}
+	}
+
+	// Empty app.tenant_id must reject INSERTs.
+	unsetTx, err := appDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin unset tx: %v", err)
+	}
+	if _, err := unsetTx.ExecContext(ctx, `SELECT set_config('app.tenant_id', $1, true)`, ""); err != nil {
+		_ = unsetTx.Rollback()
+		t.Fatalf("set empty app.tenant_id: %v", err)
+	}
+	if _, err := unsetTx.ExecContext(
+		ctx,
+		`INSERT INTO data_source_connections (id, tenant_id, kind, name, endpoint_url) VALUES ($1, $2, 'clickhouse', 'unset-ch', 'http://10.0.0.5:8123')`,
+		uuid.NewString(), uuid.NewString(),
+	); err == nil {
+		_ = unsetTx.Rollback()
+		t.Fatal("expected RLS error on data_source_connections INSERT when app.tenant_id is empty, got nil")
+	}
+	_ = unsetTx.Rollback()
+
+	// 2. Seed Tenant A and Tenant B rows across all 4 tables.
+	tenantA := uuid.NewString()
+	tenantB := uuid.NewString()
+	dsA, dsB := uuid.NewString(), uuid.NewString()
+	connA, connB := uuid.NewString(), uuid.NewString()
+	tokA, tokB := uuid.NewString(), uuid.NewString()
+	tokRevoked, tokExpired := uuid.NewString(), uuid.NewString()
+	aiA, aiB := uuid.NewString(), uuid.NewString()
+
+	hashA := "hash-a-" + uuid.NewString()
+	hashB := "hash-b-" + uuid.NewString()
+	hashRevoked := "hash-revoked-" + uuid.NewString()
+	hashExpired := "hash-expired-" + uuid.NewString()
+
+	t.Cleanup(func() {
+		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanCancel()
+		_, _ = migratorDB.ExecContext(cleanCtx, `DELETE FROM tenants WHERE id IN ($1, $2)`, tenantA, tenantB)
+	})
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO tenants (id, name, slug) VALUES ($1, $2, $3), ($4, $5, $6)`,
+		tenantA, "Phase8 Tenant A", "p8-tenant-a-"+tenantA[:8],
+		tenantB, "Phase8 Tenant B", "p8-tenant-b-"+tenantB[:8],
+	); err != nil {
+		t.Fatalf("migrator insert tenants: %v", err)
+	}
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO data_source_connections (id, tenant_id, kind, name, endpoint_url, secret_ref) VALUES
+		 ($1, $2, 'clickhouse', 'ch-a', 'https://ch-a.example.com:8443', 'prod/ch'),
+		 ($3, $4, 'clickhouse', 'ch-b', 'https://ch-b.example.com:8443', 'prod/ch')`,
+		dsA, tenantA, dsB, tenantB,
+	); err != nil {
+		t.Fatalf("migrator insert data_source_connections: %v", err)
+	}
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO connector_configs (id, tenant_id, kind, name, base_url, secret_ref) VALUES
+		 ($1, $2, 'servicenow', 'sn-a', 'https://sn-a.example.com', 'prod/sn'),
+		 ($3, $4, 'servicenow', 'sn-b', 'https://sn-b.example.com', 'prod/sn')`,
+		connA, tenantA, connB, tenantB,
+	); err != nil {
+		t.Fatalf("migrator insert connector_configs: %v", err)
+	}
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO agent_enrollment_tokens (id, tenant_id, token_hash, os_target, expires_at) VALUES
+		 ($1, $2, $3, 'linux_amd64', now() + interval '15 minutes'),
+		 ($4, $5, $6, 'windows_amd64', now() + interval '15 minutes')`,
+		tokA, tenantA, hashA, tokB, tenantB, hashB,
+	); err != nil {
+		t.Fatalf("migrator insert agent_enrollment_tokens: %v", err)
+	}
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO agent_enrollment_tokens (id, tenant_id, token_hash, os_target, expires_at, revoked_at) VALUES
+		 ($1, $2, $3, 'linux_amd64', now() + interval '15 minutes', now())`,
+		tokRevoked, tenantA, hashRevoked,
+	); err != nil {
+		t.Fatalf("migrator insert revoked token: %v", err)
+	}
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO agent_enrollment_tokens (id, tenant_id, token_hash, os_target, created_at, expires_at) VALUES
+		 ($1, $2, $3, 'linux_arm64', now() - interval '2 hours', now() - interval '1 hour')`,
+		tokExpired, tenantA, hashExpired,
+	); err != nil {
+		t.Fatalf("migrator insert expired token: %v", err)
+	}
+
+	if _, err := migratorDB.ExecContext(ctx,
+		`INSERT INTO ai_engine_configs (id, tenant_id, provider, endpoint_url, model_name) VALUES
+		 ($1, $2, 'vllm', 'https://llm-a.example.com', 'llama3'),
+		 ($3, $4, 'ollama', 'https://llm-b.example.com', 'qwen2')`,
+		aiA, tenantA, aiB, tenantB,
+	); err != nil {
+		t.Fatalf("migrator insert ai_engine_configs: %v", err)
+	}
+
+	// 3. Query as appDB under Tenant A and assert cross-tenant isolation.
+	tx, err := appDB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin app tx: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `SELECT set_config('app.tenant_id', $1, true)`, tenantA); err != nil {
+		t.Fatalf("set_config tenantA: %v", err)
+	}
+
+	checks := []struct {
+		table string
+		ownID string
+		other string
+	}{
+		{"data_source_connections", dsA, dsB},
+		{"connector_configs", connA, connB},
+		{"agent_enrollment_tokens", tokA, tokB},
+		{"ai_engine_configs", aiA, aiB},
+	}
+
+	for _, c := range checks {
+		var ownCount, leakedCount int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+c.table+` WHERE id = $1`, c.ownID).Scan(&ownCount); err != nil {
+			t.Fatalf("select own %s: %v", c.table, err)
+		}
+		if ownCount != 1 {
+			t.Fatalf("expected Tenant A to see 1 own row in %s, got %d", c.table, ownCount)
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM `+c.table+` WHERE id = $1`, c.other).Scan(&leakedCount); err != nil {
+			t.Fatalf("select other %s: %v", c.table, err)
+		}
+		if leakedCount != 0 {
+			t.Fatalf("cross-tenant leak in %s: Tenant A saw %d Tenant B rows", c.table, leakedCount)
+		}
+	}
+
+	res, err := tx.ExecContext(ctx, `UPDATE data_source_connections SET name = 'pwned' WHERE id = $1`, dsB)
+	if err != nil {
+		t.Fatalf("update tenantB data_source_connections: %v", err)
+	}
+	if n, _ := res.RowsAffected(); n != 0 {
+		t.Fatalf("cross-tenant UPDATE on data_source_connections affected %d rows, want 0", n)
+	}
+
+	res, err = tx.ExecContext(ctx, `DELETE FROM connector_configs WHERE id = $1`, connB)
+	if err != nil {
+		t.Fatalf("delete tenantB connector_configs: %v", err)
+	}
+	if n, _ := res.RowsAffected(); n != 0 {
+		t.Fatalf("cross-tenant DELETE on connector_configs affected %d rows, want 0", n)
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`INSERT INTO ai_engine_configs (id, tenant_id, provider) VALUES ($1, $2, 'template')`,
+		uuid.NewString(), tenantB,
+	); err == nil {
+		t.Fatal("expected RLS error when Tenant A attempts to INSERT ai_engine_configs for Tenant B, got nil")
+	}
+	_ = tx.Rollback()
+
+	// 4. Verify atomic single-use consume_enrollment_token behavior via appDB.
+	var claimedID, claimedTenant, claimedOS string
+	var claimedExp, claimedUsed time.Time
+	if err := appDB.QueryRowContext(ctx,
+		`SELECT token_id, tenant_id, os_target, expires_at, used_at FROM consume_enrollment_token($1, $2)`,
+		hashA, "host-a-01",
+	).Scan(&claimedID, &claimedTenant, &claimedOS, &claimedExp, &claimedUsed); err != nil {
+		t.Fatalf("consume valid token: %v", err)
+	}
+	if claimedID != tokA || claimedTenant != tenantA || claimedOS != "linux_amd64" {
+		t.Fatalf("unexpected claimed token metadata: id=%s tenant=%s os=%s", claimedID, claimedTenant, claimedOS)
+	}
+
+	// Second consume of the same token must return sql.ErrNoRows.
+	var dummy string
+	if err := appDB.QueryRowContext(ctx,
+		`SELECT token_id FROM consume_enrollment_token($1, $2)`,
+		hashA, "host-a-02",
+	).Scan(&dummy); err != sql.ErrNoRows {
+		t.Fatalf("expected sql.ErrNoRows on replay of consumed token, got %v", err)
+	}
+
+	// Revoked and expired tokens must also return sql.ErrNoRows.
+	if err := appDB.QueryRowContext(ctx,
+		`SELECT token_id FROM consume_enrollment_token($1, $2)`,
+		hashRevoked, "host-revoked",
+	).Scan(&dummy); err != sql.ErrNoRows {
+		t.Fatalf("expected sql.ErrNoRows on revoked token, got %v", err)
+	}
+	if err := appDB.QueryRowContext(ctx,
+		`SELECT token_id FROM consume_enrollment_token($1, $2)`,
+		hashExpired, "host-expired",
+	).Scan(&dummy); err != sql.ErrNoRows {
+		t.Fatalf("expected sql.ErrNoRows on expired token, got %v", err)
+	}
+}

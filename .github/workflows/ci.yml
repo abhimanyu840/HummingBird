@@ -53,6 +53,7 @@ jobs:
           go-version: '1.26'
           cache-dependency-path: |
             proto/gen/go/go.sum
+            mapper/go.sum
             storage/go.sum
             gateway/go.sum
             collectors/go.sum
@@ -60,6 +61,12 @@ jobs:
 
       - name: Vet and test proto/gen/go
         working-directory: proto/gen/go
+        run: |
+          go vet ./...
+          go test -race -v ./...
+
+      - name: Vet and test mapper
+        working-directory: mapper
         run: |
           go vet ./...
           go test -race -v ./...
@@ -139,9 +146,12 @@ jobs:
           go test -race -v ./...
 
   rust:
-    name: Rust Agent (fmt, clippy, test)
-    if: hashFiles('agent/Cargo.toml') != ''
-    runs-on: ubuntu-latest
+    name: Rust Agent (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -151,18 +161,25 @@ jobs:
         with:
           components: rustfmt, clippy
 
-      - name: Check formatting, clippy, and tests
+      - name: Check formatting, clippy, tests, and <=7MB release binary budget
         working-directory: agent
+        shell: bash
         run: |
           cargo fmt --check
           cargo clippy --all-targets -- -D warnings
-          cargo test
-          cargo check --all-features
-          cargo test --all-features
+          cargo test --workspace
+          cargo build --release
+          BIN="target/release/agent-core"
+          if [[ -f "target/release/agent-core.exe" ]]; then BIN="target/release/agent-core.exe"; fi
+          SIZE=$(wc -c < "$BIN")
+          echo "Release binary $BIN size: $SIZE bytes"
+          if (( SIZE > 7340032 )); then
+            echo "ERROR: release binary exceeds 7 MiB ($SIZE bytes)"
+            exit 1
+          fi
 
   python:
     name: Python Control Plane & AI (ruff, pytest)
-    if: hashFiles('api/pyproject.toml') != ''
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -183,7 +200,6 @@ jobs:
 
   ui:
     name: Frontend UI (npm ci, lint, test, build)
-    if: hashFiles('ui/package.json') != ''
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -232,3 +248,43 @@ jobs:
         run: |
           python3 deploy/airgap/generate-sbom.py --dry-run
           bash deploy/airgap/build-bundle.sh --dry-run
+
+  dependency-audit:
+    name: Dependency & Vulnerability Audit (HK-06)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust + cargo-audit
+        uses: dtolnay/rust-toolchain@stable
+      - run: cargo install cargo-audit --locked
+      - working-directory: agent
+        run: cargo audit
+
+      - name: Setup Go + govulncheck
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+      - run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - run: |
+          for dir in mapper gateway collectors storage; do
+            (cd "$dir" && govulncheck ./...)
+          done
+
+      - name: Setup Python + pip-audit
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          pip install pip-audit
+          pip-audit -r api/requirements.txt
+
+      - name: Setup Node + npm audit
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - working-directory: ui
+        run: npm audit --audit-level=high

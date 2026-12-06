@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
+use ring::signature::{UnparsedPublicKey, ED25519};
 use tokio::process::Command;
 
 #[derive(Debug, Clone)]
@@ -28,6 +29,7 @@ pub enum CheckError {
     Io(std::io::Error),
     TimedOut(u64),
     Wasm(String),
+    InvalidSignature,
 }
 
 impl fmt::Display for CheckError {
@@ -39,6 +41,7 @@ impl fmt::Display for CheckError {
             Self::Io(err) => write!(f, "check execution error: {err}"),
             Self::TimedOut(ms) => write!(f, "check timed out after {ms} ms"),
             Self::Wasm(msg) => write!(f, "wasm check error: {msg}"),
+            Self::InvalidSignature => write!(f, "check manifest ed25519 signature invalid"),
         }
     }
 }
@@ -49,6 +52,27 @@ impl From<std::io::Error> for CheckError {
     fn from(err: std::io::Error) -> Self {
         Self::Io(err)
     }
+}
+
+pub fn verify_check_signature(
+    public_key_bytes: &[u8; 32],
+    manifest_bytes: &[u8],
+    signature_bytes: &[u8],
+) -> Result<(), CheckError> {
+    let key = UnparsedPublicKey::new(&ED25519, public_key_bytes);
+    key.verify(manifest_bytes, signature_bytes)
+        .map_err(|_| CheckError::InvalidSignature)
+}
+
+pub async fn run_signed_external_check(
+    public_key_bytes: &[u8; 32],
+    manifest_bytes: &[u8],
+    signature_bytes: &[u8],
+    cfg: &ExternalCheckConfig,
+    allowlist: &[PathBuf],
+) -> Result<CheckOutput, CheckError> {
+    verify_check_signature(public_key_bytes, manifest_bytes, signature_bytes)?;
+    run_external_check(cfg, allowlist).await
 }
 
 pub async fn run_external_check(
@@ -92,6 +116,18 @@ pub async fn run_external_check(
         stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
         stderr: String::from_utf8_lossy(&stderr_bytes).into_owned(),
     })
+}
+
+#[cfg(feature = "wasm-checks")]
+pub fn run_signed_wasm_check(
+    public_key_bytes: &[u8; 32],
+    wasm_bytes: &[u8],
+    signature_bytes: &[u8],
+    func_name: &str,
+    fuel_limit: u64,
+) -> Result<i32, CheckError> {
+    verify_check_signature(public_key_bytes, wasm_bytes, signature_bytes)?;
+    run_wasm_check(wasm_bytes, func_name, fuel_limit)
 }
 
 #[cfg(feature = "wasm-checks")]
@@ -210,5 +246,54 @@ mod tests {
         ];
         let code = run_wasm_check(wasm, "check", 10_000).expect("wasm check passes");
         assert_eq!(code, 42);
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn signed_check_rejects_tampered_and_accepts_valid_manifest() {
+        use ring::rand::SystemRandom;
+        use ring::signature::{Ed25519KeyPair, KeyPair};
+
+        let rng = SystemRandom::new();
+        let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).expect("pkcs8");
+        let kp = Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).expect("keypair");
+        let mut pubkey = [0u8; 32];
+        pubkey.copy_from_slice(kp.public_key().as_ref());
+
+        let manifest = br#"{"program":"echo","args":["ok"]}"#;
+        let sig = kp.sign(manifest);
+
+        #[cfg(windows)]
+        let (prog, ok_args) = (
+            PathBuf::from(r"C:\Windows\System32\cmd.exe"),
+            vec!["/C".to_owned(), "echo".to_owned(), "ok".to_owned()],
+        );
+        #[cfg(not(windows))]
+        let (prog, ok_args) = (
+            PathBuf::from("/bin/sh"),
+            vec!["-c".to_owned(), "echo ok".to_owned()],
+        );
+        let allowlist = vec![prog.clone()];
+        let cfg = ExternalCheckConfig {
+            program: prog,
+            args: ok_args,
+            timeout_ms: 2000,
+            max_output_bytes: 256,
+        };
+
+        let ok = run_signed_external_check(&pubkey, manifest, sig.as_ref(), &cfg, &allowlist)
+            .await
+            .expect("valid signature must execute");
+        assert_eq!(ok.exit_code, 0);
+
+        let err = run_signed_external_check(
+            &pubkey,
+            br#"{"program":"rm","args":["-rf"]}"#,
+            sig.as_ref(),
+            &cfg,
+            &allowlist,
+        )
+        .await
+        .expect_err("tampered manifest must fail signature check");
+        assert!(matches!(err, CheckError::InvalidSignature));
     }
 }

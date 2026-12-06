@@ -3,6 +3,10 @@ name = "agent-metrics"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+default = []
+local-json = []
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",

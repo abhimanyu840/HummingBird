@@ -32,6 +32,8 @@ build/
 *.sqlite-wal
 *.sqlite-shm
 *.db
+*.db-shm
+*.db-wal
 
 # Generated dev PKI certs
 deploy/certs/

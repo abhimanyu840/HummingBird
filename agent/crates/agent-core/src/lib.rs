@@ -93,6 +93,7 @@ pub struct AgentConfig {
     pub log_paths: Vec<PathBuf>,
     pub allowed_log_roots: Vec<PathBuf>,
     pub health_check: bool,
+    pub unsafe_dev_lab_db_sink: bool,
     pub outputs: OutputConfig,
 }
 
@@ -134,6 +135,9 @@ impl AgentConfig {
             log_paths: env_paths("HUMMINGBIRD_LOG_PATHS"),
             allowed_log_roots: env_paths("HUMMINGBIRD_ALLOWED_LOG_ROOTS"),
             health_check: false,
+            unsafe_dev_lab_db_sink: std::env::var("HUMMINGBIRD_UNSAFE_DEV_LAB_DB_SINK")
+                .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+                .unwrap_or(false),
             outputs: OutputConfig {
                 enabled: env_list("HUMMINGBIRD_OUTPUTS", &["native-grpc"]),
                 file_path: PathBuf::from(env_or(
@@ -232,6 +236,9 @@ impl AgentConfig {
                 }
                 "--health-check" => {
                     cfg.health_check = true;
+                }
+                "--unsafe-dev-lab-db-sink" => {
+                    cfg.unsafe_dev_lab_db_sink = true;
                 }
                 "--outputs" => {
                     if let Some(val) = args.next() {

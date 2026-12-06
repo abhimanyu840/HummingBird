@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use agent_buffer::{BoundedSqliteBuffer, BufferConfig};
 use agent_core::{run_log_tail_once_for, run_once_multi, updater, AgentConfig, TickError};
 use agent_logs::{LogTailer, LogTailerConfig};
-use agent_metrics::{self_rss_bytes, SysinfoSource};
+#[cfg(feature = "local-json")]
+use agent_metrics::local_json::{CombinedMetricsSource, LocalJsonSource};
+use agent_metrics::{self_rss_bytes, MetricsSource, SysinfoSource};
 use agent_transport::OutputSink;
 #[cfg(feature = "clickhouse-http")]
 use agent_transport::{ClickHouseHttpConfig, ClickHouseHttpSink};
@@ -209,19 +211,59 @@ fn build_sinks(config: &AgentConfig) -> Vec<Box<dyn OutputSink>> {
     sinks
 }
 
+fn validate_dev_lab_sinks(config: &AgentConfig) -> Result<(), String> {
+    let uses_direct_db = config
+        .outputs
+        .enabled
+        .iter()
+        .any(|m| m == "clickhouse-http" || m == "postgres");
+    if !uses_direct_db {
+        return Ok(());
+    }
+    if cfg!(not(debug_assertions)) {
+        return Err(
+            "SEC-11: direct DB sinks (clickhouse-http/postgres) are forbidden in release builds"
+                .to_owned(),
+        );
+    }
+    if !config.unsafe_dev_lab_db_sink {
+        return Err(
+            "SEC-11: direct DB sinks require --unsafe-dev-lab-db-sink (or HUMMINGBIRD_UNSAFE_DEV_LAB_DB_SINK=1) in dev-lab builds"
+                .to_owned(),
+        );
+    }
+    Ok(())
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = AgentConfig::from_env_and_args();
     if config.health_check {
         return Ok(());
     }
+    validate_dev_lab_sinks(&config)?;
 
     if let Ok(exe_path) = std::env::current_exe() {
         let _ = updater::cleanup_old_binary(&exe_path);
     }
 
+    #[cfg(not(feature = "local-json"))]
     let mut metrics =
         SysinfoSource::new().with_process_interval_ticks(config.process_interval_ticks);
+    #[cfg(feature = "local-json")]
+    let mut metrics = {
+        let sysinfo =
+            SysinfoSource::new().with_process_interval_ticks(config.process_interval_ticks);
+        let urls: Vec<String> = std::env::var("HUMMINGBIRD_LOCAL_JSON_URLS")
+            .unwrap_or_default()
+            .split(',')
+            .map(|s| s.trim().to_owned())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let local_src = LocalJsonSource::from_urls(&urls)
+            .map_err(|e| format!("invalid HUMMINGBIRD_LOCAL_JSON_URLS: {e}"))?;
+        CombinedMetricsSource::new(sysinfo, local_src)
+    };
     let mut buffer = BoundedSqliteBuffer::open(&config.buffer_path, BufferConfig::default())?;
     let mut sinks = build_sinks(&config);
     let mut poller = RemoteConfigPoller::new(&config);
@@ -249,9 +291,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-async fn run_agent_loop(
+async fn run_agent_loop<M: MetricsSource>(
     config: &AgentConfig,
-    metrics: &mut SysinfoSource,
+    metrics: &mut M,
     tailer: Option<&LogTailer>,
     buffer: &mut BoundedSqliteBuffer,
     sinks: &mut [Box<dyn OutputSink>],

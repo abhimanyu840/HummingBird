@@ -50,6 +50,7 @@ dependencies = [
  "prost",
  "prost-types",
  "protox",
+ "ring",
  "rskafka",
  "rustls",
  "rustls-pki-types",

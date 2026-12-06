@@ -1,5 +1,8 @@
 use std::fmt::Write as _;
+use std::num::NonZeroU32;
 
+use ring::rand::{SecureRandom, SystemRandom};
+use ring::{digest, hmac, pbkdf2};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
@@ -275,6 +278,7 @@ async fn execute_simple_query(dsn: &ParsedDsn, sql: &str) -> Result<(), String> 
         .map_err(|err| err.to_string())?;
 
     // Authentication loop until ReadyForQuery ('Z').
+    let mut scram_state: Option<ScramClientState> = None;
     loop {
         let (tag, payload) = read_backend_message(&mut stream).await?;
         match tag {
@@ -290,16 +294,49 @@ async fn execute_simple_query(dsn: &ParsedDsn, sql: &str) -> Result<(), String> 
                         stream.write_all(&pw).await.map_err(|err| err.to_string())?;
                     }
                     5 => {
-                        if payload.len() < 8 {
-                            return Err("missing MD5 salt from postgres".to_owned());
+                        return Err(
+                            "SEC-12: MD5 postgres authentication is disabled; use SCRAM-SHA-256"
+                                .to_owned(),
+                        );
+                    }
+                    10 => {
+                        // AuthenticationSASL: mechanism list ends with empty string
+                        let mechs = String::from_utf8_lossy(&payload[4..]);
+                        if !mechs.split('\0').any(|m| m == "SCRAM-SHA-256") {
+                            return Err(format!(
+                                "postgres server does not offer SCRAM-SHA-256: {mechs}"
+                            ));
                         }
-                        let salt: [u8; 4] = [payload[4], payload[5], payload[6], payload[7]];
-                        let md5_pw = encode_md5_password(&dsn.user, &dsn.password, &salt);
-                        let msg = encode_password_message(md5_pw.as_bytes());
+                        let state = ScramClientState::new(&dsn.user, &dsn.password)?;
+                        let initial = state.client_first_message();
+                        let frame =
+                            encode_sasl_initial_response("SCRAM-SHA-256", initial.as_bytes());
+                        scram_state = Some(state);
                         stream
-                            .write_all(&msg)
+                            .write_all(&frame)
                             .await
                             .map_err(|err| err.to_string())?;
+                    }
+                    11 => {
+                        // AuthenticationSASLContinue
+                        let server_first = String::from_utf8_lossy(&payload[4..]).into_owned();
+                        let state = scram_state
+                            .as_mut()
+                            .ok_or_else(|| "unexpected SASLContinue".to_owned())?;
+                        let client_final = state.process_server_first(&server_first)?;
+                        let frame = encode_sasl_response(client_final.as_bytes());
+                        stream
+                            .write_all(&frame)
+                            .await
+                            .map_err(|err| err.to_string())?;
+                    }
+                    12 => {
+                        // AuthenticationSASLFinal
+                        let server_final = String::from_utf8_lossy(&payload[4..]).into_owned();
+                        let state = scram_state
+                            .as_ref()
+                            .ok_or_else(|| "unexpected SASLFinal".to_owned())?;
+                        state.verify_server_final(&server_final)?;
                     }
                     other => {
                         return Err(format!("unsupported postgres auth method: {other}"));
@@ -384,6 +421,28 @@ fn encode_password_message(secret: &[u8]) -> Vec<u8> {
     frame
 }
 
+fn encode_sasl_initial_response(mech: &str, data: &[u8]) -> Vec<u8> {
+    let body_len = mech.len() + 1 + 4 + data.len();
+    let total_len = (body_len + 4) as u32;
+    let mut frame = Vec::with_capacity(body_len + 5);
+    frame.push(b'p');
+    frame.extend_from_slice(&total_len.to_be_bytes());
+    frame.extend_from_slice(mech.as_bytes());
+    frame.push(0);
+    frame.extend_from_slice(&(data.len() as i32).to_be_bytes());
+    frame.extend_from_slice(data);
+    frame
+}
+
+fn encode_sasl_response(data: &[u8]) -> Vec<u8> {
+    let total_len = (data.len() + 4) as u32;
+    let mut frame = Vec::with_capacity(data.len() + 5);
+    frame.push(b'p');
+    frame.extend_from_slice(&total_len.to_be_bytes());
+    frame.extend_from_slice(data);
+    frame
+}
+
 fn encode_query_message(sql: &str) -> Vec<u8> {
     let len = (sql.len() + 5) as u32;
     let mut frame = Vec::with_capacity(sql.len() + 6);
@@ -418,151 +477,185 @@ fn extract_pg_error(payload: &[u8]) -> String {
     "postgres error".to_owned()
 }
 
-pub fn encode_md5_password(user: &str, password: &str, salt: &[u8; 4]) -> String {
-    let mut inner_in = Vec::with_capacity(password.len() + user.len());
-    inner_in.extend_from_slice(password.as_bytes());
-    inner_in.extend_from_slice(user.as_bytes());
-    let inner_hex = md5_hex(&inner_in);
-
-    let mut outer_in = Vec::with_capacity(36);
-    outer_in.extend_from_slice(inner_hex.as_bytes());
-    outer_in.extend_from_slice(salt);
-    let outer_hex = md5_hex(&outer_in);
-    format!("md5{outer_hex}")
+struct ScramClientState {
+    user: String,
+    password: String,
+    client_nonce: String,
+    client_first_bare: String,
+    expected_server_signature: Option<Vec<u8>>,
 }
 
-fn md5_hex(data: &[u8]) -> String {
-    const S: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5,
-        9, 14, 20, 5, 9, 14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10,
-        15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
-    ];
-    const K: [u32; 64] = [
-        0xd76a_a478,
-        0xe8c7_b756,
-        0x2420_70db,
-        0xc1bd_ceee,
-        0xf57c_0faf,
-        0x4787_c62a,
-        0xa830_4613,
-        0xfd46_9501,
-        0x6980_98d8,
-        0x8b44_f7af,
-        0xffff_5bb1,
-        0x895c_d7be,
-        0x6b90_1122,
-        0xfd98_7193,
-        0xa679_438e,
-        0x49b4_0821,
-        0xf61e_2562,
-        0xc040_b340,
-        0x265e_5a51,
-        0xe9b6_c7aa,
-        0xd62f_105d,
-        0x0244_1453,
-        0xd8a1_e681,
-        0xe7d3_fbc8,
-        0x21e1_cde6,
-        0xc337_07d6,
-        0xf4d5_0d87,
-        0x455a_14ed,
-        0xa9e3_e905,
-        0xfcef_a3f8,
-        0x676f_02d9,
-        0x8d2a_4c8a,
-        0xfffa_3942,
-        0x8771_f681,
-        0x6d9d_6122,
-        0xfde5_380c,
-        0xa4be_ea44,
-        0x4bde_cfa9,
-        0xf6bb_4b60,
-        0xbebf_bc70,
-        0x289b_7ec6,
-        0xeaa1_27fa,
-        0xd4ef_3085,
-        0x0488_1d05,
-        0xd9d4_d039,
-        0xe6db_99e5,
-        0x1fa2_7cf8,
-        0xc4ac_5665,
-        0xf429_2244,
-        0x432a_ff97,
-        0xab94_23a7,
-        0xfc93_a039,
-        0x655b_59c3,
-        0x8f0c_cc92,
-        0xffef_f47d,
-        0x8584_5dd1,
-        0x6fa8_7e4f,
-        0xfe2c_e6e0,
-        0xa301_4314,
-        0x4e08_11a1,
-        0xf753_7e82,
-        0xbd3a_f235,
-        0x2ad7_d2bb,
-        0xeb86_d391,
-    ];
-
-    let mut a0: u32 = 0x6745_2301;
-    let mut b0: u32 = 0xefcd_ab89;
-    let mut c0: u32 = 0x98ba_dcfe;
-    let mut d0: u32 = 0x1032_5476;
-
-    let bit_len = (data.len() as u64).saturating_mul(8);
-    let mut padded = data.to_vec();
-    padded.push(0x80);
-    while (padded.len() % 64) != 56 {
-        padded.push(0);
+impl ScramClientState {
+    fn new(user: &str, password: &str) -> Result<Self, String> {
+        let mut nonce_bytes = [0u8; 18];
+        SystemRandom::new()
+            .fill(&mut nonce_bytes)
+            .map_err(|_| "SCRAM nonce RNG failed".to_owned())?;
+        let client_nonce = b64_encode(&nonce_bytes);
+        let safe_user = user.replace('=', "=3D").replace(',', "=2C");
+        let client_first_bare = format!("n={safe_user},r={client_nonce}");
+        Ok(Self {
+            user: user.to_owned(),
+            password: password.to_owned(),
+            client_nonce,
+            client_first_bare,
+            expected_server_signature: None,
+        })
     }
-    padded.extend_from_slice(&bit_len.to_le_bytes());
 
-    for chunk in padded.chunks_exact(64) {
-        let mut m = [0u32; 16];
-        for i in 0..16 {
-            m[i] = u32::from_le_bytes([
-                chunk[i * 4],
-                chunk[i * 4 + 1],
-                chunk[i * 4 + 2],
-                chunk[i * 4 + 3],
-            ]);
+    fn client_first_message(&self) -> String {
+        format!("n,,{}", self.client_first_bare)
+    }
+
+    fn process_server_first(&mut self, server_first: &str) -> Result<String, String> {
+        let mut server_nonce = "";
+        let mut salt_b64 = "";
+        let mut iterations: u32 = 0;
+
+        for part in server_first.split(',') {
+            if let Some(v) = part.strip_prefix("r=") {
+                server_nonce = v;
+            } else if let Some(v) = part.strip_prefix("s=") {
+                salt_b64 = v;
+            } else if let Some(v) = part.strip_prefix("i=") {
+                iterations = v
+                    .parse::<u32>()
+                    .map_err(|_| "invalid SCRAM iteration count".to_owned())?;
+            }
         }
-        let (mut a, mut b, mut c, mut d) = (a0, b0, c0, d0);
-        for i in 0..64 {
-            let (f, g) = match i {
-                0..=15 => ((b & c) | ((!b) & d), i),
-                16..=31 => ((d & b) | ((!d) & c), (5 * i + 1) % 16),
-                32..=47 => (b ^ c ^ d, (3 * i + 5) % 16),
-                _ => (c ^ (b | (!d)), (7 * i) % 16),
-            };
-            let temp = d;
-            d = c;
-            c = b;
-            b = b.wrapping_add(
-                a.wrapping_add(f)
-                    .wrapping_add(K[i])
-                    .wrapping_add(m[g])
-                    .rotate_left(S[i]),
-            );
-            a = temp;
+
+        if !server_nonce.starts_with(&self.client_nonce)
+            || server_nonce.len() <= self.client_nonce.len()
+        {
+            return Err("invalid SCRAM server nonce".to_owned());
         }
-        a0 = a0.wrapping_add(a);
-        b0 = b0.wrapping_add(b);
-        c0 = c0.wrapping_add(c);
-        d0 = d0.wrapping_add(d);
+        let iter_nz =
+            NonZeroU32::new(iterations).ok_or_else(|| "SCRAM iterations must be > 0".to_owned())?;
+        let salt = b64_decode(salt_b64)?;
+
+        let mut salted_pw = [0u8; 32];
+        pbkdf2::derive(
+            pbkdf2::PBKDF2_HMAC_SHA256,
+            iter_nz,
+            &salt,
+            self.password.as_bytes(),
+            &mut salted_pw,
+        );
+
+        let client_key = hmac::sign(
+            &hmac::Key::new(hmac::HMAC_SHA256, &salted_pw),
+            b"Client Key",
+        );
+        let stored_key = digest::digest(&digest::SHA256, client_key.as_ref());
+
+        let client_final_without_proof = format!("c=biws,r={server_nonce}");
+        let auth_message = format!(
+            "{},{server_first},{client_final_without_proof}",
+            self.client_first_bare
+        );
+
+        let client_sig = hmac::sign(
+            &hmac::Key::new(hmac::HMAC_SHA256, stored_key.as_ref()),
+            auth_message.as_bytes(),
+        );
+        let mut client_proof = [0u8; 32];
+        for (i, (k, s)) in client_key
+            .as_ref()
+            .iter()
+            .zip(client_sig.as_ref().iter())
+            .enumerate()
+        {
+            client_proof[i] = k ^ s;
+        }
+
+        let server_key = hmac::sign(
+            &hmac::Key::new(hmac::HMAC_SHA256, &salted_pw),
+            b"Server Key",
+        );
+        let server_sig = hmac::sign(
+            &hmac::Key::new(hmac::HMAC_SHA256, server_key.as_ref()),
+            auth_message.as_bytes(),
+        );
+        self.expected_server_signature = Some(server_sig.as_ref().to_vec());
+
+        let _ = &self.user;
+        Ok(format!(
+            "{client_final_without_proof},p={}",
+            b64_encode(&client_proof)
+        ))
     }
 
-    let mut digest = [0u8; 16];
-    digest[0..4].copy_from_slice(&a0.to_le_bytes());
-    digest[4..8].copy_from_slice(&b0.to_le_bytes());
-    digest[8..12].copy_from_slice(&c0.to_le_bytes());
-    digest[12..16].copy_from_slice(&d0.to_le_bytes());
-
-    let mut hex = String::with_capacity(32);
-    for b in digest {
-        let _ = write!(hex, "{b:02x}");
+    fn verify_server_final(&self, server_final: &str) -> Result<(), String> {
+        let expected = self
+            .expected_server_signature
+            .as_ref()
+            .ok_or_else(|| "missing expected SCRAM server signature".to_owned())?;
+        let verifier_b64 = server_final
+            .strip_prefix("v=")
+            .ok_or_else(|| "missing SCRAM server verifier".to_owned())?;
+        let actual = b64_decode(verifier_b64)?;
+        if actual != *expected {
+            return Err("SCRAM-SHA-256 server signature mismatch".to_owned());
+        }
+        Ok(())
     }
-    hex
+}
+
+fn b64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(input.len().div_ceil(3) * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let triple = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((triple >> 18) & 0x3f) as usize] as char);
+        out.push(TABLE[((triple >> 12) & 0x3f) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((triple >> 6) & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(triple & 0x3f) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn b64_decode(input: &str) -> Result<Vec<u8>, String> {
+    let bytes = input.trim().as_bytes();
+    if !bytes.len().is_multiple_of(4) {
+        return Err("invalid base64 length".to_owned());
+    }
+    let val = |c: u8| -> Result<u32, String> {
+        match c {
+            b'A'..=b'Z' => Ok((c - b'A') as u32),
+            b'a'..=b'z' => Ok((c - b'a' + 26) as u32),
+            b'0'..=b'9' => Ok((c - b'0' + 52) as u32),
+            b'+' => Ok(62),
+            b'/' => Ok(63),
+            _ => Err(format!("invalid base64 byte: {c}")),
+        }
+    };
+    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
+    for chunk in bytes.chunks_exact(4) {
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        let c = if chunk[2] == b'=' { 0 } else { val(chunk[2])? };
+        let d = if chunk[3] == b'=' { 0 } else { val(chunk[3])? };
+        let triple = (a << 18) | (b << 12) | (c << 6) | d;
+        out.push(((triple >> 16) & 0xff) as u8);
+        if chunk[2] != b'=' {
+            out.push(((triple >> 8) & 0xff) as u8);
+        }
+        if chunk[3] != b'=' {
+            out.push((triple & 0xff) as u8);
+        }
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -574,55 +667,128 @@ mod tests {
     use tokio::net::TcpListener;
 
     #[test]
-    fn md5_password_matches_rfc_vector() {
-        // RFC 1321 MD5("") = d41d8cd98f00b204e9800998ecf8427e
-        assert_eq!(md5_hex(b""), "d41d8cd98f00b204e9800998ecf8427e");
-        let pw = encode_md5_password("postgres", "secret", &[1, 2, 3, 4]);
-        assert!(pw.starts_with("md5"));
-        assert_eq!(pw.len(), 35);
+    fn scram_sha256_client_proof_and_server_verifier_roundtrip() {
+        let mut state = ScramClientState::new("hb", "pw").expect("scram state");
+        let first = state.client_first_message();
+        assert!(first.starts_with("n,,n=hb,r="));
+        let client_nonce = state.client_nonce.clone();
+        let salt_b64 = b64_encode(b"saltsalt");
+        let server_first = format!("r={client_nonce}srvnonce,s={salt_b64},i=4096");
+        let client_final = state
+            .process_server_first(&server_first)
+            .expect("process server first");
+        assert!(client_final.contains(",p="));
+        let sig_b64 = b64_encode(state.expected_server_signature.as_ref().expect("sig"));
+        state
+            .verify_server_final(&format!("v={sig_b64}"))
+            .expect("verify server final");
     }
 
     #[tokio::test(flavor = "current_thread")]
-    async fn postgres_sink_performs_md5_auth_and_inserts_metrics() {
+    async fn postgres_sink_rejects_md5_and_executes_scram_sha256_insert() {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind pg");
         let addr = listener.local_addr().expect("local addr");
 
         let server = tokio::spawn(async move {
-            let (mut sock, _) = listener.accept().await.expect("accept");
-            // Read StartupMessage
+            // 1. First connection: offer MD5 (code 5) -> client must reject
+            let (mut sock1, _) = listener.accept().await.expect("accept 1");
             let mut len_buf = [0u8; 4];
-            sock.read_exact(&mut len_buf).await.expect("startup len");
-            let len = u32::from_be_bytes(len_buf) as usize;
-            let mut body = vec![0u8; len - 4];
-            sock.read_exact(&mut body).await.expect("startup body");
-
-            // Request MD5 password
-            sock.write_all(&[b'R', 0, 0, 0, 12, 0, 0, 0, 5, 1, 2, 3, 4])
+            sock1.read_exact(&mut len_buf).await.expect("startup len 1");
+            let len1 = u32::from_be_bytes(len_buf) as usize;
+            let mut body1 = vec![0u8; len1 - 4];
+            sock1.read_exact(&mut body1).await.expect("startup body 1");
+            sock1
+                .write_all(&[b'R', 0, 0, 0, 12, 0, 0, 0, 5, 1, 2, 3, 4])
                 .await
                 .expect("send auth md5");
+            drop(sock1);
 
-            // Read PasswordMessage
+            // 2. Second connection: SCRAM-SHA-256 (code 10 -> 11 -> 12 -> 0 -> Z -> Q)
+            let (mut sock2, _) = listener.accept().await.expect("accept 2");
+            sock2.read_exact(&mut len_buf).await.expect("startup len 2");
+            let len2 = u32::from_be_bytes(len_buf) as usize;
+            let mut body2 = vec![0u8; len2 - 4];
+            sock2.read_exact(&mut body2).await.expect("startup body 2");
+
+            // Send AuthenticationSASL ("SCRAM-SHA-256\0\0")
+            let mut sasl_msg = vec![b'R', 0, 0, 0, 23, 0, 0, 0, 10];
+            sasl_msg.extend_from_slice(b"SCRAM-SHA-256\0\0");
+            sock2.write_all(&sasl_msg).await.expect("send sasl");
+
+            // Read SASLInitialResponse
             let mut hdr = [0u8; 5];
-            sock.read_exact(&mut hdr).await.expect("pw hdr");
-            assert_eq!(hdr[0], b'p');
+            sock2.read_exact(&mut hdr).await.expect("sasl init hdr");
             let plen = u32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
-            let mut pw_buf = vec![0u8; plen - 4];
-            sock.read_exact(&mut pw_buf).await.expect("pw body");
-
-            // AuthOK + ReadyForQuery
-            sock.write_all(&[b'R', 0, 0, 0, 8, 0, 0, 0, 0, b'Z', 0, 0, 0, 5, b'I'])
+            let mut init_buf = vec![0u8; plen - 4];
+            sock2
+                .read_exact(&mut init_buf)
                 .await
-                .expect("send auth ok + ready");
+                .expect("sasl init body");
+            let init_str = String::from_utf8_lossy(&init_buf);
+            let r_pos = init_str.find("r=").expect("client nonce");
+            let c_nonce = &init_str[r_pos + 2..];
+
+            let salt = b"saltsalt";
+            let server_first = format!("r={c_nonce}srv,s={},i=4096", b64_encode(salt));
+            let sf_bytes = server_first.as_bytes();
+            let mut cont_msg = vec![b'R'];
+            cont_msg.extend_from_slice(&((8 + sf_bytes.len()) as u32).to_be_bytes());
+            cont_msg.extend_from_slice(&11i32.to_be_bytes());
+            cont_msg.extend_from_slice(sf_bytes);
+            sock2
+                .write_all(&cont_msg)
+                .await
+                .expect("send sasl continue");
+
+            // Read SASLResponse
+            sock2.read_exact(&mut hdr).await.expect("sasl resp hdr");
+            let rlen = u32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
+            let mut resp_buf = vec![0u8; rlen - 4];
+            sock2
+                .read_exact(&mut resp_buf)
+                .await
+                .expect("sasl resp body");
+            let cf_str = String::from_utf8_lossy(&resp_buf);
+            let cf_no_proof = cf_str.rsplit_once(",p=").expect("proof").0;
+            let c_bare = &init_str[init_str.find("n=").expect("n=")..];
+            let auth_msg = format!("{c_bare},{server_first},{cf_no_proof}");
+            let mut salted_pw = [0u8; 32];
+            pbkdf2::derive(
+                pbkdf2::PBKDF2_HMAC_SHA256,
+                NonZeroU32::new(4096).expect("nz"),
+                salt,
+                b"pw",
+                &mut salted_pw,
+            );
+            let srv_key = hmac::sign(
+                &hmac::Key::new(hmac::HMAC_SHA256, &salted_pw),
+                b"Server Key",
+            );
+            let srv_sig = hmac::sign(
+                &hmac::Key::new(hmac::HMAC_SHA256, srv_key.as_ref()),
+                auth_msg.as_bytes(),
+            );
+            let srv_final = format!("v={}", b64_encode(srv_sig.as_ref()));
+            let mut final_msg = vec![b'R'];
+            final_msg.extend_from_slice(&((8 + srv_final.len()) as u32).to_be_bytes());
+            final_msg.extend_from_slice(&12i32.to_be_bytes());
+            final_msg.extend_from_slice(srv_final.as_bytes());
+            // AuthOK + ReadyForQuery
+            final_msg.extend_from_slice(&[b'R', 0, 0, 0, 8, 0, 0, 0, 0, b'Z', 0, 0, 0, 5, b'I']);
+            sock2
+                .write_all(&final_msg)
+                .await
+                .expect("send sasl final + ok");
 
             // Read Query ('Q')
-            sock.read_exact(&mut hdr).await.expect("q hdr");
+            sock2.read_exact(&mut hdr).await.expect("q hdr");
             assert_eq!(hdr[0], b'Q');
             let qlen = u32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
             let mut q_buf = vec![0u8; qlen - 4];
-            sock.read_exact(&mut q_buf).await.expect("q body");
+            sock2.read_exact(&mut q_buf).await.expect("q body");
 
-            // CommandComplete + ReadyForQuery
-            sock.write_all(&[b'C', 0, 0, 0, 7, b'O', b'K', 0, b'Z', 0, 0, 0, 5, b'I'])
+            sock2
+                .write_all(&[b'C', 0, 0, 0, 7, b'O', b'K', 0, b'Z', 0, 0, 0, 5, b'I'])
                 .await
                 .expect("send cmd complete");
 
@@ -660,7 +826,15 @@ mod tests {
             })),
         };
 
-        sink.send_batch("b-pg", &env).await.expect("send pg");
+        let md5_err = sink
+            .send_batch("b-pg-md5", &env)
+            .await
+            .expect_err("MD5 must be rejected");
+        assert!(md5_err.contains("SEC-12"));
+
+        sink.send_batch("b-pg-scram", &env)
+            .await
+            .expect("SCRAM-SHA-256 send");
         let captured_sql = server.await.expect("server join");
         assert!(captured_sql.contains("CREATE TABLE IF NOT EXISTS telemetry_samples"));
         assert!(captured_sql.contains("INSERT INTO telemetry_samples"));
