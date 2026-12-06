@@ -2,15 +2,30 @@ import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts';
 import * as stylex from '@stylexjs/stylex';
 import type { ResolvedTheme } from '@hummingbird/shell';
-import type { MetricPoint, PromqlMatrixSeries } from './metricsApi';
+import type {
+  MetricChangeMarker,
+  MetricPoint,
+  MetricThresholdLine,
+  PromqlMatrixSeries,
+} from './metricsApi';
+import { formatMetricValue } from './metricCatalog';
 import { metricsStyles } from './metrics.stylex';
+
+export interface MetricChartApi {
+  getPngDataUrl: () => string | null;
+}
 
 export interface MetricChartProps {
   points: MetricPoint[];
   matrixSeries?: PromqlMatrixSeries[];
+  comparisonSeries?: PromqlMatrixSeries[];
+  thresholds?: MetricThresholdLine[];
+  changeMarkers?: MetricChangeMarker[];
   metricName: string;
   unit: string;
   theme: ResolvedTheme;
+  onBrushRangeSelect?: (startIso: string, endIso: string) => void;
+  onChartReady?: (api: MetricChartApi) => void;
 }
 
 const DARK_PALETTE = ['#14B8A6', '#38BDF8', '#F59E0B', '#A855F7', '#EC4899'];
@@ -24,15 +39,78 @@ function formatSeriesLabel(metric: Record<string, string>, fallback: string): st
   return labels.length > 0 ? `${name}{${labels.join(',')}}` : name;
 }
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function thresholdColor(severity: string, isDark: boolean): string {
+  const normalized = severity.toLowerCase();
+  if (normalized === 'critical' || normalized === 'crit') {
+    return isDark ? '#EF4444' : '#DC2626';
+  }
+  if (normalized === 'warning' || normalized === 'warn') {
+    return isDark ? '#F59E0B' : '#D97706';
+  }
+  return isDark ? '#38BDF8' : '#0284C7';
+}
+
+function changeMarkerColor(category: MetricChangeMarker['category'], isDark: boolean): string {
+  if (category === 'deploy') {
+    return isDark ? '#A855F7' : '#7C3AED';
+  }
+  if (category === 'config') {
+    return isDark ? '#F59E0B' : '#D97706';
+  }
+  return isDark ? '#38BDF8' : '#0284C7';
+}
+
+function findNearestYValue(data: [string, number][], targetMs: number): number {
+  if (data.length === 0) {
+    return 0;
+  }
+  let bestVal = data[0][1];
+  let bestDiff = Math.abs(Date.parse(data[0][0]) - targetMs);
+  for (let i = 1; i < data.length; i++) {
+    const diff = Math.abs(Date.parse(data[i][0]) - targetMs);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestVal = data[i][1];
+    }
+  }
+  return Number.isFinite(bestVal) ? bestVal : 0;
+}
+
 export function MetricChart({
   points,
   matrixSeries = [],
+  comparisonSeries = [],
+  thresholds = [],
+  changeMarkers = [],
   metricName,
   unit,
   theme,
+  onBrushRangeSelect,
+  onChartReady,
 }: MetricChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  const zoomRangeRef = useRef<{ start?: number; end?: number } | null>(null);
+  const onBrushRangeSelectRef = useRef(onBrushRangeSelect);
+  const onChartReadyRef = useRef(onChartReady);
+  const themeRef = useRef(theme);
+
+  onBrushRangeSelectRef.current = onBrushRangeSelect;
+  onChartReadyRef.current = onChartReady;
+  themeRef.current = theme;
+
+  useEffect(() => {
+    zoomRangeRef.current = null;
+  }, [metricName]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -45,6 +123,65 @@ export function MetricChart({
     }
     const chart = chartRef.current;
 
+    const handleDataZoom = (params: unknown) => {
+      const evt = params as {
+        start?: number;
+        end?: number;
+        batch?: Array<{ start?: number; end?: number }>;
+      };
+      const source = Array.isArray(evt?.batch) && evt.batch.length > 0 ? evt.batch[0] : evt;
+      if (typeof source?.start === 'number' && typeof source?.end === 'number') {
+        zoomRangeRef.current = { start: source.start, end: source.end };
+      }
+    };
+
+    const handleBrushEnd = (params: unknown) => {
+      const evt = params as {
+        areas?: Array<{ coordRange?: [number, number] | number[][] }>;
+      };
+      const coordRange = evt?.areas?.[0]?.coordRange;
+      if (
+        Array.isArray(coordRange) &&
+        coordRange.length >= 2 &&
+        typeof coordRange[0] === 'number' &&
+        typeof coordRange[1] === 'number'
+      ) {
+        const startMs = Math.min(coordRange[0], coordRange[1]);
+        const endMs = Math.max(coordRange[0], coordRange[1]);
+        if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
+          onBrushRangeSelectRef.current?.(
+            new Date(startMs).toISOString(),
+            new Date(endMs).toISOString(),
+          );
+        }
+      }
+    };
+
+    chart.on?.('datazoom', handleDataZoom);
+    chart.on?.('brushEnd', handleBrushEnd);
+
+    onChartReadyRef.current?.({
+      getPngDataUrl: () => {
+        const currentChart = chartRef.current as
+          | (echarts.ECharts & {
+              getDataURL?: (opts: {
+                type: 'png';
+                pixelRatio: number;
+                backgroundColor: string;
+              }) => string;
+            })
+          | null;
+        if (!currentChart?.getDataURL) {
+          return null;
+        }
+        return currentChart.getDataURL({
+          type: 'png',
+          pixelRatio: 2,
+          backgroundColor: themeRef.current === 'dark' ? '#0B0F17' : '#FFFFFF',
+        });
+      },
+    });
+
     const observer = new ResizeObserver(() => {
       chart.resize();
     });
@@ -52,6 +189,8 @@ export function MetricChart({
 
     return () => {
       observer.disconnect();
+      chart.off?.('datazoom', handleDataZoom);
+      chart.off?.('brushEnd', handleBrushEnd);
       chart.dispose();
       chartRef.current = null;
     };
@@ -71,16 +210,21 @@ export function MetricChart({
     const labelColor = isDark ? '#9AA4B2' : '#526071';
     const splitColor = isDark ? 'rgba(255, 255, 255, 0.07)' : '#E2E8F0';
 
-    const series: echarts.SeriesOption[] =
+    const baseSeries: echarts.SeriesOption[] =
       matrixSeries.length > 0
         ? matrixSeries.map((entry, idx) => {
             const color = palette[idx % palette.length];
+            const data: [string, number][] = entry.values.map(([tsSec, valStr]) => [
+              new Date(tsSec * 1000).toISOString(),
+              Number(valStr),
+            ]);
             return {
               name: formatSeriesLabel(entry.metric, metricName),
               type: 'line',
               smooth: true,
               showSymbol: false,
               lineStyle: { width: 2, color },
+              itemStyle: { color },
               areaStyle:
                 idx === 0
                   ? {
@@ -96,10 +240,7 @@ export function MetricChart({
                       ]),
                     }
                   : undefined,
-              data: entry.values.map(([tsSec, valStr]) => [
-                new Date(tsSec * 1000).toISOString(),
-                Number(valStr),
-              ]),
+              data,
             };
           })
         : [
@@ -109,6 +250,7 @@ export function MetricChart({
               smooth: true,
               showSymbol: false,
               lineStyle: { width: 2, color: primaryLineColor },
+              itemStyle: { color: primaryLineColor },
               areaStyle: {
                 color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
                   {
@@ -125,16 +267,136 @@ export function MetricChart({
             },
           ];
 
+    if (baseSeries.length > 0) {
+      const primary = baseSeries[0] as echarts.LineSeriesOption;
+      const primaryData = (primary.data as [string, number][] | undefined) ?? [];
+
+      if (thresholds.length > 0) {
+        primary.markLine = {
+          silent: false,
+          symbol: ['none', 'none'],
+          data: thresholds.map((t) => {
+            const lineColor = thresholdColor(t.severity, isDark);
+            const labelText = `${t.name}: ${t.operator} ${t.threshold}${unit}`;
+            return {
+              name: t.name,
+              yAxis: t.threshold,
+              lineStyle: { color: lineColor, width: 1.5, type: 'dashed' },
+              label: {
+                show: true,
+                position: 'insideEndTop',
+                color: lineColor,
+                fontSize: 11,
+                formatter: () => labelText,
+              },
+            };
+          }),
+        };
+      }
+
+      if (changeMarkers.length > 0) {
+        primary.markPoint = {
+          symbol: 'pin',
+          symbolSize: 28,
+          data: changeMarkers.map((m) => {
+            const markerColor = changeMarkerColor(m.category, isDark);
+            return {
+              name: m.label,
+              value: m.label,
+              coord: [new Date(m.timestampMs).toISOString(), findNearestYValue(primaryData, m.timestampMs)],
+              itemStyle: { color: markerColor },
+              label: { show: false },
+              tooltip: {
+                formatter: () => escapeHtml(m.label),
+              },
+            };
+          }),
+        };
+      }
+    }
+
+    const overlaySeries: echarts.SeriesOption[] = comparisonSeries.map((entry, idx) => {
+      const color = palette[idx % palette.length];
+      return {
+        name: `${formatSeriesLabel(entry.metric, metricName)} (prev)`,
+        type: 'line',
+        smooth: true,
+        showSymbol: false,
+        lineStyle: { width: 1.5, type: 'dashed', color },
+        itemStyle: { color },
+        data: entry.values.map(([tsSec, valStr]) => [
+          new Date(tsSec * 1000).toISOString(),
+          Number(valStr),
+        ]),
+      };
+    });
+
+    const zoomState = zoomRangeRef.current ?? {};
+
     chart.setOption(
       {
         backgroundColor: 'transparent',
+        legend: {
+          show: true,
+          top: 0,
+          type: 'scroll',
+          selectedMode: true,
+          textStyle: { color: labelColor, fontSize: 12 },
+        },
+        toolbox: {
+          show: true,
+          right: 12,
+          top: 0,
+          itemSize: 13,
+        },
+        brush: {
+          toolbox: ['lineX', 'clear'],
+          xAxisIndex: 0,
+          brushStyle: {
+            borderWidth: 1,
+            color: isDark ? 'rgba(20, 184, 166, 0.16)' : 'rgba(13, 148, 136, 0.14)',
+            borderColor: primaryLineColor,
+          },
+        },
         tooltip: {
           trigger: 'axis',
+          confine: true,
           backgroundColor: isDark ? '#111111' : '#FFFFFF',
           borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#DCE1E8',
           textStyle: { color: isDark ? '#F1F5F9' : '#111827', fontSize: 12 },
+          formatter: (rawParams: unknown) => {
+            const list = Array.isArray(rawParams) ? rawParams : [rawParams];
+            if (list.length === 0) {
+              return '';
+            }
+            const first = list[0] as {
+              axisValue?: string | number;
+              value?: [string | number, number] | number;
+            };
+            const rawTs =
+              first.axisValue ?? (Array.isArray(first.value) ? first.value[0] : undefined);
+            const tsLabel =
+              rawTs !== undefined ? escapeHtml(new Date(rawTs).toLocaleString()) : '';
+            const rows = list.map((item) => {
+              const entry = item as {
+                seriesName?: string;
+                color?: string;
+                value?: [string | number, number] | number;
+              };
+              const rawVal = Array.isArray(entry.value) ? entry.value[1] : entry.value;
+              const numVal = typeof rawVal === 'number' ? rawVal : Number(rawVal);
+              const formattedVal = escapeHtml(formatMetricValue(numVal, unit));
+              const safeName = escapeHtml(entry.seriesName ?? metricName);
+              const dotColor =
+                typeof entry.color === 'string' && /^#[0-9A-Fa-f]{3,8}$/.test(entry.color)
+                  ? entry.color
+                  : primaryLineColor;
+              return `<div><span style="display:inline-block;margin-right:6px;border-radius:50%;width:8px;height:8px;background-color:${dotColor};"></span>${safeName}: <strong>${formattedVal}</strong></div>`;
+            });
+            return `<div style="font-weight:600;margin-bottom:4px;">${tsLabel}</div>${rows.join('')}`;
+          },
         },
-        grid: { left: 52, right: 24, top: 28, bottom: 36 },
+        grid: { left: 60, right: 24, top: 38, bottom: 50 },
         xAxis: {
           type: 'time',
           axisLine: { lineStyle: { color: axisColor } },
@@ -147,14 +409,31 @@ export function MetricChart({
           min: isPercent ? 0 : undefined,
           max: isPercent ? 100 : undefined,
           axisLine: { lineStyle: { color: axisColor } },
-          axisLabel: { color: labelColor },
+          axisLabel: {
+            color: labelColor,
+            formatter: (v: number) => formatMetricValue(v, unit),
+          },
           splitLine: { lineStyle: { color: splitColor } },
         },
-        series,
+        dataZoom: [
+          {
+            type: 'inside',
+            xAxisIndex: 0,
+            ...zoomState,
+          },
+          {
+            type: 'slider',
+            xAxisIndex: 0,
+            height: 18,
+            bottom: 8,
+            ...zoomState,
+          },
+        ],
+        series: [...baseSeries, ...overlaySeries],
       },
       true,
     );
-  }, [points, matrixSeries, metricName, unit, theme]);
+  }, [points, matrixSeries, comparisonSeries, thresholds, changeMarkers, metricName, unit, theme]);
 
   return (
     <div
