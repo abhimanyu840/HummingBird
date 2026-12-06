@@ -974,6 +974,25 @@ def _probe_postgres_sync(
         return "error", "PostgreSQL connection probe failed"
 
 
+async def _probe_postgres_pinned(
+    pinned_ip: str,
+    port: int,
+    hostname: str,
+    dbname: str,
+    tls_mode: str,
+    timeout_sec: float,
+) -> tuple[str, str | None]:
+    return await asyncio.to_thread(
+        _probe_postgres_sync,
+        pinned_ip,
+        port,
+        hostname,
+        dbname,
+        tls_mode,
+        timeout_sec,
+    )
+
+
 async def _probe_valkey_pinned(
     pinned_ip: str,
     port: int,
@@ -983,7 +1002,7 @@ async def _probe_valkey_pinned(
     timeout_sec: float,
 ) -> tuple[str, str | None]:
     ssl_ctx: ssl.SSLContext | None = None
-    if scheme == "rediss" or tls_mode == "verify-full":
+    if scheme == "rediss" or tls_mode != "disable":
         ssl_ctx = ssl.create_default_context()
         if tls_mode == "disable":
             ssl_ctx.check_hostname = False
@@ -1064,8 +1083,7 @@ async def probe_data_source(
         elif kind == "postgres":
             parsed = urlparse(endpoint_url)
             dbname = parsed.path.lstrip("/") or "hummingbird"
-            probe_status, err = await asyncio.to_thread(
-                _probe_postgres_sync,
+            probe_status, err = await _probe_postgres_pinned(
                 pinned.pinned_ip,
                 pinned.port,
                 pinned.hostname,
