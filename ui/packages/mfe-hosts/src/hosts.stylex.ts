@@ -44,6 +44,22 @@ export const hostsStyles = stylex.create({
     display: 'flex',
     gap: tokens.spaceSm,
   },
+  toolbarControls: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: tokens.spaceMd,
+  },
+  checkboxLabel: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: tokens.spaceXs,
+    fontSize: '12px',
+    fontWeight: 500,
+    color: tokens.textSecondary,
+    cursor: 'pointer',
+    whiteSpace: 'nowrap',
+  },
   errorBanner: {
     paddingTop: tokens.spaceMd,
     paddingRight: tokens.spaceMd,

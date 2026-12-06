@@ -3,8 +3,10 @@ import { apiFetch } from '@hummingbird/shell';
 export interface HostSummary {
   host_id: string;
   last_seen: string;
-  metric_count: number;
-  status?: 'online' | 'stale' | 'offline';
+  series_count: number;
+  status: 'online' | 'stale' | 'offline';
+  metrics_per_sec: number;
+  source: string;
   os?: string;
 }
 
@@ -12,8 +14,13 @@ interface HostsResponse {
   hosts?: HostSummary[];
 }
 
-export async function fetchHosts(token: string, signal?: AbortSignal): Promise<HostSummary[]> {
-  const payload = await apiFetch<HostsResponse | HostSummary[]>('/api/v1/hosts', token, {
+export async function fetchHosts(
+  token: string,
+  signal?: AbortSignal,
+  includeSimulated = false,
+): Promise<HostSummary[]> {
+  const query = `?include_simulated=${includeSimulated ? 'true' : 'false'}`;
+  const payload = await apiFetch<HostsResponse | HostSummary[]>(`/api/v1/hosts${query}`, token, {
     method: 'GET',
     signal,
   });

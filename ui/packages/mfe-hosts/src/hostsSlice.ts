@@ -1,12 +1,13 @@
 import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit';
-import { rootReducer } from '@hummingbird/shell';
+import { rootReducer, type SerializedApiError } from '@hummingbird/shell';
 import type { HostSummary } from './hostsApi';
 
 export interface HostsState {
   hosts: HostSummary[];
   search: string;
   loading: boolean;
-  error: string | null;
+  error: SerializedApiError | string | null;
+  lastFetchedAt: number | null;
 }
 
 const initialState: HostsState = {
@@ -14,6 +15,7 @@ const initialState: HostsState = {
   search: '',
   loading: true,
   error: null,
+  lastFetchedAt: null,
 };
 
 export const hostsSlice = createSlice({
@@ -27,8 +29,9 @@ export const hostsSlice = createSlice({
       state.hosts = action.payload;
       state.loading = false;
       state.error = null;
+      state.lastFetchedAt = Date.now();
     },
-    setHostsError(state, action: PayloadAction<string | null>) {
+    setHostsError(state, action: PayloadAction<SerializedApiError | string | null>) {
       state.error = action.payload;
       state.loading = false;
     },

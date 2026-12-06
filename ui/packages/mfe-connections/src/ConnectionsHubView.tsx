@@ -4,10 +4,12 @@ import {
   Button,
   Card,
   CardListSkeleton,
+  ErrorPanel,
+  FreshnessBadge,
   ToastRegion,
   type ToastItem,
 } from '@hummingbird/design-system';
-import { useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import { serializeApiError, useAppDispatch, useAppSelector } from '@hummingbird/shell';
 import {
   fetchAiEngine,
   fetchConnectors,
@@ -25,6 +27,7 @@ import {
   setConnectionsData,
   setConnectionsError,
   setConnectionsLoading,
+  type ConnectionsPartialError,
   type ConnectionsTab,
 } from './connectionsSlice';
 import { connectionsStyles } from './connections.stylex';
@@ -43,6 +46,18 @@ const TABS: ReadonlyArray<{ id: ConnectionsTab; label: string }> = [
   { id: 'ai', label: 'AI & LLM Engine' },
 ];
 
+const ENDPOINT_LABELS = [
+  'Data Sources',
+  'Connectors',
+  'Mapping Profiles',
+  'Poll Targets',
+  'JSON Endpoints',
+  'Enrollment Tokens',
+  'Enrolled Agents',
+  'AI Engine',
+  'Fleet Overview',
+] as const;
+
 export function ConnectionsHubView() {
   const dispatch = useAppDispatch();
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
@@ -51,6 +66,8 @@ export function ConnectionsHubView() {
   const activeTab = useAppSelector((s) => s.connections?.activeTab ?? 'databases');
   const loading = useAppSelector((s) => s.connections?.loading ?? false);
   const error = useAppSelector((s) => s.connections?.error ?? null);
+  const partialErrors = useAppSelector((s) => s.connections?.partialErrors ?? []);
+  const lastFetchedAt = useAppSelector((s) => s.connections?.lastFetchedAt ?? null);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const prevDataModeRef = useRef(dataMode);
@@ -65,45 +82,38 @@ export function ConnectionsHubView() {
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  useEffect(() => {
-    const prevMode = prevDataModeRef.current;
-    prevDataModeRef.current = dataMode;
+  const reload = useCallback(
+    async (signal?: AbortSignal) => {
+      if (dataMode === 'demo') {
+        epochRef.current += 1;
+        const demo = createDemoConnectionsDataset();
+        dispatch(
+          setConnectionsData({
+            ...demo,
+            selectedProfileId: demo.profiles[0]?.id ?? null,
+            partialErrors: [],
+          }),
+        );
+        return;
+      }
 
-    if (dataMode === 'demo') {
       epochRef.current += 1;
-      const demo = createDemoConnectionsDataset();
-      dispatch(
-        setConnectionsData({
-          ...demo,
-          selectedProfileId: demo.profiles[0]?.id ?? null,
-        }),
-      );
-      return;
-    }
+      const currentEpoch = epochRef.current;
+      dispatch(setConnectionsLoading(true));
 
-    if (prevMode === 'demo') {
-      dispatch(resetConnectionsState());
-    }
-
-    epochRef.current += 1;
-    const currentEpoch = epochRef.current;
-    const controller = new AbortController();
-    dispatch(setConnectionsLoading(true));
-
-    void (async () => {
       const results = await Promise.allSettled([
-        fetchSources(token, controller.signal),
-        fetchConnectors(token, controller.signal),
-        fetchProfiles(token, controller.signal),
-        fetchPollTargets(token, controller.signal),
-        fetchJsonEndpoints(token, controller.signal),
-        fetchEnrollmentTokens(token, controller.signal),
-        fetchEnrolledAgents(token, controller.signal),
-        fetchAiEngine(token, controller.signal),
-        fetchOverview(token, controller.signal),
+        fetchSources(token, signal),
+        fetchConnectors(token, signal),
+        fetchProfiles(token, signal),
+        fetchPollTargets(token, signal),
+        fetchJsonEndpoints(token, signal),
+        fetchEnrollmentTokens(token, signal),
+        fetchEnrolledAgents(token, signal),
+        fetchAiEngine(token, signal),
+        fetchOverview(token, signal),
       ]);
 
-      if (controller.signal.aborted || currentEpoch !== epochRef.current) {
+      if (signal?.aborted || currentEpoch !== epochRef.current) {
         return;
       }
 
@@ -119,14 +129,20 @@ export function ConnectionsHubView() {
         overviewRes,
       ] = results;
 
+      const collectedErrors: ConnectionsPartialError[] = [];
+      results.forEach((res, index) => {
+        if (res.status === 'rejected') {
+          collectedErrors.push({
+            source: ENDPOINT_LABELS[index] ?? `Endpoint ${index + 1}`,
+            error: serializeApiError(res.reason),
+          });
+        }
+      });
+
       const allFailed = results.every((r) => r.status === 'rejected');
       if (allFailed) {
         const firstErr = results[0].status === 'rejected' ? results[0].reason : null;
-        dispatch(
-          setConnectionsError(
-            firstErr instanceof Error ? firstErr.message : 'Failed to load connections data',
-          ),
-        );
+        dispatch(setConnectionsError(serializeApiError(firstErr)));
         return;
       }
 
@@ -144,22 +160,50 @@ export function ConnectionsHubView() {
           aiEngine: aiRes.status === 'fulfilled' ? aiRes.value : undefined,
           agentFootprint:
             overviewRes.status === 'fulfilled' ? overviewRes.value.agent_footprint : undefined,
+          partialErrors: collectedErrors,
         }),
       );
-    })();
+    },
+    [dataMode, token, dispatch],
+  );
+
+  useEffect(() => {
+    const prevMode = prevDataModeRef.current;
+    prevDataModeRef.current = dataMode;
+
+    if (dataMode === 'live' && prevMode === 'demo') {
+      dispatch(resetConnectionsState());
+    }
+
+    const controller = new AbortController();
+    void reload(controller.signal);
 
     return () => {
       controller.abort();
     };
-  }, [dataMode, activeTenantId, token, dispatch]);
+  }, [dataMode, activeTenantId, reload, dispatch]);
+
+  const activeError = error ?? partialErrors[0]?.error ?? null;
+  const partialSummary =
+    !error && partialErrors.length > 0
+      ? `${partialErrors.length} integration endpoint${partialErrors.length === 1 ? '' : 's'} failed to load (${partialErrors.map((p) => p.source).join(', ')})`
+      : undefined;
 
   return (
     <div {...stylex.props(connectionsStyles.stack)}>
       <Card>
         <div {...stylex.props(connectionsStyles.toolbar)}>
-          <h2 {...stylex.props(connectionsStyles.title)}>
-            Guided Integrations, Discovery &amp; Credential Hub
-          </h2>
+          <div {...stylex.props(connectionsStyles.actions)}>
+            <h2 {...stylex.props(connectionsStyles.title)}>
+              Guided Integrations, Discovery &amp; Credential Hub
+            </h2>
+            {dataMode === 'live' ? (
+              <FreshnessBadge
+                updatedAt={lastFetchedAt}
+                hasError={Boolean(error) || partialErrors.length > 0}
+              />
+            ) : null}
+          </div>
           <div
             role="tablist"
             aria-label="Integrations Hub Sections"
@@ -187,10 +231,17 @@ export function ConnectionsHubView() {
         </div>
       ) : null}
 
-      {error ? (
-        <div role="alert" {...stylex.props(connectionsStyles.errorBanner)}>
-          {error}
-        </div>
+      {activeError ? (
+        <ErrorPanel
+          error={activeError}
+          title={partialSummary}
+          onRetry={() => void reload()}
+          context={
+            partialErrors.length > 0 && !error
+              ? `Integrations Hub (${partialErrors.map((p) => p.source).join(', ')})`
+              : 'Integrations Hub'
+          }
+        />
       ) : null}
 
       {loading ? (

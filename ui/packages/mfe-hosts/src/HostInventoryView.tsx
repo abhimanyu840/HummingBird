@@ -1,18 +1,27 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
 import {
+  Badge,
   Button,
   Card,
   DataTable,
   Drawer,
+  ErrorPanel,
+  FreshnessBadge,
   Input,
   KpiSparkCard,
   paginateArray,
   StatusPill,
   type ColumnDef,
 } from '@hummingbird/design-system';
-import { navigateToHost, useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import {
+  navigateToHost,
+  serializeApiError,
+  useAppDispatch,
+  useAppSelector,
+  useFleetSummary,
+} from '@hummingbird/shell';
 import { fetchHosts, type HostSummary } from './hostsApi';
 import { setHosts, setHostsError, setHostsLoading, setHostsSearch } from './hostsSlice';
 import { hostsStyles } from './hosts.stylex';
@@ -37,7 +46,9 @@ function generateDemoHosts(count = 10_000): HostSummary[] {
       host_id: `prod-core-${seq}`,
       status,
       last_seen: new Date(baseMs - offsetSec * 1000).toISOString(),
-      metric_count: 420 + ((i * 37) % 180),
+      series_count: 420 + ((i * 37) % 180),
+      metrics_per_sec: status === 'offline' ? 0 : 42 + ((i * 13) % 28),
+      source: 'agent',
       os: DEMO_OS_LIST[i % DEMO_OS_LIST.length],
     };
   }
@@ -47,7 +58,21 @@ function generateDemoHosts(count = 10_000): HostSummary[] {
 function statusToTone(status?: HostSummary['status']): 'ok' | 'warn' | 'crit' {
   if (status === 'offline') return 'crit';
   if (status === 'stale') return 'warn';
-  return 'ok';
+  if (status === 'online') return 'ok';
+  return 'warn';
+}
+
+function sourceToTone(source: string): 'ok' | 'warn' | 'neutral' {
+  if (source === 'agent') return 'ok';
+  if (source === 'load-test' || source === 'simulated') return 'warn';
+  return 'neutral';
+}
+
+function formatMps(mps: number): string {
+  if (mps >= 1000) {
+    return `${(mps / 1000).toFixed(1)}k/s`;
+  }
+  return `${mps.toFixed(1)}/s`;
 }
 
 export function HostInventoryView() {
@@ -61,48 +86,53 @@ export function HostInventoryView() {
   const search = hostsState?.search ?? '';
   const loading = hostsState?.loading ?? true;
   const error = hostsState?.error ?? null;
+  const lastFetchedAt = hostsState?.lastFetchedAt ?? null;
+  const fleetSummary = useFleetSummary();
 
+  const [includeSimulated, setIncludeSimulated] = useState(false);
   const [selectedHost, setSelectedHost] = useState<HostSummary | null>(null);
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
+
+  const reload = useCallback(
+    async (signal?: AbortSignal) => {
+      if (dataMode === 'demo') {
+        epochRef.current += 1;
+        dispatch(setHosts(generateDemoHosts(10_000)));
+        return;
+      }
+
+      epochRef.current += 1;
+      const currentEpoch = epochRef.current;
+      dispatch(setHostsLoading(true));
+      try {
+        const items = await fetchHosts(token, signal, includeSimulated);
+        if (!signal?.aborted && currentEpoch === epochRef.current) {
+          dispatch(setHosts(items));
+        }
+      } catch (err) {
+        if (!signal?.aborted && currentEpoch === epochRef.current) {
+          dispatch(setHostsError(serializeApiError(err)));
+        }
+      }
+    },
+    [dataMode, token, includeSimulated, dispatch],
+  );
 
   useEffect(() => {
     const prevMode = prevDataModeRef.current;
     prevDataModeRef.current = dataMode;
 
-    if (dataMode === 'demo') {
-      epochRef.current += 1;
-      dispatch(setHosts(generateDemoHosts(10_000)));
-      return;
-    }
-
-    if (prevMode === 'demo') {
+    if (dataMode === 'live' && prevMode === 'demo') {
       dispatch(setHosts([]));
     }
 
-    epochRef.current += 1;
-    const currentEpoch = epochRef.current;
     const controller = new AbortController();
-
-    async function load() {
-      dispatch(setHostsLoading(true));
-      try {
-        const items = await fetchHosts(token, controller.signal);
-        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
-          dispatch(setHosts(items));
-        }
-      } catch (err) {
-        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
-          dispatch(setHostsError(err instanceof Error ? err.message : 'Failed to load hosts'));
-        }
-      }
-    }
-
-    void load();
+    void reload(controller.signal);
     return () => {
       controller.abort();
     };
-  }, [dataMode, activeTenantId, dispatch, token]);
+  }, [dataMode, activeTenantId, reload, dispatch]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -113,25 +143,33 @@ export function HostInventoryView() {
   }, [hosts, search]);
 
   const kpis = useMemo(() => {
+    if (fleetSummary.lastFetchedAt !== null && search === '' && !includeSimulated) {
+      return {
+        total: fleetSummary.activeHosts,
+        online: fleetSummary.onlineHosts,
+        degraded: fleetSummary.staleHosts + fleetSummary.offlineHosts,
+        rateFormatted: formatMps(fleetSummary.metricsPerSec),
+      };
+    }
+
     let online = 0;
     let degraded = 0;
-    let totalMetrics = 0;
+    let totalMps = 0;
     for (const h of hosts) {
-      if (h.status === 'offline' || h.status === 'stale') {
-        degraded += 1;
-      } else {
+      if (h.status === 'online') {
         online += 1;
+      } else {
+        degraded += 1;
       }
-      totalMetrics += h.metric_count ?? 0;
+      totalMps += h.metrics_per_sec ?? 0;
     }
-    const rateK = (totalMetrics / 1000).toFixed(1);
     return {
       total: hosts.length,
       online,
       degraded,
-      rateK,
+      rateFormatted: formatMps(totalMps),
     };
-  }, [hosts]);
+  }, [hosts, fleetSummary, search, includeSimulated]);
 
   const drillTo = (hostId: string, route: 'metrics' | 'logs') => {
     dispatch(navigateToHost({ hostId, route }));
@@ -153,7 +191,7 @@ export function HostInventoryView() {
         header: 'Status',
         size: 130,
         cell: ({ row }) => {
-          const label = row.original.status ?? 'online';
+          const label = row.original.status ?? 'offline';
           return (
             <StatusPill
               tone={statusToTone(row.original.status)}
@@ -161,6 +199,15 @@ export function HostInventoryView() {
               pulse={label === 'online'}
             />
           );
+        },
+      },
+      {
+        accessorKey: 'source',
+        header: 'Source',
+        size: 120,
+        cell: ({ row }) => {
+          const src = row.original.source ?? 'agent';
+          return <Badge tone={sourceToTone(src)}>{src}</Badge>;
         },
       },
       {
@@ -178,11 +225,21 @@ export function HostInventoryView() {
         ),
       },
       {
-        accessorKey: 'metric_count',
-        header: 'Metrics',
+        accessorKey: 'series_count',
+        header: 'Series',
         size: 110,
         cell: ({ row }) => (
-          <span {...stylex.props(hostsStyles.monoCell)}>{row.original.metric_count}</span>
+          <span {...stylex.props(hostsStyles.monoCell)}>{row.original.series_count ?? 0}</span>
+        ),
+      },
+      {
+        accessorKey: 'metrics_per_sec',
+        header: 'Rate',
+        size: 110,
+        cell: ({ row }) => (
+          <span {...stylex.props(hostsStyles.monoCell)}>
+            {formatMps(row.original.metrics_per_sec ?? 0)}
+          </span>
         ),
       },
       {
@@ -218,31 +275,23 @@ export function HostInventoryView() {
           delta={dataMode === 'demo' ? '10k Fleet Demo' : 'Live Fleet'}
           deltaTone="neutral"
           icon="hosts"
-          sparkline={[9850, 9910, 9960, 9990, 10000]}
         />
         <KpiSparkCard
           label="Online"
           value={kpis.online.toLocaleString()}
           delta={kpis.total > 0 ? `${((kpis.online / kpis.total) * 100).toFixed(1)}%` : '0%'}
           deltaTone="ok"
-          sparkline={[8700, 8750, 8780, 8800, kpis.online]}
-          sparklineTone="ok"
         />
         <KpiSparkCard
           label="Degraded / Offline"
           value={kpis.degraded.toLocaleString()}
           delta={kpis.degraded > 0 ? 'Attention' : 'Healthy'}
           deltaTone={kpis.degraded > 0 ? 'warn' : 'ok'}
-          sparkline={[1400, 1300, 1250, 1210, kpis.degraded]}
-          sparklineTone={kpis.degraded > 0 ? 'warn' : 'ok'}
         />
         <KpiSparkCard
           label="Ingestion Rate"
-          value={`${kpis.rateK}k`}
-          unit="samples/10s"
-          delta="mTLS :9443"
-          deltaTone="ok"
-          sparkline={[410, 445, 480, 505, 510]}
+          value={kpis.rateFormatted}
+          unit="metrics/s"
         />
       </div>
 
@@ -250,54 +299,54 @@ export function HostInventoryView() {
         <div {...stylex.props(hostsStyles.toolbar)}>
           <div {...stylex.props(hostsStyles.titleGroup)}>
             <h2 {...stylex.props(hostsStyles.title)}>Host Inventory</h2>
-            <StatusPill
-              tone={dataMode === 'demo' ? 'info' : 'ok'}
-              label={dataMode === 'demo' ? 'Demo Fleet (10,000)' : 'Live mTLS'}
-              pulse={dataMode !== 'demo'}
+            {dataMode === 'demo' ? (
+              <StatusPill tone="info" label="Demo Fleet (10,000)" />
+            ) : (
+              <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
+            )}
+          </div>
+          <div {...stylex.props(hostsStyles.toolbarControls)}>
+            <label {...stylex.props(hostsStyles.checkboxLabel)}>
+              <input
+                type="checkbox"
+                checked={includeSimulated}
+                onChange={(e) => setIncludeSimulated(e.target.checked)}
+              />
+              <span>Show simulated / load-test hosts</span>
+            </label>
+            <Input
+              aria-label="Filter hosts"
+              placeholder="Filter by host ID..."
+              value={search}
+              onChange={(e) => dispatch(setHostsSearch(e.target.value))}
             />
           </div>
-          <Input
-            aria-label="Filter hosts"
-            placeholder="Filter by host ID..."
-            value={search}
-            onChange={(e) => dispatch(setHostsSearch(e.target.value))}
-          />
         </div>
       </Card>
 
-      <DataTable
-        label="Discovered hosts"
-        columns={columns}
-        queryKey={['hosts-table', dataMode, search, hosts.length, filtered.length]}
-        fetchPage={(page) => Promise.resolve(paginateArray(filtered, page, 50))}
-        initialPage={!loading ? paginateArray(filtered, 0, 50) : undefined}
-        enabled={!loading}
-        isLoading={loading}
-        isError={Boolean(error)}
-        errorMessage={error ?? undefined}
-        onRetry={() => {
-          if (dataMode === 'live') {
-            dispatch(setHostsError(null));
-            dispatch(setHostsLoading(true));
-            void fetchHosts(token)
-              .then((rows) => dispatch(setHosts(rows)))
-              .catch((err: unknown) =>
-                dispatch(
-                  setHostsError(err instanceof Error ? err.message : 'Failed to load hosts'),
-                ),
-              )
-              .finally(() => dispatch(setHostsLoading(false)));
-          }
-        }}
-        height={520}
-        rowHeight={44}
-        virtualize={true}
-        initialSkeletonRows={8}
-        nextPageSkeletonRows={4}
-        getRowId={(host) => host.host_id}
-        onRowActivate={(host) => setSelectedHost(host)}
-        emptyMessage="No hosts matched the current filter."
-      />
+      {error ? (
+        <ErrorPanel error={error} onRetry={() => void reload()} context="Host Inventory" />
+      ) : null}
+
+      {!error || hosts.length > 0 ? (
+        <DataTable
+          label="Discovered hosts"
+          columns={columns}
+          queryKey={['hosts-table', dataMode, search, includeSimulated, hosts.length, filtered.length]}
+          fetchPage={(page) => Promise.resolve(paginateArray(filtered, page, 50))}
+          initialPage={!loading ? paginateArray(filtered, 0, 50) : undefined}
+          enabled={!loading}
+          isLoading={loading}
+          height={520}
+          rowHeight={44}
+          virtualize={true}
+          initialSkeletonRows={8}
+          nextPageSkeletonRows={4}
+          getRowId={(host) => host.host_id}
+          onRowActivate={(host) => setSelectedHost(host)}
+          emptyMessage="No hosts matched the current filter."
+        />
+      ) : null}
 
       <Drawer
         open={Boolean(selectedHost)}
@@ -335,8 +384,22 @@ export function HostInventoryView() {
                 <span {...stylex.props(hostsStyles.metaValue)}>{selectedHost.host_id}</span>
               </div>
               <div {...stylex.props(hostsStyles.metaCard)}>
+                <span {...stylex.props(hostsStyles.metaLabel)}>Source</span>
+                <span {...stylex.props(hostsStyles.metaValue)}>
+                  {selectedHost.source ?? 'agent'}
+                </span>
+              </div>
+              <div {...stylex.props(hostsStyles.metaCard)}>
                 <span {...stylex.props(hostsStyles.metaLabel)}>Metric Series</span>
-                <span {...stylex.props(hostsStyles.metaValue)}>{selectedHost.metric_count}</span>
+                <span {...stylex.props(hostsStyles.metaValue)}>
+                  {selectedHost.series_count ?? 0}
+                </span>
+              </div>
+              <div {...stylex.props(hostsStyles.metaCard)}>
+                <span {...stylex.props(hostsStyles.metaLabel)}>Ingestion Rate</span>
+                <span {...stylex.props(hostsStyles.metaValue)}>
+                  {formatMps(selectedHost.metrics_per_sec ?? 0)}
+                </span>
               </div>
               <div {...stylex.props(hostsStyles.metaCard)}>
                 <span {...stylex.props(hostsStyles.metaLabel)}>Last Seen</span>

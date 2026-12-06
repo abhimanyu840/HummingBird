@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Badge,
@@ -7,6 +7,9 @@ import {
   CardListSkeleton,
   ChartSkeleton,
   Drawer,
+  EmptyState,
+  ErrorPanel,
+  FreshnessBadge,
   KpiSparkCard,
   StatusPill,
   type StatusPillTone,
@@ -14,11 +17,16 @@ import {
 import {
   fetchOverview,
   resolveTheme,
+  serializeApiError,
   setRoute,
   setWallboardActive,
+  useAlertSummary,
   useAppDispatch,
   useAppSelector,
+  useFleetSummary,
+  useProblemSummary,
   type OverviewResponse,
+  type SerializedApiError,
   type SubsystemStatus,
 } from '@hummingbird/shell';
 import { overviewStyles } from './overview.stylex';
@@ -48,60 +56,70 @@ export function OverviewView() {
   const systemTheme = useAppSelector((s) => s.uiShell.systemTheme);
   const resolvedTheme = resolveTheme(themeMode, systemTheme);
 
+  const fleetSummary = useFleetSummary();
+  const problemSummary = useProblemSummary();
+  const alertSummary = useAlertSummary();
+
   const [overview, setOverview] = useState<OverviewResponse | null>(
     dataMode === 'demo' ? DEMO_OVERVIEW : null,
   );
   const [loading, setLoading] = useState<boolean>(dataMode !== 'demo');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<SerializedApiError | string | null>(null);
+  const [lastFetchedAt, setLastFetchedAt] = useState<number | null>(null);
   const [selectedCluster, setSelectedCluster] = useState<FleetClusterNode | null>(null);
 
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
 
+  const reload = useCallback(
+    async (signal?: AbortSignal) => {
+      if (dataMode === 'demo') {
+        epochRef.current += 1;
+        setOverview(DEMO_OVERVIEW);
+        setLoading(false);
+        setError(null);
+        setLastFetchedAt(null);
+        setSelectedCluster(null);
+        return;
+      }
+
+      epochRef.current += 1;
+      const currentEpoch = epochRef.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const data = await fetchOverview(token, signal);
+        if (!signal?.aborted && currentEpoch === epochRef.current) {
+          setOverview(data);
+          setLastFetchedAt(Date.now());
+          setLoading(false);
+        }
+      } catch (err) {
+        if (!signal?.aborted && currentEpoch === epochRef.current) {
+          setError(serializeApiError(err));
+          setLoading(false);
+        }
+      }
+    },
+    [dataMode, token],
+  );
+
   useEffect(() => {
     const prevMode = prevDataModeRef.current;
     prevDataModeRef.current = dataMode;
 
-    if (dataMode === 'demo') {
-      epochRef.current += 1;
-      setOverview(DEMO_OVERVIEW);
-      setLoading(false);
-      setError(null);
-      setSelectedCluster(null);
-      return;
-    }
-
-    if (prevMode === 'demo') {
+    if (dataMode === 'live' && prevMode === 'demo') {
       setOverview(null);
+      setLastFetchedAt(null);
       setSelectedCluster(null);
     }
 
-    epochRef.current += 1;
-    const currentEpoch = epochRef.current;
     const controller = new AbortController();
-
-    async function load() {
-      setLoading(true);
-      setError(null);
-      try {
-        const data = await fetchOverview(token, controller.signal);
-        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
-          setOverview(data);
-          setLoading(false);
-        }
-      } catch (err) {
-        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
-          setError(err instanceof Error ? err.message : 'Failed to load command center overview');
-          setLoading(false);
-        }
-      }
-    }
-
-    void load();
+    void reload(controller.signal);
     return () => {
       controller.abort();
     };
-  }, [dataMode, activeTenantId, token]);
+  }, [dataMode, activeTenantId, reload]);
 
   const clusters = useMemo(
     () => (overview ? deriveFleetClusters(overview) : []),
@@ -126,7 +144,51 @@ export function OverviewView() {
     );
   }
 
-  const data = overview ?? DEMO_OVERVIEW;
+  if (dataMode === 'live' && error && !overview) {
+    return (
+      <div {...stylex.props(overviewStyles.stack)}>
+        <Card>
+          <div {...stylex.props(overviewStyles.headerCard)}>
+            <div {...stylex.props(overviewStyles.titleGroup)}>
+              <h2 {...stylex.props(overviewStyles.title)}>Command Center</h2>
+              <p {...stylex.props(overviewStyles.subtitle)}>Tenant: {activeTenantId}</p>
+            </div>
+            <div {...stylex.props(overviewStyles.controls)}>
+              <FreshnessBadge updatedAt={lastFetchedAt} hasError={true} />
+              <Button type="button" variant="primary" onClick={handleLaunchWallboard}>
+                Launch NOC Wallboard
+              </Button>
+            </div>
+          </div>
+        </Card>
+        <ErrorPanel error={error} onRetry={() => void reload()} context="Command Center" />
+      </div>
+    );
+  }
+
+  if (!overview) {
+    return (
+      <div {...stylex.props(overviewStyles.stack)}>
+        <Card>
+          <EmptyState message="No command center overview data available." />
+        </Card>
+      </div>
+    );
+  }
+
+  const data = overview;
+  const activeHosts =
+    fleetSummary.lastFetchedAt !== null ? fleetSummary.activeHosts : data.active_hosts;
+  const agentHosts =
+    fleetSummary.lastFetchedAt !== null ? fleetSummary.agentHosts : data.agent_hosts;
+  const agentlessHosts =
+    fleetSummary.lastFetchedAt !== null ? fleetSummary.agentlessHosts : data.agentless_hosts;
+  const metricsPerSec =
+    fleetSummary.lastFetchedAt !== null ? fleetSummary.metricsPerSec : data.metrics_per_sec;
+  const openIncidents =
+    problemSummary.lastFetchedAt !== null ? problemSummary.openCount : data.open_incidents;
+  const alertsTotal =
+    alertSummary.lastFetchedAt !== null ? alertSummary.totalEvents : data.alerts_total;
   const noisePct = Math.round(data.noise_reduction_ratio * 100);
 
   return (
@@ -136,15 +198,17 @@ export function OverviewView() {
           <div {...stylex.props(overviewStyles.titleGroup)}>
             <h2 {...stylex.props(overviewStyles.title)}>Command Center</h2>
             <p {...stylex.props(overviewStyles.subtitle)}>
-              Tenant: {data.tenant_id || activeTenantId} · {data.active_hosts.toLocaleString()}{' '}
-              active hosts ({data.agent_hosts.toLocaleString()} agent /{' '}
-              {data.agentless_hosts.toLocaleString()} agentless)
+              Tenant: {data.tenant_id || activeTenantId} · {activeHosts.toLocaleString()}{' '}
+              active hosts ({agentHosts.toLocaleString()} agent /{' '}
+              {agentlessHosts.toLocaleString()} agentless)
             </p>
           </div>
           <div {...stylex.props(overviewStyles.controls)}>
-            <Badge tone={dataMode === 'demo' ? 'warn' : 'ok'}>
-              {dataMode === 'demo' ? 'Pitch Demo' : 'Live API'}
-            </Badge>
+            {dataMode === 'demo' ? (
+              <Badge tone="warn">Pitch Demo</Badge>
+            ) : (
+              <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
+            )}
             <Button
               type="button"
               variant="primary"
@@ -157,63 +221,34 @@ export function OverviewView() {
       </Card>
 
       {error && (
-        <div role="alert" {...stylex.props(overviewStyles.errorBanner)}>
-          {error}
-        </div>
+        <ErrorPanel error={error} onRetry={() => void reload()} context="Command Center" />
       )}
 
       <div {...stylex.props(overviewStyles.kpiGrid)}>
         <KpiSparkCard
           label="Active Hosts"
-          value={data.active_hosts.toLocaleString()}
-          delta={`${data.agent_hosts} agent`}
+          value={activeHosts.toLocaleString()}
+          delta={`${agentHosts} agent`}
           deltaTone="ok"
           icon="hosts"
-          sparkline={[
-            Math.max(1, data.active_hosts - 18),
-            Math.max(1, data.active_hosts - 12),
-            Math.max(1, data.active_hosts - 6),
-            data.active_hosts,
-          ]}
-          sparklineTone="accent"
         />
         <KpiSparkCard
           label="Ingestion Rate"
-          value={Math.round(data.metrics_per_sec).toLocaleString()}
+          value={Math.round(metricsPerSec).toLocaleString()}
           unit="metrics/s"
-          delta="Gorilla+ZSTD"
-          deltaTone="ok"
           icon="metrics"
-          sparkline={[
-            Math.round(data.metrics_per_sec * 0.88),
-            Math.round(data.metrics_per_sec * 0.94),
-            Math.round(data.metrics_per_sec * 0.97),
-            Math.round(data.metrics_per_sec),
-          ]}
-          sparklineTone="ok"
         />
         <KpiSparkCard
           label="Open Incidents"
-          value={data.open_incidents}
-          delta={`${data.alerts_total} alerts`}
-          deltaTone={data.open_incidents > 0 ? 'crit' : 'ok'}
+          value={openIncidents}
+          delta={`${alertsTotal} alerts`}
+          deltaTone={openIncidents > 0 ? 'crit' : 'ok'}
           icon="incidents"
-          sparkline={[
-            data.open_incidents + 2,
-            data.open_incidents + 1,
-            data.open_incidents,
-            data.open_incidents,
-          ]}
-          sparklineTone={data.open_incidents > 0 ? 'crit' : 'ok'}
         />
         <KpiSparkCard
           label="Noise Reduction"
           value={`${noisePct}%`}
-          delta="Deterministic RCA"
-          deltaTone="ok"
           icon="topology"
-          sparkline={[Math.max(50, noisePct - 6), Math.max(55, noisePct - 3), noisePct, noisePct]}
-          sparklineTone="accent"
         />
       </div>
 

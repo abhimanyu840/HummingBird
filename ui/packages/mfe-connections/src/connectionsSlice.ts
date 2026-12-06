@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit';
-import { rootReducer } from '@hummingbird/shell';
+import { rootReducer, type SerializedApiError } from '@hummingbird/shell';
 import type {
   AgentFootprintSummary,
   AiEngineConfig,
@@ -13,6 +13,11 @@ import type {
 } from './connectionsApi';
 
 export type ConnectionsTab = 'databases' | 'connectors' | 'telemetry' | 'agents' | 'ai';
+
+export interface ConnectionsPartialError {
+  source: string;
+  error: SerializedApiError;
+}
 
 export interface ConnectionsState {
   activeTab: ConnectionsTab;
@@ -28,7 +33,9 @@ export interface ConnectionsState {
   agentFootprint: AgentFootprintSummary | null;
   requestEpoch: number;
   loading: boolean;
-  error: string | null;
+  error: SerializedApiError | string | null;
+  partialErrors: ConnectionsPartialError[];
+  lastFetchedAt: number | null;
 }
 
 const initialState: ConnectionsState = {
@@ -46,6 +53,8 @@ const initialState: ConnectionsState = {
   requestEpoch: 0,
   loading: false,
   error: null,
+  partialErrors: [],
+  lastFetchedAt: null,
 };
 
 export const connectionsSlice = createSlice({
@@ -61,8 +70,9 @@ export const connectionsSlice = createSlice({
     setConnectionsLoading(state, action: PayloadAction<boolean>) {
       state.loading = action.payload;
     },
-    setConnectionsError(state, action: PayloadAction<string | null>) {
+    setConnectionsError(state, action: PayloadAction<SerializedApiError | string | null>) {
       state.error = action.payload;
+      state.partialErrors = [];
       state.loading = false;
     },
     bumpRequestEpoch(state) {
@@ -84,6 +94,7 @@ export const connectionsSlice = createSlice({
             | 'enrolledAgents'
             | 'aiEngine'
             | 'agentFootprint'
+            | 'partialErrors'
           >
         >
       >,
@@ -108,6 +119,8 @@ export const connectionsSlice = createSlice({
       if (action.payload.agentFootprint !== undefined) {
         state.agentFootprint = action.payload.agentFootprint;
       }
+      state.partialErrors = action.payload.partialErrors ?? [];
+      state.lastFetchedAt = Date.now();
       state.loading = false;
       state.error = null;
     },
