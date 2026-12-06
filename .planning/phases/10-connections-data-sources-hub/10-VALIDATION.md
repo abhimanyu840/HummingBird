@@ -38,11 +38,13 @@ created: "2026-12-06"
 
 | Task ID | Plan | Wave | Requirement | Threat Ref | Secure Behavior | Test Type | Automated Command | File Exists | Status |
 |---------|------|------|-------------|------------|-----------------|-----------|-------------------|-------------|--------|
-| 10-02-01 | 10-02 | 1 | SAAS-04a | T-10-01 | Secret-free `secret_ref` validation + `422` Pydantic detail formatting in `apiFetch` | unit/build | `npm --prefix ui run lint; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm --prefix ui test` | ✅ (existing workspace) | ⬜ pending |
-| 10-02-02 | 10-02 | 1 | SAAS-04a | T-10-02 | `allow_private` default `false` + metadata IP notice + demo/live state isolation | component | `npm --prefix ui exec vitest run packages/mfe-connections/src/ConnectionsHub.test.tsx` | ❌ W0 | ⬜ pending |
-| 10-03-01 | 10-03 | 2 | SAAS-04a | T-10-03 | `seed-presets` -> `GET /profiles` refresh + bounded labels (`<= 16` / `<= 128B`) | component | `npm --prefix ui exec vitest run packages/mfe-connections/src/ConnectionsHub.test.tsx` | ❌ W0 | ⬜ pending |
-| 10-03-02 | 10-03 | 2 | AGT-19 | T-10-04 | Ephemeral token reveal never stored in `localStorage` and cleared on dismiss/tab leave | component | `npm --prefix ui exec vitest run packages/mfe-connections/src/ConnectionsHub.test.tsx` | ❌ W0 | ⬜ pending |
-| 10-04-01 | 10-04 | 3 | SAAS-04a, AGT-19 | T-10-05 | Zero external CDN requests, zero console errors, responsive desktop/mobile layout | e2e | `python ui/e2e/verify_phase10_connections.py` | ❌ W0 | ⬜ pending |
+| 10-02-01 | 10-02 | 1 | SAAS-04a | T-10-01 | Lazy `#/connections` routing + `422` Pydantic detail formatting in `apiFetch` | unit/integration | `npm --prefix ui run lint; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm --prefix ui exec vitest run packages/shell/src/AppShell.test.tsx` | ✅ (`AppShell.test.tsx`) | ⬜ pending |
+| 10-02-02 | 10-02 | 1 | SAAS-04a | T-10-01, T-10-02 | Secret-free `secret_ref` & `user:pass@`/SSRF validation, local preset preview, and `resetConnectionsState` + `requestEpoch` | unit | `npm --prefix ui run lint; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm --prefix ui exec vitest run packages/mfe-connections/src/validation.test.ts` | ❌ W1 | ⬜ pending |
+| 10-03-01 | 10-03 | 2 | SAAS-04a | T-10-03 | `SecretRefField`, `AllowPrivateField` (`false` default + metadata IP notice), and `Drawer` CRUD tabs (`DatabasesTab`, `ConnectorsTab`) | build/unit | `npm --prefix ui run lint; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm --prefix ui test` | ❌ W2 | ⬜ pending |
+| 10-03-02 | 10-03 | 2 | SAAS-04a | T-10-03, T-10-04 | `AiEngineTab` (`allow_private: false`), `ConnectionsHubView` live/demo isolation, and Wave 2 component tests | component | `npm --prefix ui run lint; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm --prefix ui exec vitest run packages/mfe-connections/src/ConnectionsHub.test.tsx; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm --prefix ui run build` | ❌ W2 | ⬜ pending |
+| 10-04-01 | 10-04 | 3 | SAAS-04a, AGT-19 | T-10-05, T-10-06 | `UniversalTelemetryTab` (`seed-presets` -> `GET /profiles`, `<= 16 / <= 128B`, Poll Target `allow_private: false`) + `AgentOnboardingTab` (live & demo ephemeral token) | build/unit | `npm --prefix ui run lint; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm --prefix ui test` | ❌ W3 | ⬜ pending |
+| 10-04-02 | 10-04 | 3 | SAAS-04a, AGT-19 | T-10-05, T-10-06 | Full 5-tab `ConnectionsHubView` wiring + expanded `ConnectionsHub.test.tsx` (token wipe, zero `localStorage`, XSS safety) | component | `npm --prefix ui run lint; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm --prefix ui exec vitest run packages/mfe-connections/src/ConnectionsHub.test.tsx; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm --prefix ui test` | ❌ W3 | ⬜ pending |
+| 10-05-01 | 10-05 | 4 | SAAS-04a, AGT-19 | T-10-07 | Offline `vite build`, `verify_phase7_saas_shell.py`, and `verify_phase10_connections.py` (0 external CDN requests, 0 console errors, Dark/Light 1440x900 & 375x812) | e2e | `npm --prefix ui run lint; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm --prefix ui test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm --prefix ui run build` (plus `python ui/e2e/verify_phase7_saas_shell.py` & `python ui/e2e/verify_phase10_connections.py` in task action) | ❌ W4 | ⬜ pending |
 
 *Status: ⬜ pending · ✅ green · ❌ red · ⚠️ flaky*
 
@@ -50,9 +52,10 @@ created: "2026-12-06"
 
 ## Wave 0 Requirements
 
-- [ ] `ui/packages/mfe-connections/package.json` & workspace registration in `ui/vite.config.ts` and `ui/tsconfig.base.json`
-- [ ] `ui/packages/mfe-connections/src/ConnectionsHub.test.tsx` — Vitest component tests for all 5 tabs, `Drawer` validation (`secret_ref`, `allow_private`), Universal Telemetry dry-run + presets, demo/live toggle, and `AGT-19` token reveal/revoke/clear
-- [ ] `ui/e2e/verify_phase10_connections.py` — Playwright E2E harness patterned on `ui/e2e/verify_phase7_saas_shell.py`
+- [ ] `ui/packages/mfe-connections/package.json` & workspace registration in `ui/vite.config.ts` and `ui/tsconfig.base.json` (Wave 1 / `10-02`)
+- [ ] `ui/packages/mfe-connections/src/validation.test.ts` — Vitest unit tests for `validateSecretRef`, `validateEndpointUrl`, `previewMappingRulesLocally`, `demoFixtures`, and `connectionsSlice` epoch/reset (Wave 1 / `10-02`)
+- [ ] `ui/packages/mfe-connections/src/ConnectionsHub.test.tsx` — Vitest component tests for all 5 tabs, `Drawer` validation (`secret_ref`, `allow_private`), Universal Telemetry dry-run + presets, demo/live toggle, and `AGT-19` token reveal/revoke/clear (Wave 2 / `10-03`, expanded Wave 3 / `10-04`)
+- [ ] `ui/e2e/verify_phase10_connections.py` — Playwright E2E harness patterned on `ui/e2e/verify_phase7_saas_shell.py` (Wave 4 / `10-05`)
 
 *Vitest DOM shims (`HTMLDialogElement.showModal`/`close`, `popover`) already exist in `ui/packages/shell/src/vitest.setup.ts`.*
 
