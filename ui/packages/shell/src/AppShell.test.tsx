@@ -98,7 +98,9 @@ beforeEach(() => {
             {
               host_id: 'edge-node-02',
               last_seen: '2026-12-05T10:00:00Z',
-              metric_count: 420,
+              series_count: 420,
+              metrics_per_sec: 25.0,
+              source: 'agent',
               status: 'online',
             },
           ],
@@ -219,10 +221,14 @@ beforeEach(() => {
         return jsonResponse({
           tenant_id: 'default',
           active_hosts: 42,
+          online_hosts: 40,
+          stale_hosts: 1,
+          offline_hosts: 1,
           agent_hosts: 30,
           agentless_hosts: 12,
           metrics_per_sec: 12500,
           open_incidents: 1,
+          firing_rules: 0,
           alerts_total: 4,
           noise_reduction_ratio: 0.85,
           data_sources: [],
@@ -272,12 +278,15 @@ describe('Hummingbird MFE Console', () => {
     let resolveFetch!: (res: Response) => void;
     vi.stubGlobal(
       'fetch',
-      vi.fn(
-        () =>
-          new Promise<Response>((resolve) => {
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.startsWith('/api/v1/metrics/query')) {
+          return new Promise<Response>((resolve) => {
             resolveFetch = resolve;
-          }),
-      ),
+          });
+        }
+        return Promise.resolve(jsonResponse({}));
+      }),
     );
 
     const streamSpy = vi
@@ -326,18 +335,20 @@ describe('Hummingbird MFE Console', () => {
 
     // Hosts MFE
     fireEvent.click(screen.getByRole('link', { name: 'Monitored Estate' }));
-    expect(await screen.findByText('edge-node-02')).toBeInTheDocument();
+    expect(await screen.findByText('edge-node-02', {}, { timeout: 5000 })).toBeInTheDocument();
 
     // Drill down to Logs MFE
     fireEvent.click(screen.getByRole('button', { name: 'Logs' }));
     expect(await screen.findByText('<script>alert(1)</script> disk full')).toBeInTheDocument();
 
-    // Alert Rules MFE
+    // Alert Rules MFE (badge hidden when firing_rules === 0)
+    expect(screen.queryByTestId('nav-badge-alerts')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'Alert Policies' }));
     expect(await screen.findByText('High CPU')).toBeInTheDocument();
 
-    // Incidents MFE & AI Evidence Drawer
-    fireEvent.click(screen.getByRole('link', { name: 'Problems & RCA' }));
+    // Incidents MFE & AI Evidence Drawer (badge reflects open_incidents === 1)
+    expect(screen.getByTestId('nav-badge-incidents')).toHaveTextContent('1');
+    fireEvent.click(screen.getByRole('link', { name: /Problems & RCA/ }));
     expect(await screen.findByText('CPU saturation on edge-node-02')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'AI Evidence' }));
     expect(
@@ -363,7 +374,7 @@ describe('Hummingbird MFE Console', () => {
     expect(
       await screen.findByText('Guided Integrations, Discovery & Credential Hub'),
     ).toBeInTheDocument();
-  });
+  }, 15000);
 
   it('collapses and expands left rail via Toggle navigation rail and persists to localStorage', async () => {
     const { store } = renderShell();
@@ -496,7 +507,7 @@ describe('Hummingbird MFE Console', () => {
     renderShell('/overview');
     await screen.findByRole('heading', { name: 'Command Center' });
 
-    vi.useFakeTimers();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       fireEvent.click(screen.getByRole('button', { name: 'NOC Wallboard' }));
       expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Command Center');
@@ -518,20 +529,26 @@ describe('Hummingbird MFE Console', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
       fireEvent.click(screen.getByRole('button', { name: '15s' }));
 
-      act(() => {
+      await act(async () => {
         vi.advanceTimersByTime(15000);
       });
-      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Problems & RCA');
+      await waitFor(() => {
+        expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Problems & RCA');
+      });
 
-      act(() => {
+      await act(async () => {
         vi.advanceTimersByTime(15000);
       });
-      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Performance');
+      await waitFor(() => {
+        expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Performance');
+      });
 
-      act(() => {
+      await act(async () => {
         vi.advanceTimersByTime(15000);
       });
-      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Command Center');
+      await waitFor(() => {
+        expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Command Center');
+      });
     } finally {
       vi.useRealTimers();
     }

@@ -80,7 +80,9 @@ describe('HostInventoryView VirtualTable (10k+ demo hosts), Drawer & Demo/Live p
             {
               host_id: 'live-edge-01',
               last_seen: '2026-12-06T00:00:00Z',
-              metric_count: 1200,
+              series_count: 1200,
+              metrics_per_sec: 48.5,
+              source: 'agent',
               status: 'online',
               os: 'Linux 6.8',
             },

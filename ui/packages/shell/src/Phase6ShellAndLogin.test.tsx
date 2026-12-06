@@ -103,6 +103,7 @@ describe('Phase 6 Shell, Theme, Admin Menu & Logo', () => {
 
     const nav = screen.getByRole('navigation', { name: 'Primary sections' });
     expect(nav).not.toHaveTextContent('Demos');
+    expect(screen.queryByText('TOKEN')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Performance' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getAllByTestId('hummingbird-logo').length).toBeGreaterThanOrEqual(1);
 

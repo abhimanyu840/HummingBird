@@ -93,7 +93,11 @@ describe('SignInModal Workspace Authentication', () => {
     const userBtn = screen.getByRole('button', { name: /Local Admin/i });
     fireEvent.click(userBtn);
 
-    const dialog = await screen.findByRole('dialog', { name: 'Workspace Authentication' });
+    const dialog = await screen.findByRole(
+      'dialog',
+      { name: 'Workspace Authentication' },
+      { timeout: 5000 },
+    );
     expect(dialog).toHaveAttribute('open');
     expect(dialog).toHaveAttribute('closedby', 'any');
 

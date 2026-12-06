@@ -15,10 +15,14 @@ function jsonResponse(data: unknown, status = 200): Response {
 const sampleLiveOverview: OverviewResponse = {
   tenant_id: 'emea-core',
   active_hosts: 640,
+  online_hosts: 635,
+  stale_hosts: 3,
+  offline_hosts: 2,
   agent_hosts: 480,
   agentless_hosts: 160,
   metrics_per_sec: 22500,
   open_incidents: 2,
+  firing_rules: 5,
   alerts_total: 41,
   noise_reduction_ratio: 0.91,
   data_sources: [
@@ -105,6 +109,8 @@ describe('OverviewView', () => {
     expect(screen.getByText('91%')).toBeInTheDocument();
     expect(screen.getByText('ClickHouse Primary')).toBeInTheDocument();
     expect(screen.getByText('ServiceNow <script>alert(1)</script>')).toBeInTheDocument();
+    expect(screen.queryByText(/All systems operational/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/10,000\+/)).not.toBeInTheDocument();
   });
 
   it('renders deterministic Pitch Demo KPIs and clusters in demo mode with zero fetch calls', async () => {
