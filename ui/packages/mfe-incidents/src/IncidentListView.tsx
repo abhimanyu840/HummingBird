@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
+  Badge,
   Button,
   Card,
   CardListSkeleton,
+  DataTable,
   EmptyState,
   ErrorPanel,
   FreshnessBadge,
+  Input,
   KpiSparkCard,
   PageHeader,
   StatusPill,
+  formatRelativeTime,
+  type ColumnDef,
 } from '@hummingbird/design-system';
 import {
   openHelpDrawer,
@@ -20,49 +25,167 @@ import {
   useI18n,
 } from '@hummingbird/shell';
 import {
+  bulkAcknowledgeIncidents,
   fetchIncidents,
-  updateIncidentStatus,
+  simulateProblem,
   type Incident,
+  type IncidentSeverity,
   type IncidentStatus,
+  type IncidentsSummary,
 } from './incidentsApi';
 import {
+  applySavedView,
+  deleteProblemView,
   patchIncident,
+  saveProblemView,
   setIncidents,
   setIncidentsError,
   setIncidentsLoading,
+  setIncidentsSummary,
+  setOwnerFilter,
+  setSearchQuery,
+  setSelectedIncidents,
+  setSeverityFilter,
   setStatusFilter,
 } from './incidentsSlice';
 import { incidentsStyles } from './incidents.stylex';
 import { AiEvidenceDrawer } from './AiEvidenceDrawer';
 
-const FILTERS: ReadonlyArray<'all' | IncidentStatus> = ['all', 'open', 'acknowledged', 'resolved'];
+const STATUS_FILTERS: ReadonlyArray<'all' | IncidentStatus> = [
+  'all',
+  'open',
+  'acknowledged',
+  'resolved',
+];
+
+const SEVERITY_FILTERS: ReadonlyArray<'all' | IncidentSeverity> = [
+  'all',
+  'critical',
+  'warning',
+  'info',
+];
+
+const STATUS_LABELS: Record<IncidentStatus, string> = {
+  open: 'Open',
+  acknowledged: 'Acknowledged',
+  resolved: 'Resolved',
+};
 
 const DEMO_INCIDENTS: Incident[] = [
   {
     id: 'inc-demo-101',
-    title: 'Payment Gateway Latency Spike (p99 > 2.4s)',
+    title: 'Checkout API is responding slowly',
     severity: 'critical',
     status: 'open',
     host_id: 'prod-core-00001',
+    owner: 'oncall-payments',
+    affected_count: 4,
+    alerts_grouped: 14,
     created_at: '2026-12-06T00:08:12Z',
   },
   {
     id: 'inc-demo-102',
-    title: 'Kafka Consumer Lag on Telemetry Ingest Partition 4',
+    title: 'Telemetry queue backlog is growing on partition 4',
     severity: 'warning',
     status: 'acknowledged',
     host_id: 'prod-core-00008',
+    owner: 'platform-sre',
+    affected_count: 2,
+    alerts_grouped: 6,
     created_at: '2026-12-05T23:54:00Z',
   },
   {
     id: 'inc-demo-103',
-    title: 'SNMP Collector Timeout Recovered on Core Switch',
+    title: 'Core switch SNMP polling recovered',
     severity: 'info',
     status: 'resolved',
     host_id: 'prod-core-00014',
+    owner: 'netops',
+    affected_count: 1,
+    alerts_grouped: 3,
     created_at: '2026-12-05T22:30:45Z',
+    resolved_at: '2026-12-05T22:44:45Z',
   },
 ];
+
+function formatDurationSeconds(seconds: number): string {
+  const safe = Math.max(0, Math.round(seconds));
+  if (safe < 60) {
+    return `${safe}s`;
+  }
+  const mins = Math.floor(safe / 60);
+  if (mins < 60) {
+    return `${mins}m`;
+  }
+  const hours = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`;
+}
+
+function formatProblemDuration(inc: Incident): string {
+  const startMs = Date.parse(inc.created_at);
+  if (Number.isNaN(startMs)) {
+    return '—';
+  }
+  const endMs = inc.resolved_at ? Date.parse(inc.resolved_at) : Date.now();
+  if (Number.isNaN(endMs)) {
+    return '—';
+  }
+  return formatDurationSeconds(Math.max(0, (endMs - startMs) / 1000));
+}
+
+function computeFallbackSummary(
+  incidents: Incident[],
+  sandboxMode: boolean,
+): IncidentsSummary {
+  let open = 0;
+  let critical = 0;
+  let acknowledged = 0;
+  let resolved24h = 0;
+  let alertsGroupedTotal = 0;
+  const mttrSamples: number[] = [];
+
+  for (const inc of incidents) {
+    if (inc.status === 'open') open += 1;
+    else if (inc.status === 'acknowledged') acknowledged += 1;
+    else if (inc.status === 'resolved') {
+      resolved24h += 1;
+      if (inc.resolved_at) {
+        const startMs = Date.parse(inc.created_at);
+        const endMs = Date.parse(inc.resolved_at);
+        if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && endMs >= startMs) {
+          mttrSamples.push((endMs - startMs) / 1000);
+        }
+      }
+    }
+    if (inc.severity === 'critical' && inc.status !== 'resolved') {
+      critical += 1;
+    }
+    alertsGroupedTotal += inc.alerts_grouped ?? 0;
+  }
+
+  const problemsTotal = incidents.length;
+  const mttrSeconds =
+    resolved24h > 0 && mttrSamples.length > 0
+      ? mttrSamples.reduce((acc, v) => acc + v, 0) / mttrSamples.length
+      : null;
+  const noiseReductionPct =
+    alertsGroupedTotal > 0 && problemsTotal > 0 && alertsGroupedTotal > problemsTotal
+      ? Math.round(((alertsGroupedTotal - problemsTotal) / alertsGroupedTotal) * 1000) / 10
+      : 0;
+
+  return {
+    open,
+    critical,
+    acknowledged,
+    resolved_24h: resolved24h,
+    mttr_seconds: mttrSeconds,
+    alerts_grouped_total: alertsGroupedTotal,
+    problems_total: problemsTotal,
+    noise_reduction_pct: noiseReductionPct,
+    sandbox_mode: sandboxMode,
+  };
+}
 
 export function IncidentListView() {
   const { t } = useI18n();
@@ -71,12 +194,23 @@ export function IncidentListView() {
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
   const incState = useAppSelector((s) => s.incidents);
-  const incidents = incState?.incidents ?? [];
+  const incidents = useMemo(() => incState?.incidents ?? [], [incState?.incidents]);
+  const summary = incState?.summary ?? null;
+  const selectedIds = useMemo(() => incState?.selectedIds ?? [], [incState?.selectedIds]);
   const statusFilter = incState?.statusFilter ?? 'all';
+  const severityFilter = incState?.severityFilter ?? 'all';
+  const ownerFilter = incState?.ownerFilter ?? '';
+  const searchQuery = incState?.searchQuery ?? '';
+  const savedViews = incState?.savedViews ?? [];
+  const activeViewId = incState?.activeViewId ?? null;
   const loading = incState?.loading ?? true;
   const error = incState?.error ?? null;
   const lastFetchedAt = incState?.lastFetchedAt ?? null;
+
   const [drawerIncident, setDrawerIncident] = useState<Incident | null>(null);
+  const [newViewName, setNewViewName] = useState('');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [simulateBusy, setSimulateBusy] = useState(false);
 
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
@@ -86,6 +220,8 @@ export function IncidentListView() {
     if (dataMode === 'demo') {
       epochRef.current += 1;
       dispatch(setIncidents(DEMO_INCIDENTS));
+      dispatch(setIncidentsSummary(computeFallbackSummary(DEMO_INCIDENTS, true)));
+      dispatch(setSelectedIncidents([]));
       return;
     }
 
@@ -97,9 +233,11 @@ export function IncidentListView() {
 
     dispatch(setIncidentsLoading(true));
     try {
-      const items = await fetchIncidents(token, controller.signal);
+      const result = await fetchIncidents(token, controller.signal);
       if (!controller.signal.aborted && currentEpoch === epochRef.current) {
-        dispatch(setIncidents(items));
+        dispatch(setIncidents(result.incidents));
+        dispatch(setIncidentsSummary(result.summary ?? null));
+        dispatch(setSelectedIncidents([]));
       }
     } catch (err) {
       if (!controller.signal.aborted && currentEpoch === epochRef.current) {
@@ -114,6 +252,8 @@ export function IncidentListView() {
 
     if (dataMode !== 'demo' && prevMode === 'demo') {
       dispatch(setIncidents([]));
+      dispatch(setIncidentsSummary(null));
+      dispatch(setSelectedIncidents([]));
     }
 
     void loadIncidents();
@@ -122,39 +262,258 @@ export function IncidentListView() {
     };
   }, [dataMode, activeTenantId, dispatch, loadIncidents]);
 
+  const effectiveSummary = useMemo(() => {
+    if (dataMode !== 'demo' && summary) {
+      return summary;
+    }
+    return computeFallbackSummary(incidents, dataMode === 'demo');
+  }, [dataMode, incidents, summary]);
+
   const filtered = useMemo(() => {
-    if (statusFilter === 'all') {
-      return incidents;
-    }
-    return incidents.filter((i) => i.status === statusFilter);
-  }, [incidents, statusFilter]);
+    const q = searchQuery.trim().toLowerCase();
+    const ownerQ = ownerFilter.trim().toLowerCase();
+    return incidents.filter((inc) => {
+      if (statusFilter !== 'all' && inc.status !== statusFilter) {
+        return false;
+      }
+      if (severityFilter !== 'all' && inc.severity !== severityFilter) {
+        return false;
+      }
+      if (ownerQ && !(inc.owner ?? '').toLowerCase().includes(ownerQ)) {
+        return false;
+      }
+      if (q) {
+        const hay = `${inc.title} ${inc.host_id ?? ''} ${inc.owner ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [incidents, ownerFilter, searchQuery, severityFilter, statusFilter]);
 
-  const kpis = useMemo(() => {
-    let open = 0;
-    let critical = 0;
-    let acknowledged = 0;
-    let resolved = 0;
-    for (const inc of incidents) {
-      if (inc.status === 'open') open += 1;
-      else if (inc.status === 'acknowledged') acknowledged += 1;
-      else if (inc.status === 'resolved') resolved += 1;
-      if (inc.severity === 'critical' && inc.status !== 'resolved') critical += 1;
+  const rowSelection = useMemo<Record<string, boolean>>(() => {
+    const map: Record<string, boolean> = {};
+    for (const id of selectedIds) {
+      map[id] = true;
     }
-    return { open, critical, acknowledged, resolved };
-  }, [incidents]);
+    return map;
+  }, [selectedIds]);
 
-  const handleTransition = async (inc: Incident, next: IncidentStatus) => {
+  const handleRowSelectionChange = useCallback(
+    (next: Record<string, boolean>) => {
+      const ids = Object.entries(next)
+        .filter(([, checked]) => checked)
+        .map(([id]) => id);
+      dispatch(setSelectedIncidents(ids));
+    },
+    [dispatch],
+  );
+
+  const handleBulkAcknowledge = async () => {
+    if (selectedIds.length === 0) return;
     if (dataMode === 'demo') {
-      dispatch(patchIncident({ ...inc, status: next }));
+      for (const id of selectedIds) {
+        const existing = incidents.find((inc) => inc.id === id);
+        if (existing && existing.status === 'open') {
+          dispatch(patchIncident({ ...existing, status: 'acknowledged' }));
+        }
+      }
+      dispatch(setSelectedIncidents([]));
       return;
     }
 
+    setBulkBusy(true);
     try {
-      const updated = await updateIncidentStatus(inc.id, next, token);
-      dispatch(patchIncident(updated));
+      const res = await bulkAcknowledgeIncidents(selectedIds, token);
+      const ackSet = new Set(res.acknowledged_ids);
+      for (const inc of incidents) {
+        if (ackSet.has(inc.id)) {
+          dispatch(patchIncident({ ...inc, status: 'acknowledged' }));
+        }
+      }
+      dispatch(setSelectedIncidents([]));
     } catch (err) {
       dispatch(setIncidentsError(serializeApiError(err)));
+    } finally {
+      setBulkBusy(false);
     }
+  };
+
+  const handleSimulateProblem = async () => {
+    if (dataMode === 'demo') {
+      const simIncident: Incident = {
+        id: `inc-sim-${Date.now()}`,
+        title: 'Simulated: Checkout API latency spike & connection pool saturation',
+        severity: 'critical',
+        status: 'open',
+        host_id: 'sim-web-01',
+        owner: 'sandbox',
+        is_simulated: true,
+        affected_count: 3,
+        alerts_grouped: 3,
+        created_at: new Date().toISOString(),
+      };
+      const next = [simIncident, ...incidents];
+      dispatch(setIncidents(next));
+      dispatch(setIncidentsSummary(computeFallbackSummary(next, true)));
+      return;
+    }
+
+    setSimulateBusy(true);
+    try {
+      await simulateProblem(token);
+      await loadIncidents();
+    } catch (err) {
+      dispatch(setIncidentsError(serializeApiError(err)));
+    } finally {
+      setSimulateBusy(false);
+    }
+  };
+
+  const canSimulate = effectiveSummary.sandbox_mode || dataMode === 'demo';
+  const showNoiseBanner =
+    effectiveSummary.alerts_grouped_total > 0 && effectiveSummary.problems_total > 0;
+  const resolvedSubtitle =
+    effectiveSummary.resolved_24h > 0 && effectiveSummary.mttr_seconds != null
+      ? `MTTR ${formatDurationSeconds(effectiveSummary.mttr_seconds)}`
+      : undefined;
+
+  const columns = useMemo<ColumnDef<Incident, unknown>[]>(
+    () => [
+      {
+        id: 'title',
+        header: 'Problem',
+        accessorKey: 'title',
+        cell: ({ row }) => {
+          const inc = row.original;
+          const isMuted = Boolean(inc.muted_until && Date.parse(inc.muted_until) > Date.now());
+          return (
+            <div {...stylex.props(incidentsStyles.titleCell)}>
+              <a
+                href={`#/problems/${encodeURIComponent(inc.id)}`}
+                {...stylex.props(incidentsStyles.titleLink)}
+              >
+                {inc.title}
+              </a>
+              {isMuted && <Badge tone="neutral">Muted</Badge>}
+              {inc.is_simulated && <Badge tone="warn">Simulated</Badge>}
+            </div>
+          );
+        },
+      },
+      {
+        id: 'severity',
+        header: 'Severity',
+        accessorKey: 'severity',
+        cell: ({ row }) => {
+          const sev = row.original.severity;
+          const tone = sev === 'critical' ? 'crit' : sev === 'warning' ? 'warn' : 'info';
+          return (
+            <StatusPill
+              tone={tone}
+              label={sev}
+              pulse={sev === 'critical' && row.original.status === 'open'}
+            />
+          );
+        },
+      },
+      {
+        id: 'status',
+        header: 'Status',
+        accessorKey: 'status',
+        cell: ({ row }) => {
+          const st = row.original.status;
+          const tone = st === 'open' ? 'crit' : st === 'acknowledged' ? 'warn' : 'ok';
+          return <StatusPill tone={tone} label={STATUS_LABELS[st]} />;
+        },
+      },
+      {
+        id: 'affected_count',
+        header: 'Affected items',
+        accessorFn: (row) => row.affected_count ?? 1,
+        cell: ({ row }) => (
+          <span {...stylex.props(incidentsStyles.monoCell)}>
+            {row.original.affected_count ?? 1}
+          </span>
+        ),
+      },
+      {
+        id: 'created_at',
+        header: 'Started',
+        accessorKey: 'created_at',
+        cell: ({ row }) => (
+          <span {...stylex.props(incidentsStyles.monoCell)} title={row.original.created_at}>
+            {formatRelativeTime(row.original.created_at)}
+          </span>
+        ),
+      },
+      {
+        id: 'duration',
+        header: 'Duration',
+        accessorFn: (row) => formatProblemDuration(row),
+        cell: ({ row }) => (
+          <span {...stylex.props(incidentsStyles.monoCell)}>
+            {formatProblemDuration(row.original)}
+          </span>
+        ),
+      },
+      {
+        id: 'alerts_grouped',
+        header: 'Alerts grouped',
+        accessorFn: (row) => row.alerts_grouped ?? 0,
+        cell: ({ row }) => (
+          <span {...stylex.props(incidentsStyles.monoCell)}>
+            {row.original.alerts_grouped ?? 0}
+          </span>
+        ),
+      },
+      {
+        id: 'owner',
+        header: 'Owner',
+        accessorFn: (row) => row.owner || 'Unassigned',
+        cell: ({ row }) => <span>{row.original.owner || 'Unassigned'}</span>,
+      },
+      {
+        id: 'actions',
+        header: 'Actions',
+        enableSorting: false,
+        cell: ({ row }) => {
+          const inc = row.original;
+          return (
+            <div {...stylex.props(incidentsStyles.actions)}>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  window.location.hash = `#/problems/${encodeURIComponent(inc.id)}`;
+                }}
+              >
+                View details
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setDrawerIncident(inc);
+                }}
+              >
+                AI Evidence
+              </Button>
+            </div>
+          );
+        },
+      },
+    ],
+    [],
+  );
+
+  const handleSaveView = () => {
+    if (!newViewName.trim()) return;
+    dispatch(saveProblemView({ name: newViewName }));
+    setNewViewName('');
   };
 
   return (
@@ -166,56 +525,170 @@ export function IncidentListView() {
         helpTo="/help/glossary"
         onInContextHelpClick={() => dispatch(openHelpDrawer('problems'))}
       />
+
       <div {...stylex.props(incidentsStyles.kpiStrip)}>
         <KpiSparkCard
-          label="Open Incidents"
-          value={kpis.open}
-          delta={kpis.open > 0 ? 'Active Triage' : 'Clear'}
-          deltaTone={kpis.open > 0 ? 'crit' : 'ok'}
+          label="Open"
+          value={effectiveSummary.open}
+          delta={effectiveSummary.open > 0 ? 'Active Triage' : 'Clear'}
+          deltaTone={effectiveSummary.open > 0 ? 'crit' : 'ok'}
           icon="incidents"
         />
         <KpiSparkCard
           label="Critical"
-          value={kpis.critical}
-          delta={kpis.critical > 0 ? 'RCA Ready' : 'Nominal'}
-          deltaTone={kpis.critical > 0 ? 'crit' : 'ok'}
+          value={effectiveSummary.critical}
+          delta={effectiveSummary.critical > 0 ? 'Needs Attention' : 'Nominal'}
+          deltaTone={effectiveSummary.critical > 0 ? 'crit' : 'ok'}
         />
         <KpiSparkCard
           label="Acknowledged"
-          value={kpis.acknowledged}
-          deltaTone={kpis.acknowledged > 0 ? 'warn' : 'neutral'}
+          value={effectiveSummary.acknowledged}
+          deltaTone={effectiveSummary.acknowledged > 0 ? 'warn' : 'neutral'}
         />
         <KpiSparkCard
           label="Resolved (24h)"
-          value={kpis.resolved}
+          value={effectiveSummary.resolved_24h}
+          subtitle={resolvedSubtitle}
           deltaTone="ok"
         />
       </div>
 
+      {showNoiseBanner && (
+        <div role="status" {...stylex.props(incidentsStyles.noiseBanner)}>
+          <span>
+            {effectiveSummary.alerts_grouped_total} alerts grouped into{' '}
+            {effectiveSummary.problems_total} problems (
+            {effectiveSummary.noise_reduction_pct}% fewer notifications)
+          </span>
+        </div>
+      )}
+
       <Card>
         <div {...stylex.props(incidentsStyles.toolbar)}>
-          <div {...stylex.props(incidentsStyles.titleGroup)}>
-            <StatusPill
-              tone={dataMode === 'demo' ? 'info' : 'ok'}
-              label={dataMode === 'demo' ? 'Demo Correlation' : 'Live Correlation'}
-              pulse={dataMode !== 'demo'}
-            />
-          </div>
-          <div role="group" aria-label="Incident status filter" {...stylex.props(incidentsStyles.filterRow)}>
-            {FILTERS.map((f) => (
-              <Button
-                key={f}
-                type="button"
-                variant={statusFilter === f ? 'primary' : 'secondary'}
-                aria-pressed={statusFilter === f}
-                onClick={() => dispatch(setStatusFilter(f))}
+          <div {...stylex.props(incidentsStyles.toolbarRow)}>
+            <div {...stylex.props(incidentsStyles.titleGroup)}>
+              <StatusPill
+                tone={dataMode === 'demo' ? 'info' : 'ok'}
+                label={dataMode === 'demo' ? 'Demo Correlation' : 'Live Correlation'}
+                pulse={dataMode !== 'demo'}
+              />
+              <Input
+                aria-label="Search problems"
+                placeholder="Search problems, hosts, or owners..."
+                value={searchQuery}
+                onChange={(e) => dispatch(setSearchQuery(e.target.value))}
+                {...stylex.props(incidentsStyles.filterInput)}
+              />
+              <Input
+                aria-label="Filter by owner"
+                placeholder="Owner..."
+                value={ownerFilter}
+                onChange={(e) => dispatch(setOwnerFilter(e.target.value))}
+                {...stylex.props(incidentsStyles.filterInput)}
+              />
+            </div>
+
+            <div {...stylex.props(incidentsStyles.filterRow)}>
+              <div
+                role="group"
+                aria-label="Problem status filter"
+                {...stylex.props(incidentsStyles.filterRow)}
               >
-                {f}
-              </Button>
+                {STATUS_FILTERS.map((f) => (
+                  <Button
+                    key={f}
+                    type="button"
+                    variant={statusFilter === f ? 'primary' : 'secondary'}
+                    aria-pressed={statusFilter === f}
+                    onClick={() => dispatch(setStatusFilter(f))}
+                  >
+                    {f === 'all' ? 'All statuses' : STATUS_LABELS[f]}
+                  </Button>
+                ))}
+              </div>
+              <div
+                role="group"
+                aria-label="Problem severity filter"
+                {...stylex.props(incidentsStyles.filterRow)}
+              >
+                {SEVERITY_FILTERS.map((sev) => (
+                  <Button
+                    key={sev}
+                    type="button"
+                    variant={severityFilter === sev ? 'primary' : 'secondary'}
+                    aria-pressed={severityFilter === sev}
+                    onClick={() => dispatch(setSeverityFilter(sev))}
+                  >
+                    {sev === 'all' ? 'All severities' : sev}
+                  </Button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div {...stylex.props(incidentsStyles.savedViewsRow)}>
+            <span {...stylex.props(incidentsStyles.savedViewsLabel)}>Saved views:</span>
+            {savedViews.map((view) => (
+              <div key={view.id} {...stylex.props(incidentsStyles.savedViewChip)}>
+                <Button
+                  type="button"
+                  variant={activeViewId === view.id ? 'primary' : 'secondary'}
+                  onClick={() => dispatch(applySavedView(view.id))}
+                >
+                  {view.name}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-label={`Delete view ${view.name}`}
+                  onClick={() => dispatch(deleteProblemView(view.id))}
+                >
+                  ×
+                </Button>
+              </div>
             ))}
+            <Input
+              aria-label="New view name"
+              placeholder="Save current view..."
+              value={newViewName}
+              onChange={(e) => setNewViewName(e.target.value)}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={!newViewName.trim()}
+              onClick={handleSaveView}
+            >
+              Save view
+            </Button>
           </div>
         </div>
       </Card>
+
+      {selectedIds.length > 0 && (
+        <div role="region" aria-label="Bulk problem actions" {...stylex.props(incidentsStyles.bulkBar)}>
+          <span {...stylex.props(incidentsStyles.bulkCount)}>
+            {selectedIds.length} selected
+          </span>
+          <div {...stylex.props(incidentsStyles.actions)}>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={bulkBusy}
+              onClick={() => void handleBulkAcknowledge()}
+            >
+              Acknowledge selected ({selectedIds.length})
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => dispatch(setSelectedIncidents([]))}
+            >
+              Clear selection
+            </Button>
+          </div>
+        </div>
+      )}
 
       {error && (
         <ErrorPanel
@@ -226,23 +699,34 @@ export function IncidentListView() {
       )}
 
       {loading ? (
-        <CardListSkeleton cards={3} label="Loading incidents" />
-      ) : filtered.length === 0 ? (
+        <CardListSkeleton cards={3} label="Loading problems" />
+      ) : incidents.length === 0 ? (
         <Card>
           <EmptyState
             icon="incidents"
-            title={t('emptyStates.problems.title')}
+            title="No problems right now. Everything monitored looks healthy."
             description={t('emptyStates.problems.description')}
             primaryAction={
-              <Button
-                type="button"
-                variant="primary"
-                onClick={() => {
-                  window.location.hash = '#/alert-rules';
-                }}
-              >
-                View Alert Rules
-              </Button>
+              canSimulate ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  disabled={simulateBusy}
+                  onClick={() => void handleSimulateProblem()}
+                >
+                  Simulate a problem
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="primary"
+                  onClick={() => {
+                    window.location.hash = '#/alert-rules';
+                  }}
+                >
+                  View Alert Rules
+                </Button>
+              )
             }
             secondaryAction={
               <Button type="button" onClick={() => dispatch(openHelpDrawer('problems'))}>
@@ -258,46 +742,41 @@ export function IncidentListView() {
             }
           />
         </Card>
+      ) : filtered.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon="search"
+            title="No problems match your current filters"
+            description="Adjust or clear your status, severity, owner, or search filters to view active problems."
+            primaryAction={
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  dispatch(setStatusFilter('all'));
+                  dispatch(setSeverityFilter('all'));
+                  dispatch(setOwnerFilter(''));
+                  dispatch(setSearchQuery(''));
+                }}
+              >
+                Clear filters
+              </Button>
+            }
+          />
+        </Card>
       ) : (
-        filtered.map((inc) => {
-          const sevTone =
-            inc.severity === 'critical' ? 'crit' : inc.severity === 'warning' ? 'warn' : 'info';
-          const statusTone =
-            inc.status === 'open' ? 'crit' : inc.status === 'acknowledged' ? 'warn' : 'ok';
-          return (
-            <Card key={inc.id}>
-              <div {...stylex.props(incidentsStyles.cardRow)}>
-                <div>
-                  <h3 {...stylex.props(incidentsStyles.incTitle)}>{inc.title}</h3>
-                  <p {...stylex.props(incidentsStyles.incMeta)}>
-                    {inc.host_id ?? 'cluster'} · {inc.created_at}
-                  </p>
-                </div>
-                <div {...stylex.props(incidentsStyles.actions)}>
-                  <StatusPill tone={sevTone} label={inc.severity} pulse={inc.severity === 'critical' && inc.status === 'open'} />
-                  <StatusPill tone={statusTone} label={inc.status} />
-                  <Button type="button" onClick={() => setDrawerIncident(inc)}>
-                    AI Evidence
-                  </Button>
-                  {inc.status === 'open' && (
-                    <Button type="button" onClick={() => void handleTransition(inc, 'acknowledged')}>
-                      Acknowledge
-                    </Button>
-                  )}
-                  {inc.status !== 'resolved' && (
-                    <Button
-                      type="button"
-                      variant="primary"
-                      onClick={() => void handleTransition(inc, 'resolved')}
-                    >
-                      Resolve
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </Card>
-          );
-        })
+        <DataTable
+          label="Problems"
+          columns={columns}
+          data={filtered}
+          getRowId={(row) => row.id}
+          enableRowSelection
+          rowSelection={rowSelection}
+          onRowSelectionChange={handleRowSelectionChange}
+          onRowActivate={(row) => {
+            window.location.hash = `#/problems/${encodeURIComponent(row.id)}`;
+          }}
+        />
       )}
 
       {drawerIncident && (
