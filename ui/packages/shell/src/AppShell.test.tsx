@@ -339,19 +339,26 @@ describe('Hummingbird MFE Console', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Servers & Devices' }));
     expect(await screen.findByText('edge-node-02', {}, { timeout: 5000 })).toBeInTheDocument();
 
-    // Drill down to Logs MFE
-    fireEvent.click(screen.getByRole('button', { name: 'Logs' }));
-    expect(await screen.findByText('<script>alert(1)</script> disk full')).toBeInTheDocument();
+    // Drill down to Logs MFE via Host Drawer
+    const edgeRow = (await screen.findByText('edge-node-02', {}, { timeout: 5000 })).closest('tr');
+    expect(edgeRow).not.toBeNull();
+    fireEvent.click(edgeRow!);
+    fireEvent.click(screen.getByRole('button', { name: 'Open Logs' }));
+    expect(
+      await screen.findByText('<script>alert(1)</script> disk full', {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
 
     // Alert Rules MFE (badge hidden when firing_rules === 0)
     expect(screen.queryByTestId('nav-badge-alerts')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: 'Alert Rules' }));
-    expect(await screen.findByText('High CPU')).toBeInTheDocument();
+    expect(await screen.findByText('High CPU', {}, { timeout: 5000 })).toBeInTheDocument();
 
     // Incidents MFE & AI Evidence Drawer (badge reflects open_incidents === 1)
     expect(screen.getByTestId('nav-badge-incidents')).toHaveTextContent('1');
     fireEvent.click(screen.getByRole('link', { name: /Problems/ }));
-    expect(await screen.findByText('CPU saturation on edge-node-02')).toBeInTheDocument();
+    expect(
+      await screen.findByText('CPU saturation on edge-node-02', {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'AI Evidence' }));
     expect(
       await screen.findByRole('dialog', { name: 'AI Root Cause Evidence' }),

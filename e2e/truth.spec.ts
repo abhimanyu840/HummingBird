@@ -220,10 +220,10 @@ test.describe('Phase U0 Truth Parity (U0-13)', () => {
     // Navigate to Servers & Devices (#/servers)
     await nav.getByRole('link', { name: 'Servers & Devices' }).click();
     await expect(page.getByText('truth-host-01', { exact: true })).toBeVisible();
-    await expect(page.getByLabel('Total Hosts')).toContainText('5');
-    await expect(page.getByLabel('Online')).toContainText('3');
-    await expect(page.getByLabel('Degraded / Offline')).toContainText('2');
-    await expect(page.getByLabel('Ingestion Rate')).toContainText('125.0/s');
+    await expect(page.getByLabel('Total', { exact: true })).toContainText('5');
+    await expect(page.getByLabel('Healthy', { exact: true })).toContainText('3');
+    await expect(page.getByLabel('Warning', { exact: true })).toContainText('1');
+    await expect(page.getByLabel('Not reporting', { exact: true })).toContainText('1');
 
     // Navigate to Problems (#/problems)
     await nav.getByRole('link', { name: /Problems/ }).click();

@@ -61,6 +61,7 @@ test.describe('DataTable Infinite Scroll & States', () => {
 
     await page.goto('about:blank');
     await page.goto('/#/hosts');
-    await expect(page.getByText('No hosts matched the current filter.')).toBeVisible();
+    await expect(page.getByText('No servers or devices reporting yet')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Add your first server' })).toBeVisible();
   });
 });

@@ -3,8 +3,18 @@ import '@testing-library/jest-dom/vitest';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAppStore, setDataMode } from '@hummingbird/shell';
+import { createAppStore, setAuthSession, setDataMode } from '@hummingbird/shell';
 import { HostInventoryView } from './HostInventoryView';
+
+function renderInventory(store = createAppStore()) {
+  return render(
+    <Provider store={store}>
+      <MemoryRouter>
+        <HostInventoryView />
+      </MemoryRouter>
+    </Provider>,
+  );
+}
 
 describe('HostInventoryView VirtualTable (10k+ demo hosts), Drawer & Demo/Live parity', () => {
   afterEach(() => {
@@ -18,14 +28,7 @@ describe('HostInventoryView VirtualTable (10k+ demo hosts), Drawer & Demo/Live p
 
     const store = createAppStore();
     store.dispatch(setDataMode('demo'));
-
-    render(
-      <Provider store={store}>
-        <MemoryRouter>
-          <HostInventoryView />
-        </MemoryRouter>
-      </Provider>,
-    );
+    renderInventory(store);
 
     expect(screen.getByRole('region', { name: 'Discovered hosts' })).toBeInTheDocument();
     const grid = screen.getByRole('grid');
@@ -50,14 +53,7 @@ describe('HostInventoryView VirtualTable (10k+ demo hosts), Drawer & Demo/Live p
 
     const store = createAppStore();
     store.dispatch(setDataMode('demo'));
-
-    render(
-      <Provider store={store}>
-        <MemoryRouter>
-          <HostInventoryView />
-        </MemoryRouter>
-      </Provider>,
-    );
+    renderInventory(store);
 
     const firstRow = screen.getByText('prod-core-00001').closest('tr');
     expect(firstRow).not.toBeNull();
@@ -95,14 +91,7 @@ describe('HostInventoryView VirtualTable (10k+ demo hosts), Drawer & Demo/Live p
 
     const store = createAppStore();
     store.dispatch(setDataMode('demo'));
-
-    render(
-      <Provider store={store}>
-        <MemoryRouter>
-          <HostInventoryView />
-        </MemoryRouter>
-      </Provider>,
-    );
+    renderInventory(store);
 
     expect(mockFetch).not.toHaveBeenCalled();
 
@@ -119,5 +108,195 @@ describe('HostInventoryView VirtualTable (10k+ demo hosts), Drawer & Demo/Live p
     await waitFor(() => {
       expect(screen.getByText('live-edge-01')).toBeInTheDocument();
     });
+  });
+
+  it('renders U5-01 KPI strip (Total, Healthy, Warning, Not reporting) and Add server button', () => {
+    const store = createAppStore();
+    store.dispatch(setDataMode('demo'));
+    renderInventory(store);
+
+    expect(screen.getByRole('button', { name: 'Add server' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Total')).toHaveTextContent('10,000');
+    expect(screen.getByLabelText('Healthy')).toHaveTextContent('8,800');
+    expect(screen.getByLabelText('Warning')).toHaveTextContent('800');
+    expect(screen.getByLabelText('Not reporting')).toHaveTextContent('400');
+  });
+
+  it('renders n/a truthfully when live host omits CPU/Memory/Disk/AgentVersion and shows ISO title on Last seen', async () => {
+    const iso = '2026-12-06T12:00:00Z';
+    const mockFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({
+          hosts: [
+            {
+              host_id: 'live-truth-01',
+              last_seen: iso,
+              series_count: 250,
+              metrics_per_sec: 12.0,
+              source: 'agent',
+              status: 'online',
+              os: 'Ubuntu 24.04 LTS',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    vi.stubGlobal('fetch', mockFetch);
+
+    const store = createAppStore();
+    store.dispatch(setDataMode('live'));
+    renderInventory(store);
+
+    await waitFor(() => {
+      expect(screen.getByText('live-truth-01')).toBeInTheDocument();
+    });
+
+    // Omitted cpu_pct, memory_pct, disk_pct, agent_version, tags/group, owner render as n/a
+    const naCells = screen.getAllByText('n/a');
+    expect(naCells.length).toBeGreaterThanOrEqual(4);
+
+    // Last seen has exact ISO timestamp in title attribute
+    const lastSeenEl = screen.getByTitle(iso);
+    expect(lastSeenEl).toBeInTheDocument();
+  });
+
+  it('supports density toggle, column chooser, and saved views (U5-02)', () => {
+    const store = createAppStore();
+    store.dispatch(setDataMode('demo'));
+    renderInventory(store);
+
+    const wrapper = document.querySelector('[data-density]');
+    expect(wrapper).toHaveAttribute('data-density', 'comfortable');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compact' }));
+    expect(document.querySelector('[data-density]')).toHaveAttribute('data-density', 'compact');
+
+    // Column chooser toggles column visibility
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
+    expect(screen.getByRole('group', { name: 'Toggle columns' })).toBeInTheDocument();
+
+    // Save view
+    const viewNameInput = screen.getByLabelText('New saved view name');
+    fireEvent.change(viewNameInput, { target: { value: 'Prod Ops View' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save view' }));
+    fireEvent.click(screen.getByRole('combobox', { name: /Saved views/i }));
+    expect(screen.getByRole('option', { name: 'Prod Ops View' })).toBeInTheDocument();
+  });
+
+  it('supports status, type, has-open-problem, outdated-agents filters and grouping (U5-03)', () => {
+    const store = createAppStore();
+    store.dispatch(setDataMode('demo'));
+    renderInventory(store);
+
+    const grid = screen.getByRole('grid');
+
+    // Filter by status = offline (Not reporting -> 400 of 10,000)
+    fireEvent.click(screen.getByRole('combobox', { name: 'Status' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Not reporting' }));
+    expect(grid).toHaveAttribute('aria-rowcount', '400');
+
+    // Filter by Has open problem
+    fireEvent.click(screen.getByLabelText('Has open problem'));
+    expect(grid).toHaveAttribute('aria-rowcount', '400');
+
+    // Filter by Outdated agents
+    fireEvent.click(screen.getByLabelText('Outdated agents'));
+    expect(Number(grid.getAttribute('aria-rowcount'))).toBeLessThan(400);
+
+    // Group by site
+    fireEvent.click(screen.getByRole('combobox', { name: 'Group by' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Site' }));
+    expect(screen.getByText('Grouped by site')).toBeInTheDocument();
+
+    // Reset filters
+    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
+    expect(grid).toHaveAttribute('aria-rowcount', '10000');
+  });
+
+  it('supports row selection, bulk action bar, row actions, and not-reporting diagnostics (U5-05, U5-06, U5-07)', () => {
+    const store = createAppStore();
+    store.dispatch(setDataMode('demo'));
+    store.dispatch(
+      setAuthSession({
+        token: 'test-token',
+        authMethod: 'token',
+        userLabel: 'Admin User',
+        role: 'admin',
+      }),
+    );
+    renderInventory(store);
+
+    // Select first row checkbox
+    const rowCheckboxes = screen.getAllByLabelText('Select row');
+    fireEvent.click(rowCheckboxes[0]);
+
+    expect(screen.getByText('1 selected')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export CSV' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear selection' })).toBeInTheDocument();
+
+    // Open maintenance modal from bulk bar
+    fireEvent.click(screen.getByRole('button', { name: 'Mute / Maintenance window' }));
+    expect(screen.getByText('Schedule maintenance window')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    // Clear selection
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+    expect(screen.queryByText('1 selected')).not.toBeInTheDocument();
+
+    // Clicking an offline host (prod-core-00001 has mod === 0 => offline) shows not-reporting diagnostics in Drawer
+    fireEvent.click(screen.getByText('prod-core-00001').closest('tr')!);
+    expect(screen.getByText(/No data for .* min\./i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Possible causes: agent stopped, network blocked, or host down\./i),
+    ).toBeInTheDocument();
+  });
+
+  it('opens Import / Export modal and Agents modal with admin gating (U5-08, U5-09)', () => {
+    const store = createAppStore();
+    store.dispatch(setDataMode('demo'));
+    store.dispatch(
+      setAuthSession({
+        token: 'test-token',
+        authMethod: 'token',
+        userLabel: 'Viewer User',
+        role: 'viewer',
+      }),
+    );
+    renderInventory(store);
+
+    // Import / Export modal
+    fireEvent.click(screen.getByRole('button', { name: 'Import / Export' }));
+    expect(screen.getByText('Export CSV & Import tags')).toBeInTheDocument();
+    expect(screen.getByText(/RFC-4180 CSV/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByText(/RFC-4180 CSV/i));
+    const closeBtns = screen.getAllByRole('button', { name: 'Close' });
+    fireEvent.click(closeBtns[closeBtns.length - 1]);
+
+    // Agents modal (non-admin should see disabled Update agent buttons)
+    fireEvent.click(screen.getByRole('button', { name: 'Agents' }));
+    expect(screen.getByText('Agent management')).toBeInTheDocument();
+    expect(
+      screen.getByText('Administrator role required to update agents'),
+    ).toBeInTheDocument();
+  });
+
+  it('renders U5-10 empty state with "Add your first server" CTA when live fleet is empty', async () => {
+    const mockFetch = vi.fn(async () =>
+      new Response(JSON.stringify({ hosts: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', mockFetch);
+
+    const store = createAppStore();
+    store.dispatch(setDataMode('live'));
+    renderInventory(store);
+
+    await waitFor(() => {
+      expect(screen.getByText('No servers or devices reporting yet')).toBeInTheDocument();
+    });
+    expect(screen.getByRole('button', { name: 'Add your first server' })).toBeInTheDocument();
   });
 });

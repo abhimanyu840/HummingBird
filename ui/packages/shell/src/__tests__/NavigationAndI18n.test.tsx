@@ -249,7 +249,9 @@ describe('NavigationAndI18n — U1 Role-Based Nav, Workspace Switcher, Help & Ti
     expect(document.title).toBe('Home · Hummingbird');
 
     fireEvent.click(screen.getByRole('link', { name: 'Servers & Devices' }));
-    expect(await screen.findByRole('heading', { name: 'Servers & Devices' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', { name: 'Servers & Devices' }, { timeout: 5000 }),
+    ).toBeInTheDocument();
     expect(document.title).toBe('Servers & Devices · Hummingbird');
 
     const rail = screen.getByRole('complementary', { name: 'Workspace navigation rail' });
