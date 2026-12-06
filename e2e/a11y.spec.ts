@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test';
 
 const ROUTES = [
   '/#/login',
+  '/#/invite?token=a11y-preview&role=viewer',
   '/#/overview',
   '/#/topology',
   '/#/incidents',
@@ -33,6 +34,7 @@ test.describe('Accessibility (Axe)', () => {
         });
 
         const results = await new AxeBuilder({ page })
+          .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
           .disableRules(['label-content-name-mismatch'])
           .analyze();
         const severe = results.violations.filter(
@@ -45,4 +47,31 @@ test.describe('Accessibility (Axe)', () => {
       });
     }
   }
+
+  test('/#/login supports logical keyboard Tab navigation across sign-in controls', async ({ page }) => {
+    await page.goto('/#/login', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('login-page')).toBeVisible();
+
+    const visitedLabels: string[] = [];
+    for (let i = 0; i < 8; i += 1) {
+      await page.keyboard.press('Tab');
+      const label = await page.evaluate(() => {
+        const el = document.activeElement as HTMLElement | null;
+        if (!el) return '';
+        return (
+          el.getAttribute('aria-label') ||
+          el.textContent?.trim() ||
+          el.getAttribute('placeholder') ||
+          el.tagName
+        );
+      });
+      if (label) {
+        visitedLabels.push(label);
+      }
+    }
+
+    expect(visitedLabels.some((l) => /Continue with company SSO/i.test(l))).toBe(true);
+    expect(visitedLabels.some((l) => /you@company\.com|INPUT/i.test(l))).toBe(true);
+    expect(visitedLabels.some((l) => /Advanced/i.test(l))).toBe(true);
+  });
 });

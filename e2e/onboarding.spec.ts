@@ -172,9 +172,9 @@ test.describe('Phase 23 First-Run Experience & Onboarding', () => {
     await page.getByRole('menuitem', { name: 'Sign out' }).click();
     await expect(page).toHaveURL(/#\/login/);
 
-    await page.getByRole('tab', { name: /API token/i }).click();
-    await page.getByLabel(/Bearer token/i).fill('hb_e2e_viewer_token');
-    await page.getByRole('button', { name: /Sign in with API token/i }).click();
+    await page.getByRole('button', { name: /Advanced/i }).click();
+    await page.getByLabel('Bearer Token').fill('hb_e2e_viewer_token');
+    await page.getByRole('button', { name: 'Use API token' }).nth(1).click();
     await expect(page).toHaveURL(/#\/metrics/);
 
     await page.goto('/#/home');

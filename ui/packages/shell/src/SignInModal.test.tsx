@@ -181,4 +181,18 @@ describe('SignInModal Workspace Authentication', () => {
       expect(screen.queryByRole('dialog', { name: 'Workspace Authentication' })).not.toBeInTheDocument();
     });
   });
+
+  it('LDAP tab has no "Set one up on the Login page" copy or masked •••••••• placeholder', async () => {
+    renderShell();
+
+    fireEvent.click(screen.getByRole('button', { name: /Local Admin/i }));
+    await screen.findByRole('dialog', { name: 'Workspace Authentication' });
+
+    fireEvent.click(screen.getByRole('tab', { name: /LDAP/i }));
+    expect(screen.queryByText(/Set one up on the Login page/i)).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('••••••••')).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Users & Access → Sign-in methods/i),
+    ).toBeInTheDocument();
+  });
 });

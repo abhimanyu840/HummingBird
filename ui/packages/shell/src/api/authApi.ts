@@ -124,6 +124,17 @@ export function classifyAuthError(
     };
   }
 
+  if (status === 403) {
+    return {
+      code: 'no_permission',
+      title: 'Access denied',
+      message: 'Your account is authenticated, but you do not have permission for this workspace or action.',
+      nextStep: 'Switch to an authorized workspace or ask an administrator to update your role.',
+      status,
+      requestId,
+    };
+  }
+
   if (
     context.flow === 'sso' ||
     detailLower.includes('sso') ||
@@ -135,17 +146,6 @@ export function classifyAuthError(
       title: 'Single sign-on could not complete',
       message: 'Your identity provider did not return a valid sign-in response.',
       nextStep: 'Try single sign-on again, or use email sign-in or an API token under Advanced.',
-      status,
-      requestId,
-    };
-  }
-
-  if (status === 403) {
-    return {
-      code: 'no_permission',
-      title: 'Access denied',
-      message: 'Your account is authenticated, but you do not have permission for this workspace or action.',
-      nextStep: 'Switch to an authorized workspace or ask an administrator to update your role.',
       status,
       requestId,
     };

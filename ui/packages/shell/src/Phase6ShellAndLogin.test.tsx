@@ -113,8 +113,8 @@ describe('Phase 6 Shell, Theme, Admin Menu & Logo', () => {
   });
 });
 
-describe('Phase 6 LoginPage', () => {
-  it('renders fields, validates empty API token, submits, and works under reduced-motion', () => {
+describe('Phase 6 LoginPage (U3-01, U3-03, U3-04)', () => {
+  it('omits LDAP admin setup, renders 3 true promises and offline SVG preview, and signs in via Advanced API token under reduced-motion', () => {
     window.matchMedia = vi.fn().mockImplementation((query: string) => ({
       matches: query.includes('prefers-reduced-motion'),
       media: query,
@@ -135,50 +135,38 @@ describe('Phase 6 LoginPage', () => {
       </Provider>,
     );
 
-    fireEvent.click(screen.getByRole('tab', { name: /API token/i }));
-    const tokenInput = screen.getByLabelText(/Bearer token/i);
+    // U3-01: No LDAP admin configuration on unauthenticated /#/login
+    expect(screen.queryByTestId('ldap-setup-panel')).not.toBeInTheDocument();
+    expect(screen.queryByText('Save LDAP Server')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('LDAP Server Name')).not.toBeInTheDocument();
+
+    // U3-04: 3 true promises and offline SVG product preview
+    expect(screen.getByText('One place to see everything')).toBeInTheDocument();
+    expect(screen.getByText('Know what is wrong and why')).toBeInTheDocument();
+    expect(screen.getByText('Your data stays with you')).toBeInTheDocument();
+    expect(
+      screen.getByRole('img', {
+        name: /Offline preview of Hummingbird workspace/i,
+      }),
+    ).toBeInTheDocument();
+
+    // U3-03: Collapsible Advanced -> Use API token
+    const advancedBtn = screen.getByRole('button', { name: /Advanced/i });
+    expect(advancedBtn).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(advancedBtn);
+    expect(advancedBtn).toHaveAttribute('aria-expanded', 'true');
+
+    const tokenInput = screen.getByLabelText('Bearer Token');
     fireEvent.change(tokenInput, { target: { value: '' } });
-    fireEvent.click(screen.getByRole('button', { name: /Sign in with API token/i }));
+    const tokenForm = tokenInput.closest('form');
+    expect(tokenForm).not.toBeNull();
+    fireEvent.submit(tokenForm!);
 
     expect(screen.getByRole('alert')).toBeInTheDocument();
 
     fireEvent.change(tokenInput, { target: { value: 'hb_valid_test_token_123' } });
-    fireEvent.click(screen.getByRole('button', { name: /Sign in with API token/i }));
+    fireEvent.submit(tokenForm!);
     expect(store.getState().auth.token).toBe('hb_valid_test_token_123');
-  });
-
-  it('configures an LDAP server in UI and signs in via LDAP', () => {
-    window.localStorage.removeItem('hummingbird.ldapServers');
-    const store = createAppStore();
-    render(
-      <Provider store={store}>
-        <MemoryRouter initialEntries={['/login']}>
-          <LoginPage />
-        </MemoryRouter>
-      </Provider>,
-    );
-
-    fireEvent.click(screen.getByRole('tab', { name: 'LDAP' }));
-    if (!screen.queryByLabelText('LDAP Server Name')) {
-      fireEvent.click(screen.getByRole('button', { name: /Setup LDAP server/i }));
-    }
-
-    fireEvent.change(screen.getByLabelText('LDAP Server Name'), { target: { value: 'Corp AD' } });
-    fireEvent.change(screen.getByLabelText('LDAP Host'), { target: { value: 'ldap.corp.local' } });
-    fireEvent.change(screen.getByLabelText('LDAP Port'), { target: { value: '636' } });
-    fireEvent.change(screen.getByLabelText('LDAP Base DN'), { target: { value: 'dc=corp,dc=local' } });
-    fireEvent.click(screen.getByRole('button', { name: /Save LDAP Server/i }));
-
-    expect(store.getState().uiShell.ldapServers.some((s) => s.name === 'Corp AD' && s.host === 'ldap.corp.local')).toBe(
-      true,
-    );
-    expect(window.localStorage.getItem('hummingbird.ldapServers')).toContain('ldap.corp.local');
-
-    fireEvent.change(screen.getByLabelText('LDAP Username'), { target: { value: 'jdoe' } });
-    fireEvent.change(screen.getByLabelText('LDAP Password'), { target: { value: 'secret-pass' } });
-    fireEvent.click(screen.getByRole('button', { name: /Sign in with LDAP/i }));
-
-    expect(store.getState().auth.authMethod).toBe('ldap');
-    expect(store.getState().auth.userLabel).toContain('jdoe');
+    expect(JSON.stringify(window.localStorage)).not.toContain('hb_valid_test_token_123');
   });
 });
