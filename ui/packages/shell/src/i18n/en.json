@@ -536,7 +536,7 @@
       "sampleAction": "Explore with sample data"
     },
     "problems": {
-      "title": "No active problems right now",
+      "title": "No problems right now. Everything monitored looks healthy.",
       "description": "When an alert rule triggers or an unusual drop in health is detected, the incident and its likely cause will appear here.",
       "primaryAction": "View alert rules",
       "secondaryAction": "Learn more",

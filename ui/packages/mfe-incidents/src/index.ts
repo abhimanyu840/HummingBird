@@ -1,4 +1,5 @@
 export { IncidentListView } from './IncidentListView';
+export { ProblemDetailView } from './ProblemDetailView';
 export { AiEvidenceDrawer, type AiEvidenceDrawerProps } from './AiEvidenceDrawer';
 export { incidentsSlice, setIncidents, patchIncident, setStatusFilter } from './incidentsSlice';
 export {

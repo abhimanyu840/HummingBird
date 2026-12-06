@@ -46,6 +46,9 @@ const AlertRuleBuilderView = lazy(() =>
 const IncidentListView = lazy(() =>
   import('@hummingbird/mfe-incidents').then((m) => ({ default: m.IncidentListView })),
 );
+const ProblemDetailView = lazy(() =>
+  import('@hummingbird/mfe-incidents').then((m) => ({ default: m.ProblemDetailView })),
+);
 const TopologyView = lazy(() =>
   import('@hummingbird/mfe-topology').then((m) => ({ default: m.TopologyView })),
 );
@@ -145,6 +148,14 @@ export function AppRouter() {
         element={
           <Suspense fallback={<CardListSkeleton cards={4} label="Loading problems" />}>
             <IncidentListView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/problems/:id"
+        element={
+          <Suspense fallback={<CardListSkeleton cards={4} label="Loading problem" />}>
+            <ProblemDetailView />
           </Suspense>
         }
       />
