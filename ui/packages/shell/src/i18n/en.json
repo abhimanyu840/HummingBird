@@ -271,9 +271,95 @@
     }
   },
   "login": {
+    "title": "Sign in to Hummingbird",
+    "subtitle": "Monitor your servers, network devices, and services from one local console.",
     "unifiedTelemetrySub": "Servers & remote devices",
     "rcaTitle": "Likely cause with evidence",
-    "rcaSub": "Clear impact & evidence"
+    "rcaSub": "Clear impact & evidence",
+    "promises": [
+      {
+        "title": "One place to see everything",
+        "description": "Monitor servers, network devices, logs, and alerts together in a single workspace."
+      },
+      {
+        "title": "Know what is wrong and why",
+        "description": "Pinpoint the likely cause and supporting evidence in seconds when something breaks."
+      },
+      {
+        "title": "Your data stays with you",
+        "description": "Everything runs inside your own network with zero external cloud dependencies."
+      }
+    ],
+    "ssoCta": "Continue with company SSO",
+    "emailCta": "Sign in with email",
+    "advancedLabel": "Advanced",
+    "apiTokenCta": "Use API token",
+    "samlCta": "Sign in with SAML",
+    "emailLabel": "Work email",
+    "emailPlaceholder": "you@company.com",
+    "ssoFound": "Company SSO is configured for {{domain}}. Continue with your identity provider.",
+    "ssoNotConfigured": "No company SSO provider is configured for this email domain. Sign in with email or an API token.",
+    "rememberDeviceLabel": "Remember this device",
+    "rememberDeviceTooltip": "Remembers your work email on this browser. Your access token is never saved to browser storage.",
+    "errors": {
+      "wrongCredentials": {
+        "title": "Incorrect email, username, or token",
+        "message": "The credentials you entered were not accepted.",
+        "nextStep": "Check your email, password, or API token and try again."
+      },
+      "lockedAccount": {
+        "title": "Account temporarily locked",
+        "message": "Too many unsuccessful sign-in attempts were detected.",
+        "nextStep": "Wait a few minutes before retrying, or ask your workspace administrator to unlock your account."
+      },
+      "ssoFailed": {
+        "title": "Single sign-on could not complete",
+        "message": "Your identity provider did not return a valid sign-in response.",
+        "nextStep": "Try single sign-on again, or sign in with email or an API token under Advanced."
+      },
+      "expiredSession": {
+        "title": "Session expired",
+        "message": "Your session ended due to inactivity or an expired token.",
+        "nextStep": "Sign in again to continue."
+      },
+      "noPermission": {
+        "title": "Access denied",
+        "message": "You do not have permission to access this workspace or action.",
+        "nextStep": "Switch workspaces or contact an administrator to update your role."
+      }
+    }
+  },
+  "session": {
+    "idleTitle": "Are you still there?",
+    "idleBody": "For your security, your session will expire in {{seconds}} seconds due to inactivity.",
+    "staySignedIn": "Stay signed in",
+    "signOut": "Sign out",
+    "reauthTitle": "Confirm your identity",
+    "reauthBody": "Please re-verify your credentials before continuing with this sensitive action.",
+    "reauthConfirm": "Verify and continue",
+    "reauthCancel": "Cancel"
+  },
+  "invite": {
+    "title": "Accept workspace invitation",
+    "subtitle": "Set up your profile to join this Hummingbird workspace.",
+    "assignedRoleLabel": "Assigned role",
+    "displayNameLabel": "Full name",
+    "displayNamePlaceholder": "Alex Morgan",
+    "acceptCta": "Accept invitation & sign in",
+    "expiredTitle": "Invitation expired",
+    "expiredMessage": "This invitation link has expired. Ask your workspace administrator to send a new invitation.",
+    "usedTitle": "Invitation already used",
+    "usedMessage": "This invitation link has already been accepted. Sign in on the login page instead.",
+    "invalidTitle": "Invalid invitation link",
+    "invalidMessage": "This invitation link is missing or invalid. Check the URL or request a new invite from your administrator."
+  },
+  "profile": {
+    "workspaceLabel": "Workspace",
+    "languageLabel": "Language",
+    "timezoneLabel": "Time zone",
+    "personalApiTokens": "Personal API tokens",
+    "signOut": "Sign out",
+    "themeLabel": "Theme"
   },
   "onboarding": {
     "welcome": {

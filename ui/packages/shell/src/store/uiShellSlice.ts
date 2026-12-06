@@ -61,6 +61,10 @@ const RAIL_STORAGE_KEY = 'hummingbird.railCollapsed';
 const TENANT_STORAGE_KEY = 'hummingbird.activeTenantId';
 const DATA_MODE_STORAGE_KEY = 'hummingbird.dataMode';
 const LDAP_SERVERS_STORAGE_KEY = 'hummingbird.ldapServers';
+const LANGUAGE_STORAGE_KEY = 'hummingbird.language';
+const TIMEZONE_STORAGE_KEY = 'hummingbird.timezone';
+const REMEMBER_DEVICE_STORAGE_KEY = 'hummingbird.rememberDevice';
+const REMEMBERED_EMAIL_STORAGE_KEY = 'hummingbird.rememberedEmail';
 const WELCOME_DISMISSED_PREFIX = 'hummingbird.welcomeDismissed';
 const CHECKLIST_DISMISSED_PREFIX = 'hummingbird.checklistDismissed';
 
@@ -172,12 +176,84 @@ function loadStoredLdapServers(): LdapServerConfig[] {
   }
 }
 
+function loadStoredLanguage(): string {
+  if (typeof window === 'undefined') {
+    return 'en';
+  }
+  try {
+    const raw = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    if (raw && raw.trim()) {
+      return raw.trim();
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'en';
+}
+
+function detectDefaultTimezone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    return 'UTC';
+  }
+}
+
+function loadStoredTimezone(): string {
+  if (typeof window === 'undefined') {
+    return detectDefaultTimezone();
+  }
+  try {
+    const raw = window.localStorage.getItem(TIMEZONE_STORAGE_KEY);
+    if (raw && raw.trim()) {
+      return raw.trim();
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return detectDefaultTimezone();
+}
+
+function loadStoredRememberDevice(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  try {
+    return window.localStorage.getItem(REMEMBER_DEVICE_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function loadStoredRememberedEmail(): string {
+  if (typeof window === 'undefined' || !loadStoredRememberDevice()) {
+    return '';
+  }
+  try {
+    const raw = window.localStorage.getItem(REMEMBERED_EMAIL_STORAGE_KEY);
+    return raw ? raw.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
 function persistStorageItem(key: string, value: string): void {
   if (typeof window === 'undefined') {
     return;
   }
   try {
     window.localStorage.setItem(key, value);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function removeStorageItem(key: string): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.localStorage.removeItem(key);
   } catch {
     // ignore storage errors
   }
@@ -244,6 +320,10 @@ export interface UiShellState {
   tourStep: number;
   welcomeDismissed: boolean;
   checklistDismissed: boolean;
+  language: string;
+  timezone: string;
+  rememberDevice: boolean;
+  rememberedEmail: string;
 }
 
 const initialThemeMode = loadStoredThemeMode();
@@ -268,6 +348,10 @@ const initialState: UiShellState = {
   tourStep: 0,
   welcomeDismissed: loadTenantFlag(WELCOME_DISMISSED_PREFIX, initialTenantId),
   checklistDismissed: loadTenantFlag(CHECKLIST_DISMISSED_PREFIX, initialTenantId),
+  language: loadStoredLanguage(),
+  timezone: loadStoredTimezone(),
+  rememberDevice: loadStoredRememberDevice(),
+  rememberedEmail: loadStoredRememberedEmail(),
 };
 
 export const uiShellSlice = createSlice({
@@ -397,6 +481,40 @@ export const uiShellSlice = createSlice({
       state.checklistDismissed = false;
       persistStorageItem(`${CHECKLIST_DISMISSED_PREFIX}.${state.activeTenantId}`, 'false');
     },
+    setLanguage(state, action: PayloadAction<string>) {
+      const next = action.payload.trim();
+      if (!next) {
+        return;
+      }
+      state.language = next;
+      persistStorageItem(LANGUAGE_STORAGE_KEY, next);
+    },
+    setTimezone(state, action: PayloadAction<string>) {
+      const next = action.payload.trim();
+      if (!next) {
+        return;
+      }
+      state.timezone = next;
+      persistStorageItem(TIMEZONE_STORAGE_KEY, next);
+    },
+    setRememberDevice(state, action: PayloadAction<boolean>) {
+      state.rememberDevice = action.payload;
+      persistStorageItem(REMEMBER_DEVICE_STORAGE_KEY, String(action.payload));
+      if (!action.payload) {
+        state.rememberedEmail = '';
+        removeStorageItem(REMEMBERED_EMAIL_STORAGE_KEY);
+      }
+    },
+    setRememberedEmail(state, action: PayloadAction<string>) {
+      const trimmed = action.payload.trim();
+      if (!state.rememberDevice || !trimmed) {
+        state.rememberedEmail = '';
+        removeStorageItem(REMEMBERED_EMAIL_STORAGE_KEY);
+        return;
+      }
+      state.rememberedEmail = trimmed;
+      persistStorageItem(REMEMBERED_EMAIL_STORAGE_KEY, trimmed);
+    },
   },
 });
 
@@ -427,4 +545,8 @@ export const {
   reopenWelcome,
   dismissChecklist,
   reopenChecklist,
+  setLanguage,
+  setTimezone,
+  setRememberDevice,
+  setRememberedEmail,
 } = uiShellSlice.actions;

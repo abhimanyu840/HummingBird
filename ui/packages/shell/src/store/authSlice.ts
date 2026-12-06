@@ -12,6 +12,9 @@ export interface AuthState {
   role: string;
   email: string;
   signInModalOpen: boolean;
+  sessionExpiredReason: string | null;
+  lastActivityAt: number;
+  reauthRequired: boolean;
 }
 
 const initialState: AuthState = {
@@ -21,6 +24,9 @@ const initialState: AuthState = {
   role: 'admin',
   email: '',
   signInModalOpen: false,
+  sessionExpiredReason: null,
+  lastActivityAt: Date.now(),
+  reauthRequired: false,
 };
 
 export const authSlice = createSlice({
@@ -45,9 +51,28 @@ export const authSlice = createSlice({
       state.userLabel = action.payload.userLabel;
       state.role = action.payload.role ?? state.role;
       state.email = action.payload.email ?? state.email;
+      state.sessionExpiredReason = null;
+      state.reauthRequired = false;
+      state.lastActivityAt = Date.now();
     },
     setSignInModalOpen(state, action: PayloadAction<boolean>) {
       state.signInModalOpen = action.payload;
+    },
+    touchSessionActivity(state) {
+      state.lastActivityAt = Date.now();
+    },
+    expireSession(state, action: PayloadAction<string | undefined>) {
+      state.token = '';
+      state.authMethod = 'token';
+      state.userLabel = 'Signed out';
+      state.role = 'viewer';
+      state.email = '';
+      state.reauthRequired = false;
+      state.sessionExpiredReason =
+        action.payload ?? 'Your session expired due to inactivity. Please sign in again.';
+    },
+    setReauthRequired(state, action: PayloadAction<boolean>) {
+      state.reauthRequired = action.payload;
     },
     signOut(state) {
       state.token = '';
@@ -55,8 +80,18 @@ export const authSlice = createSlice({
       state.userLabel = 'Signed out';
       state.role = 'viewer';
       state.email = '';
+      state.sessionExpiredReason = null;
+      state.reauthRequired = false;
     },
   },
 });
 
-export const { setToken, setAuthSession, setSignInModalOpen, signOut } = authSlice.actions;
+export const {
+  setToken,
+  setAuthSession,
+  setSignInModalOpen,
+  touchSessionActivity,
+  expireSession,
+  setReauthRequired,
+  signOut,
+} = authSlice.actions;
