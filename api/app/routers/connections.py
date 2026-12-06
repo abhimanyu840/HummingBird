@@ -1526,7 +1526,7 @@ async def revoke_enrollment_token(
         str(token_id),
         {},
     )
-    return {"revoked": True, "id": str(token_id)}
+    return {"deleted": True, "revoked": True, "id": str(token_id)}
 
 
 @router.post("/agents/enroll")

@@ -448,7 +448,7 @@ async def create_or_update_target(
     try:
         normalized_url = validate_webhook_url(body.base_url, allow_private=body.allow_private)
     except SSRFValidationError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
     body_norm = body.model_copy(update={"base_url": normalized_url})
     saved = await store.upsert_target(auth.tenant_id, body_norm)
     await audit.log(

@@ -45,3 +45,5 @@ Thumbs.db
 # API E2E generated reports & seed secrets
 tests/api/newman/reports/
 ai-workspace/e2e-seed/
+ui/test-results/
+ui-review/
