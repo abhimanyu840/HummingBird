@@ -31,14 +31,15 @@ function isJsdomEnvironment(): boolean {
   return typeof navigator !== 'undefined' && /\bjsdom\b/i.test(navigator.userAgent);
 }
 
-function hasWebGLContext(canvas: HTMLCanvasElement): boolean {
-  if (isJsdomEnvironment()) {
+function hasWebGLContext(): boolean {
+  if (isJsdomEnvironment() || typeof document === 'undefined') {
     return false;
   }
   try {
+    const probe = document.createElement('canvas');
     return Boolean(
-      canvas.getContext('webgl2', { antialias: true }) ||
-        canvas.getContext('webgl', { antialias: true }),
+      probe.getContext('webgl2', { antialias: true }) ||
+        probe.getContext('webgl', { antialias: true }),
     );
   } catch {
     return false;
@@ -100,12 +101,28 @@ export function BabylonTopologyTwin({
 }: BabylonTopologyTwinProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const fallbackCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const engineRef = useRef<Engine | null>(null);
   const onSelectNodeRef = useRef(onSelectNode);
   const onSelectEdgeRef = useRef(onSelectEdge);
   onSelectNodeRef.current = onSelectNode;
   onSelectEdgeRef.current = onSelectEdge;
 
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      const eng = engineRef.current;
+      engineRef.current = null;
+      if (eng) {
+        try {
+          eng.stopRenderLoop();
+          eng.dispose();
+        } catch {
+          // Ignore WebGL context teardown errors.
+        }
+      }
+    };
+  }, []);
 
   const blastRadiusNodeIds = useMemo(() => {
     const neighbors = new Set<string>();
@@ -131,21 +148,24 @@ export function BabylonTopologyTwin({
       return;
     }
 
-    if (!hasWebGLContext(canvas)) {
+    if (!engineRef.current && !hasWebGLContext()) {
       setWebglUnavailable(true);
       return;
     }
 
-    let engine: Engine | null = null;
+    let engine = engineRef.current;
     let scene: Scene | null = null;
     let resizeObserver: ResizeObserver | null = null;
 
     try {
-      engine = new Engine(canvas, true, {
-        preserveDrawingBuffer: false,
-        stencil: false,
-        failIfMajorPerformanceCaveat: false,
-      });
+      if (!engine) {
+        engine = new Engine(canvas, true, {
+          preserveDrawingBuffer: false,
+          stencil: false,
+          failIfMajorPerformanceCaveat: false,
+        });
+        engineRef.current = engine;
+      }
       scene = new Scene(engine);
       scene.clearColor =
         theme === 'dark'
@@ -247,16 +267,24 @@ export function BabylonTopologyTwin({
         resizeObserver.observe(canvas);
       }
     } catch {
-      scene?.dispose();
-      engine?.dispose();
+      try {
+        engine?.stopRenderLoop();
+        scene?.dispose();
+      } catch {
+        // Ignore WebGL cleanup errors.
+      }
       setWebglUnavailable(true);
       return;
     }
 
     return () => {
       resizeObserver?.disconnect();
-      scene?.dispose();
-      engine?.dispose();
+      try {
+        engine?.stopRenderLoop();
+        scene?.dispose();
+      } catch {
+        // Ignore WebGL cleanup errors.
+      }
     };
   }, [blastRadiusNodeIds, edges, nodes, selectedNodeId, theme, webglUnavailable]);
 

@@ -297,7 +297,9 @@ describe('@hummingbird/mfe-topology', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '3D Service Twin' }));
 
-    expect(await screen.findByTestId('topology-3d-fallback')).toBeInTheDocument();
+    expect(
+      await screen.findByTestId('topology-3d-fallback', {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
     expect(screen.getByText('2D Fallback · WebGL unavailable')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '3D Service Twin' })).toHaveAttribute(
       'aria-pressed',

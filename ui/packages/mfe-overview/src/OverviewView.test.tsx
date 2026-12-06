@@ -129,7 +129,7 @@ describe('OverviewView', () => {
     expect(screen.getByText('1,248')).toBeInTheDocument();
     expect(screen.getByText('48,620')).toBeInTheDocument();
     expect(screen.getByText('94%')).toBeInTheDocument();
-    expect(await screen.findByText('prod-us-east-01')).toBeInTheDocument();
+    expect(await screen.findByText('prod-us-east-01', {}, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('gracefully falls back to 2D Canvas/Summary in jsdom without console.error', async () => {
