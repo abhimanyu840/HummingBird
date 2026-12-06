@@ -111,6 +111,8 @@ export {
   type AppDispatch,
 } from './store/store';
 export { AppShell } from './layout/AppShell';
+export { IdleTimeoutModal, type IdleTimeoutModalProps } from './layout/IdleTimeoutModal';
+export { InvitePage } from './layout/InvitePage';
 export { HelpPage, type HelpPageProps, type HelpSection } from './layout/HelpPage';
 export { InContextHelpDrawer } from './components/InContextHelpDrawer';
 export { GuidedTourOverlay } from './components/GuidedTourOverlay';

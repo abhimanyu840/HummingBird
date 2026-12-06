@@ -12,6 +12,9 @@ import { useAppSelector } from '../store/store';
 const LoginPage = lazy(() =>
   import('../layout/LoginPage').then((m) => ({ default: m.LoginPage })),
 );
+const InvitePage = lazy(() =>
+  import('../layout/InvitePage').then((m) => ({ default: m.InvitePage })),
+);
 const HelpPage = lazy(() =>
   import('../layout/HelpPage').then((m) => ({ default: m.HelpPage })),
 );
@@ -253,6 +256,14 @@ export function AppRouter() {
         element={
           <Suspense fallback={<ViewSkeleton />}>
             <LoginPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/invite"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <InvitePage />
           </Suspense>
         }
       />

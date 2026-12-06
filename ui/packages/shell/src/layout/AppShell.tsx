@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
@@ -19,11 +19,12 @@ import { BRAND_CONFIG } from '../config/brand';
 import { useI18n } from '../i18n';
 import { InContextHelpDrawer } from '../components/InContextHelpDrawer';
 import { GuidedTourOverlay } from '../components/GuidedTourOverlay';
+import { IdleTimeoutModal } from './IdleTimeoutModal';
 
 const SignInModal = lazy(() =>
   import('./SignInModal').then((m) => ({ default: m.SignInModal })),
 );
-import { setSignInModalOpen, signOut } from '../store/authSlice';
+import { setSignInModalOpen, signOut, expireSession, touchSessionActivity } from '../store/authSlice';
 import {
   fetchSummary,
   resetSummary,
@@ -37,9 +38,11 @@ import {
   setActiveTenantId,
   setCommandPaletteOpen,
   setDataMode,
+  setLanguage,
   setRoute,
   setSystemTheme,
   setThemeMode,
+  setTimezone,
   setWallboardActive,
   setWallboardIntervalSec,
   setWallboardPaused,
@@ -209,6 +212,21 @@ const WALLBOARD_ROUTE_LABEL_KEYS: Record<(typeof WALLBOARD_ROUTES)[number], stri
   '/metrics': 'nav.metrics',
 };
 
+const IDLE_WARNING_MS = 14 * 60 * 1000;
+const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
+const ACTIVITY_THROTTLE_MS = 30 * 1000;
+
+function getTimezoneOptions(): string[] {
+  let localTz = 'UTC';
+  try {
+    localTz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  } catch {
+    localTz = 'UTC';
+  }
+  const base = [localTz, 'UTC', 'America/New_York', 'Europe/London', 'Asia/Tokyo'];
+  return Array.from(new Set(base));
+}
+
 function resolvePageTitle(pathname: string, t: (key: string) => string): string {
   if (pathname === '/help' || pathname.startsWith('/help/')) {
     return t('pages.help.title');
@@ -253,6 +271,8 @@ function resolvePageTitle(pathname: string, t: (key: string) => string): string 
       return t('pages.admin.settingsLicense.title');
     case '/login':
       return t('header.signIn');
+    case '/invite':
+      return t('invite.title');
     default:
       return t('pages.home.title');
   }
@@ -281,6 +301,8 @@ export function AppShell() {
   const role = useAppSelector((s) => s.auth.role);
   const email = useAppSelector((s) => s.auth.email);
   const signInModalOpen = useAppSelector((s) => s.auth.signInModalOpen);
+  const lastActivityAt = useAppSelector((s) => s.auth.lastActivityAt);
+  const reauthRequired = useAppSelector((s) => s.auth.reauthRequired);
 
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
   const themeMode = useAppSelector((s) => s.uiShell.themeMode);
@@ -292,6 +314,8 @@ export function AppShell() {
   const wallboardActive = useAppSelector((s) => s.uiShell.wallboardActive);
   const wallboardPaused = useAppSelector((s) => s.uiShell.wallboardPaused);
   const wallboardIntervalSec = useAppSelector((s) => s.uiShell.wallboardIntervalSec);
+  const language = useAppSelector((s) => s.uiShell.language);
+  const timezone = useAppSelector((s) => s.uiShell.timezone);
 
   const { openCount } = useProblemSummary();
   const { firingCount } = useAlertSummary();
@@ -308,10 +332,14 @@ export function AppShell() {
       }),
   );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [idleWarningOpen, setIdleWarningOpen] = useState(false);
+  const [idleRemainingSec, setIdleRemainingSec] = useState(60);
+  const lastTouchRef = useRef(0);
 
   const resolved = resolveTheme(themeMode, systemTheme);
   const effectiveRole = role || 'viewer';
-  const isLoginRoute = location.pathname === '/login';
+  const isAuthStandaloneRoute =
+    location.pathname === '/login' || location.pathname === '/invite';
   const activeTenant = useMemo(
     () => tenants.find((item) => item.id === activeTenantId) ?? tenants[0],
     [tenants, activeTenantId],
@@ -393,7 +421,47 @@ export function AppShell() {
   };
 
   useEffect(() => {
-    if (!wallboardActive || wallboardPaused || isLoginRoute) {
+    if (!token || isAuthStandaloneRoute) {
+      return;
+    }
+    const onActivity = () => {
+      const now = Date.now();
+      if (!idleWarningOpen && now - lastTouchRef.current >= ACTIVITY_THROTTLE_MS) {
+        lastTouchRef.current = now;
+        dispatch(touchSessionActivity());
+      }
+    };
+    window.addEventListener('pointerdown', onActivity, { passive: true });
+    window.addEventListener('keydown', onActivity, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', onActivity);
+      window.removeEventListener('keydown', onActivity);
+    };
+  }, [dispatch, token, isAuthStandaloneRoute, idleWarningOpen]);
+
+  useEffect(() => {
+    if (!token || isAuthStandaloneRoute) {
+      setIdleWarningOpen(false);
+      return;
+    }
+    const timerId = window.setInterval(() => {
+      const elapsed = Date.now() - lastActivityAt;
+      if (elapsed >= IDLE_TIMEOUT_MS) {
+        setIdleWarningOpen(false);
+        dispatch(expireSession(t('login.errors.expiredSession.message')));
+        navigate('/login');
+      } else if (elapsed >= IDLE_WARNING_MS) {
+        setIdleWarningOpen(true);
+        setIdleRemainingSec(Math.max(1, Math.ceil((IDLE_TIMEOUT_MS - elapsed) / 1000)));
+      } else if (idleWarningOpen) {
+        setIdleWarningOpen(false);
+      }
+    }, 1000);
+    return () => window.clearInterval(timerId);
+  }, [dispatch, token, isAuthStandaloneRoute, lastActivityAt, idleWarningOpen, navigate, t]);
+
+  useEffect(() => {
+    if (!wallboardActive || wallboardPaused || isAuthStandaloneRoute) {
       return;
     }
     const timerId = window.setInterval(() => {
@@ -408,7 +476,7 @@ export function AppShell() {
     wallboardActive,
     wallboardPaused,
     wallboardIntervalSec,
-    isLoginRoute,
+    isAuthStandaloneRoute,
     location.pathname,
     navigate,
   ]);
@@ -423,6 +491,8 @@ export function AppShell() {
     [tenants, activeTenantId],
   );
 
+  const timezoneOptions = useMemo(() => getTimezoneOptions(), []);
+
   const authMenuItems: PopoverMenuItem[] = useMemo(() => {
     const items: PopoverMenuItem[] = [
       {
@@ -432,6 +502,18 @@ export function AppShell() {
       {
         id: 'toggle-theme',
         label: resolved === 'dark' ? t('header.switchToLight') : t('header.switchToDark'),
+      },
+      {
+        id: 'language',
+        label: `${t('profile.languageLabel')}: ${language === 'en' ? 'English (en)' : language}`,
+      },
+      {
+        id: 'timezone',
+        label: `${t('profile.timezoneLabel')}: ${timezone}`,
+      },
+      {
+        id: 'personal-api-tokens',
+        label: t('profile.personalApiTokens'),
       },
     ];
     if (effectiveRole === 'admin') {
@@ -453,7 +535,7 @@ export function AppShell() {
       });
     }
     return items;
-  }, [token, resolved, effectiveRole, t]);
+  }, [token, resolved, effectiveRole, language, timezone, t]);
 
   const commandItems: CommandItem[] = useMemo(
     () => [
@@ -603,7 +685,7 @@ export function AppShell() {
         <div className="hb-ambient-orb hb-ambient-orb-2" />
         <div className="hb-ambient-orb hb-ambient-orb-3" />
       </div>
-      {isLoginRoute ? (
+      {isAuthStandaloneRoute ? (
         <main {...stylex.props(shellStyles.loginMain)}>
           <AppRouter />
         </main>
@@ -852,6 +934,9 @@ export function AppShell() {
                               : `${authMethod.toUpperCase()} · ${role}`
                             : 'Signed out'}
                         </span>
+                        <span {...stylex.props(shellStyles.userMenuRole)}>
+                          {`${t('profile.workspaceLabel')}: ${activeTenant?.name ?? activeTenantId}`}
+                        </span>
                       </div>
                     </div>
                   }
@@ -861,6 +946,15 @@ export function AppShell() {
                       dispatch(setSignInModalOpen(true));
                     } else if (item.id === 'toggle-theme') {
                       dispatch(setThemeMode(resolved === 'dark' ? 'light' : 'dark'));
+                    } else if (item.id === 'language') {
+                      dispatch(setLanguage('en'));
+                    } else if (item.id === 'timezone') {
+                      const currentIdx = timezoneOptions.indexOf(timezone);
+                      const nextTz =
+                        timezoneOptions[(currentIdx + 1) % timezoneOptions.length] ?? 'UTC';
+                      dispatch(setTimezone(nextTz));
+                    } else if (item.id === 'personal-api-tokens') {
+                      navigate('/admin/users');
                     } else if (item.id === 'settings') {
                       navigate('/admin/settings');
                     } else if (item.id === 'open-login-page') {
@@ -926,6 +1020,18 @@ export function AppShell() {
         <Suspense fallback={null}>
           <SignInModal />
         </Suspense>
+      ) : null}
+
+      {reauthRequired ? (
+        <IdleTimeoutModal open={true} mode="reauth" />
+      ) : idleWarningOpen && token && !isAuthStandaloneRoute ? (
+        <IdleTimeoutModal
+          open={true}
+          mode="idle"
+          remainingSeconds={idleRemainingSec}
+          onStaySignedIn={() => setIdleWarningOpen(false)}
+          onSignOut={() => setIdleWarningOpen(false)}
+        />
       ) : null}
 
       <InContextHelpDrawer />
