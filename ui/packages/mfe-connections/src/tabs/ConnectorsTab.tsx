@@ -2,13 +2,13 @@ import { useState, type FormEvent } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Button,
-  Card,
+  DataTable,
   Drawer,
-  EmptyState,
   Input,
+  paginateArray,
   Select,
   StatusPill,
-  TableRegion,
+  type ColumnDef,
   type StatusPillTone,
   type ToastItem,
 } from '@hummingbird/design-system';
@@ -288,78 +288,111 @@ export function ConnectorsTab({ onNotify }: ConnectorsTabProps) {
         </div>
       ) : null}
 
-      {connectors.length === 0 ? (
-        <Card>
-          <EmptyState message="No enterprise connectors or collectors configured yet." />
-        </Card>
-      ) : (
-        <TableRegion label="Enterprise Connectors and Collectors">
-          <thead>
-            <tr>
-              <th {...stylex.props(connectionsStyles.th)}>Name</th>
-              <th {...stylex.props(connectionsStyles.th)}>Kind</th>
-              <th {...stylex.props(connectionsStyles.th)}>Base URL</th>
-              <th {...stylex.props(connectionsStyles.th)}>Enabled</th>
-              <th {...stylex.props(connectionsStyles.th)}>Secret</th>
-              <th {...stylex.props(connectionsStyles.th)}>Status</th>
-              <th {...stylex.props(connectionsStyles.th)}>Last Sync</th>
-              <th {...stylex.props(connectionsStyles.th)}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {connectors.map((conn) => (
-              <tr key={conn.id}>
-                <td {...stylex.props(connectionsStyles.td)}>{conn.name}</td>
-                <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                  {conn.kind}
-                </td>
-                <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                  {conn.base_url}
-                </td>
-                <td {...stylex.props(connectionsStyles.td)}>
+      <DataTable<ConnectorConfig>
+        label="Enterprise Connectors and Collectors"
+        columns={
+          [
+            { accessorKey: 'name', header: 'Name' },
+            {
+              accessorKey: 'kind',
+              header: 'Kind',
+              cell: ({ row }) => (
+                <span {...stylex.props(connectionsStyles.monoCell)}>{row.original.kind}</span>
+              ),
+            },
+            {
+              accessorKey: 'base_url',
+              header: 'Base URL',
+              cell: ({ row }) => (
+                <span {...stylex.props(connectionsStyles.monoCell)}>{row.original.base_url}</span>
+              ),
+            },
+            {
+              id: 'enabled',
+              header: 'Enabled',
+              accessorFn: (c) => (c.enabled ? 'Enabled' : 'Disabled'),
+              cell: ({ row }) => (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => void handleToggleEnabled(row.original)}
+                >
+                  {row.original.enabled ? 'Enabled' : 'Disabled'}
+                </Button>
+              ),
+            },
+            {
+              id: 'has_secret',
+              header: 'Secret',
+              accessorFn: (c) => (c.has_secret ? 'Secret Ref Set' : 'No Secret'),
+              cell: ({ row }) => (
+                <StatusPill
+                  tone={row.original.has_secret ? 'ok' : 'neutral'}
+                  label={row.original.has_secret ? 'Secret Ref Set' : 'No Secret'}
+                />
+              ),
+            },
+            {
+              accessorKey: 'last_status',
+              header: 'Status',
+              cell: ({ row }) => (
+                <StatusPill
+                  tone={statusTone(row.original.last_status)}
+                  label={row.original.last_status}
+                />
+              ),
+            },
+            {
+              id: 'last_sync_at',
+              header: 'Last Sync',
+              accessorFn: (c) => c.last_sync_at ?? '—',
+              cell: ({ row }) => (
+                <span {...stylex.props(connectionsStyles.monoCell)}>
+                  {row.original.last_sync_at ?? '—'}
+                </span>
+              ),
+            },
+            {
+              id: 'actions',
+              header: 'Actions',
+              enableSorting: false,
+              cell: ({ row }) => (
+                <div {...stylex.props(connectionsStyles.actions)}>
                   <Button
                     type="button"
                     variant="secondary"
-                    onClick={() => void handleToggleEnabled(conn)}
+                    disabled={syncingId === row.original.id}
+                    onClick={() => void handleSync(row.original)}
                   >
-                    {conn.enabled ? 'Enabled' : 'Disabled'}
+                    {syncingId === row.original.id ? 'Syncing...' : 'Sync Now'}
                   </Button>
-                </td>
-                <td {...stylex.props(connectionsStyles.td)}>
-                  <StatusPill
-                    tone={conn.has_secret ? 'ok' : 'neutral'}
-                    label={conn.has_secret ? 'Secret Ref Set' : 'No Secret'}
-                  />
-                </td>
-                <td {...stylex.props(connectionsStyles.td)}>
-                  <StatusPill tone={statusTone(conn.last_status)} label={conn.last_status} />
-                </td>
-                <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                  {conn.last_sync_at ?? '—'}
-                </td>
-                <td {...stylex.props(connectionsStyles.td)}>
-                  <div {...stylex.props(connectionsStyles.actions)}>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={syncingId === conn.id}
-                      onClick={() => void handleSync(conn)}
-                    >
-                      {syncingId === conn.id ? 'Syncing...' : 'Sync Now'}
-                    </Button>
-                    <Button type="button" variant="secondary" onClick={() => openEdit(conn)}>
-                      Edit
-                    </Button>
-                    <Button type="button" variant="danger" onClick={() => void handleDelete(conn)}>
-                      Delete
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </TableRegion>
-      )}
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => openEdit(row.original)}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    onClick={() => void handleDelete(row.original)}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              ),
+            },
+          ] satisfies ColumnDef<ConnectorConfig>[]
+        }
+        queryKey={['connections-connectors', connectors.length, syncingId ?? '']}
+        fetchPage={(page) => Promise.resolve(paginateArray(connectors, page, 25))}
+        initialPage={paginateArray(connectors, 0, 25)}
+        height={400}
+        initialSkeletonRows={8}
+        getRowId={(conn) => conn.id}
+        emptyMessage="No enterprise connectors or collectors configured yet."
+      />
 
       {drawerOpen ? (
         <Drawer

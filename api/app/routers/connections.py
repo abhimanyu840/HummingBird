@@ -51,12 +51,12 @@ OsTarget = Literal["linux_amd64", "linux_arm64", "windows_amd64"]
 AiProvider = Literal["vllm", "ollama", "template"]
 
 _ENV_SECRET_REF_RE = re.compile(r"^env:HUMMINGBIRD_[A-Z0-9_]+$")
-_VAULT_KEY_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_VAULT_KEY_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+(#[A-Za-z0-9._-]+)?$")
 _JWT_LIKE_RE = re.compile(r"^eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
 
 
 def validate_secret_ref(raw_value: str) -> str:
-    """Validate pointer-only secret_ref (Vault KV v2 relative key or env:HUMMINGBIRD_*)."""
+    """Validate pointer-only secret_ref (vault://<path>, <mount>/<key>, or env:HUMMINGBIRD_*)."""
     if raw_value is None:
         return ""
     val = raw_value.strip()
@@ -66,13 +66,13 @@ def validate_secret_ref(raw_value: str) -> str:
         raise ValueError("secret_ref must be at most 256 characters")
     if any(ch.isspace() for ch in val):
         raise ValueError("secret_ref must not contain whitespace")
-    if "\\" in val or "://" in val or "@" in val:
-        raise ValueError("secret_ref must be a pointer key, not a URL or path with backslashes")
+    if "\\" in val or "@" in val:
+        raise ValueError("secret_ref must be a Vault/env pointer, not a URL or path with backslashes")
 
     lowered = val.lower()
     if (
         "-----begin" in lowered
-        or lowered.startswith("bearer ")
+        or lowered.startswith(("bearer ", "sk-", "ghp_", "akia"))
         or "password=" in lowered
         or "secret=" in lowered
         or "api_key=" in lowered
@@ -85,10 +85,18 @@ def validate_secret_ref(raw_value: str) -> str:
             raise ValueError("env secret_ref must match env:HUMMINGBIRD_[A-Z0-9_]+")
         return val
 
-    if val.startswith("/") or val.endswith("/"):
-        raise ValueError("Vault secret_ref must be a relative key without leading/trailing '/'")
+    vault_path = val
+    if "://" in val:
+        if not val.startswith("vault://"):
+            raise ValueError("secret_ref URL scheme must be vault://")
+        vault_path = val[len("vault://") :]
 
-    segments = val.split("/")
+    if vault_path.startswith("/") or vault_path.endswith("/"):
+        raise ValueError("Vault secret_ref must not have leading/trailing '/'")
+
+    segments = vault_path.split("/")
+    if len(segments) < 2:
+        raise ValueError("Vault secret_ref must be a path like vault://kv/<path> or <mount>/<key>")
     for seg in segments:
         if seg in ("", ".", "..") or not _VAULT_KEY_SEGMENT_RE.match(seg):
             raise ValueError("Vault secret_ref contains invalid or traversal path segment")
@@ -1518,7 +1526,7 @@ async def revoke_enrollment_token(
         str(token_id),
         {},
     )
-    return {"revoked": True, "id": str(token_id)}
+    return {"deleted": True, "revoked": True, "id": str(token_id)}
 
 
 @router.post("/agents/enroll")

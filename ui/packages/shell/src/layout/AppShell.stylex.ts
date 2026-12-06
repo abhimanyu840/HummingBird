@@ -1,8 +1,20 @@
 import * as stylex from '@stylexjs/stylex';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 
+const themeIconSwap = stylex.keyframes({
+  from: {
+    opacity: 0,
+    transform: 'rotate(-45deg) scale(0.8)',
+  },
+  to: {
+    opacity: 1,
+    transform: 'rotate(0deg) scale(1)',
+  },
+});
+
 export const shellStyles = stylex.create({
   root: {
+    position: 'relative',
     minHeight: '100vh',
     backgroundColor: tokens.bgCanvas,
     color: tokens.textPrimary,
@@ -11,12 +23,18 @@ export const shellStyles = stylex.create({
     flexDirection: 'column',
   },
   workspaceBody: {
+    position: 'relative',
+    zIndex: 1,
     display: 'flex',
     flexGrow: 1,
     minHeight: 0,
     minWidth: 0,
   },
   rail: {
+    position: 'sticky',
+    top: 0,
+    height: '100vh',
+    overflowY: 'auto',
     width: '240px',
     flexShrink: 0,
     display: 'flex',
@@ -239,8 +257,8 @@ export const shellStyles = stylex.create({
     width: '28px',
     height: '28px',
     borderRadius: tokens.radiusPill,
-    backgroundColor: tokens.accentSecondarySoft,
-    color: tokens.accentSecondary,
+    backgroundColor: tokens.accentSoft,
+    color: tokens.accentPrimary,
     fontSize: '11px',
     fontWeight: 700,
     fontFamily: tokens.fontMono,
@@ -317,6 +335,11 @@ export const shellStyles = stylex.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: tokens.spaceSm,
+    '@media (max-width: 640px)': {
+      paddingBlock: '8px',
+      paddingInline: '12px',
+      gap: '6px',
+    },
   },
   headerLeft: {
     display: 'flex',
@@ -348,9 +371,12 @@ export const shellStyles = stylex.create({
     },
   },
   brandWrap: {
-    display: 'flex',
+    display: 'none',
     alignItems: 'center',
     gap: '8px',
+    '@media (max-width: 900px)': {
+      display: 'flex',
+    },
   },
   brandTitle: {
     marginTop: 0,
@@ -405,50 +431,98 @@ export const shellStyles = stylex.create({
     color: tokens.textSecondary,
     fontSize: '11px',
     fontFamily: tokens.fontMono,
+    '@media (max-width: 640px)': {
+      display: 'none',
+    },
   },
-  segmentedGroup: {
+  hideOnMobile: {
+    '@media (max-width: 640px)': {
+      display: 'none',
+    },
+  },
+  tenantLabelText: {
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    maxWidth: '180px',
+    '@media (max-width: 640px)': {
+      maxWidth: '110px',
+    },
+  },
+  themeToggleBtn: {
     display: 'inline-flex',
-    backgroundColor: tokens.bgInput,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '34px',
+    height: '34px',
+    borderRadius: tokens.radiusSm,
     borderWidth: '1px',
     borderStyle: 'solid',
     borderColor: tokens.borderStrong,
-    borderRadius: tokens.radiusSm,
-    paddingTop: '2px',
-    paddingRight: '2px',
-    paddingBottom: '2px',
-    paddingLeft: '2px',
-    gap: '2px',
-  },
-  segmentedBtn: {
-    backgroundColor: 'transparent',
-    borderWidth: 0,
-    borderStyle: 'none',
-    borderColor: 'transparent',
-    color: tokens.textMuted,
-    paddingBlock: '4px',
-    paddingInline: '10px',
-    borderRadius: '4px',
-    fontSize: '12px',
-    fontWeight: 600,
-    fontFamily: tokens.fontSans,
+    backgroundColor: tokens.bgSurfaceElevated,
+    color: tokens.textPrimary,
     cursor: 'pointer',
+    transitionProperty: 'background-color, border-color, color',
+    transitionDuration: '160ms',
+    transitionTimingFunction: 'ease-out',
     ':hover': {
-      color: tokens.textPrimary,
+      backgroundColor: tokens.bgSurfaceHover,
+      borderColor: tokens.accentPrimary,
     },
     ':focus-visible': {
       outlineWidth: '2px',
       outlineStyle: 'solid',
       outlineColor: tokens.accentPrimary,
-      outlineOffset: '1px',
+      outlineOffset: '2px',
     },
   },
-  segmentedBtnActive: {
-    backgroundColor: tokens.accentPrimary,
-    color: tokens.textOnAccent,
+  themeIconWrap: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    animationName: themeIconSwap,
+    animationDuration: '200ms',
+    animationTimingFunction: 'ease-out',
+    animationFillMode: 'both',
   },
-  segmentedBtnDemoActive: {
-    backgroundColor: tokens.accentSecondary,
-    color: '#FFFFFF',
+  userMenuHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: '10px',
+  },
+  userMenuAvatar: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '28px',
+    height: '28px',
+    borderRadius: tokens.radiusPill,
+    backgroundColor: tokens.accentSoft,
+    color: tokens.accentPrimary,
+    fontSize: '11px',
+    fontWeight: 700,
+    fontFamily: tokens.fontMono,
+    flexShrink: 0,
+  },
+  userMenuMeta: {
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: 0,
+  },
+  userMenuName: {
+    fontSize: '13px',
+    fontWeight: 600,
+    color: tokens.textPrimary,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+  },
+  userMenuRole: {
+    fontSize: '11px',
+    color: tokens.textMuted,
+    whiteSpace: 'nowrap',
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
   },
   popoverTriggerContent: {
     display: 'inline-flex',
@@ -465,6 +539,8 @@ export const shellStyles = stylex.create({
     containerType: 'inline-size',
   },
   loginMain: {
+    position: 'relative',
+    zIndex: 1,
     flexGrow: 1,
     width: '100%',
     minHeight: '100vh',

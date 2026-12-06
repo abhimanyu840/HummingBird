@@ -44,6 +44,22 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: aliases,
     },
+    build: {
+      rolldownOptions: {
+        output: {
+          manualChunks(id: string) {
+            if (id.includes('@babylonjs/core')) return 'vendor-babylon';
+            if (id.includes('echarts')) return 'vendor-echarts';
+            if (id.includes('cytoscape')) return 'vendor-cytoscape';
+            if (id.includes('@tanstack/')) return 'vendor-tanstack';
+            if (id.includes('node_modules/react') || id.includes('node_modules/react-dom') || id.includes('node_modules/react-router')) {
+              return 'vendor-react';
+            }
+            return undefined;
+          },
+        },
+      },
+    },
     server: {
       proxy: {
         '/api': {

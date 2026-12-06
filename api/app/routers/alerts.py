@@ -12,10 +12,11 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
-from app.auth import AuthContext, get_current_tenant
+from app.auth import AuthContext
 from app.config import Settings, get_settings
+from app.rbac import require_permission
 from app.ssrf import SSRFValidationError, validate_webhook_url
 
 router = APIRouter(prefix="/api/v1", tags=["alerts"])
@@ -70,6 +71,13 @@ class WebhookCreate(BaseModel):
     url: str = Field(min_length=1, max_length=2048)
     secret_ref: str = Field(default="", max_length=512)
     enabled: bool = True
+
+    @field_validator("secret_ref")
+    @classmethod
+    def _check_secret_ref(cls, value: str) -> str:
+        from app.routers.connections import validate_secret_ref
+
+        return validate_secret_ref(value)
 
 
 class WebhookTarget(BaseModel):
@@ -422,7 +430,7 @@ def _allow_private_webhooks() -> bool:
 
 @router.get("/alerts/rules")
 async def list_alert_rules(
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("alerts:read")),  # noqa: B008
     store: AlertStore = Depends(get_alert_store),  # noqa: B008
 ) -> dict[str, list[AlertRule]]:
     rules = await store.list_rules(auth.tenant_id)
@@ -432,7 +440,7 @@ async def list_alert_rules(
 @router.post("/alerts/rules", status_code=status.HTTP_201_CREATED)
 async def create_alert_rule(
     body: AlertRuleCreate,
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("alerts:write")),  # noqa: B008
     store: AlertStore = Depends(get_alert_store),  # noqa: B008
 ) -> AlertRule:
     return await store.create_rule(auth.tenant_id, body)
@@ -442,7 +450,7 @@ async def create_alert_rule(
 async def update_alert_rule(
     rule_id: UUID,
     body: AlertRuleUpdate,
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("alerts:write")),  # noqa: B008
     store: AlertStore = Depends(get_alert_store),  # noqa: B008
 ) -> AlertRule:
     rule = await store.update_rule(auth.tenant_id, rule_id, body)
@@ -454,7 +462,7 @@ async def update_alert_rule(
 @router.delete("/alerts/rules/{rule_id}")
 async def delete_alert_rule(
     rule_id: UUID,
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("alerts:write")),  # noqa: B008
     store: AlertStore = Depends(get_alert_store),  # noqa: B008
 ) -> dict[str, Any]:
     deleted = await store.delete_rule(auth.tenant_id, rule_id)
@@ -465,7 +473,7 @@ async def delete_alert_rule(
 
 @router.get("/alerts/webhooks")
 async def list_webhooks(
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("alerts:read")),  # noqa: B008
     store: AlertStore = Depends(get_alert_store),  # noqa: B008
 ) -> dict[str, list[WebhookTarget]]:
     webhooks = await store.list_webhooks(auth.tenant_id)
@@ -475,7 +483,7 @@ async def list_webhooks(
 @router.post("/alerts/webhooks", status_code=status.HTTP_201_CREATED)
 async def create_webhook(
     body: WebhookCreate,
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("webhooks:write")),  # noqa: B008
     store: AlertStore = Depends(get_alert_store),  # noqa: B008
 ) -> WebhookTarget:
     try:
@@ -500,7 +508,7 @@ async def create_webhook(
 @router.delete("/alerts/webhooks/{webhook_id}")
 async def delete_webhook(
     webhook_id: UUID,
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("webhooks:write")),  # noqa: B008
     store: AlertStore = Depends(get_alert_store),  # noqa: B008
 ) -> dict[str, Any]:
     deleted = await store.delete_webhook(auth.tenant_id, webhook_id)
@@ -512,7 +520,7 @@ async def delete_webhook(
 @router.get("/incidents")
 async def list_incidents(
     status_filter: IncidentStatus | None = None,
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("incidents:read")),  # noqa: B008
     store: AlertStore = Depends(get_alert_store),  # noqa: B008
 ) -> dict[str, list[Incident]]:
     incidents = await store.list_incidents(auth.tenant_id, status_filter=status_filter)
@@ -523,7 +531,7 @@ async def list_incidents(
 async def patch_incident(
     incident_id: UUID,
     body: IncidentStatusUpdate,
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("incidents:write")),  # noqa: B008
     store: AlertStore = Depends(get_alert_store),  # noqa: B008
 ) -> Incident:
     incident = await store.update_incident_status(auth.tenant_id, incident_id, body.status)
@@ -535,7 +543,7 @@ async def patch_incident(
 @router.post("/incidents/{incident_id}/acknowledge")
 async def acknowledge_incident(
     incident_id: UUID,
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("incidents:write")),  # noqa: B008
     store: AlertStore = Depends(get_alert_store),  # noqa: B008
 ) -> Incident:
     incident = await store.update_incident_status(auth.tenant_id, incident_id, "acknowledged")
@@ -547,7 +555,7 @@ async def acknowledge_incident(
 @router.post("/incidents/{incident_id}/resolve")
 async def resolve_incident(
     incident_id: UUID,
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("incidents:write")),  # noqa: B008
     store: AlertStore = Depends(get_alert_store),  # noqa: B008
 ) -> Incident:
     incident = await store.update_incident_status(auth.tenant_id, incident_id, "resolved")

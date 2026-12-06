@@ -4,8 +4,33 @@
   box-sizing: border-box;
 }
 
-:root {
-  color-scheme: dark light;
+:root,
+[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-base: #050505;
+  --bg-surface: #0a0a0a;
+  --bg-elevated: #111111;
+  --border: rgba(255, 255, 255, 0.08);
+  --ambient-orb-1: rgba(20, 184, 166, 0.14);
+  --ambient-orb-2: rgba(59, 130, 246, 0.11);
+  --ambient-orb-3: rgba(16, 185, 129, 0.09);
+  --login-aurora-1: rgba(20, 184, 166, 0.24);
+  --login-aurora-2: rgba(59, 130, 246, 0.18);
+  --login-aurora-3: rgba(13, 148, 136, 0.14);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --bg-base: #f5f6f8;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f0f2f5;
+  --border: #e2e6ed;
+  --ambient-orb-1: rgba(15, 118, 110, 0.07);
+  --ambient-orb-2: rgba(37, 99, 235, 0.06);
+  --ambient-orb-3: rgba(4, 120, 87, 0.05);
+  --login-aurora-1: rgba(15, 118, 110, 0.14);
+  --login-aurora-2: rgba(37, 99, 235, 0.11);
+  --login-aurora-3: rgba(4, 120, 87, 0.09);
 }
 
 html,
@@ -13,6 +38,7 @@ body,
 #root {
   margin: 0;
   min-height: 100vh;
+  background-color: var(--bg-base);
 }
 
 dialog:modal {
@@ -27,7 +53,7 @@ dialog:modal {
 }
 
 dialog::backdrop {
-  background: rgba(9, 11, 14, 0.72);
+  background: rgba(5, 5, 7, 0.78);
   backdrop-filter: blur(4px);
 }
 
@@ -39,7 +65,186 @@ dialog::backdrop {
   color: inherit;
 }
 
+/* App-wide slow-moving GPU-composited ambient gradient layer */
+.hb-ambient-bg {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.hb-ambient-orb {
+  position: absolute;
+  border-radius: 9999px;
+  filter: blur(90px);
+  will-change: transform;
+}
+
+.hb-ambient-orb-1 {
+  width: 52vw;
+  height: 52vw;
+  min-width: 420px;
+  min-height: 420px;
+  top: -16%;
+  left: -10%;
+  background: radial-gradient(circle, var(--ambient-orb-1) 0%, transparent 70%);
+  animation: hb-drift-1 42s ease-in-out infinite alternate;
+}
+
+.hb-ambient-orb-2 {
+  width: 46vw;
+  height: 46vw;
+  min-width: 380px;
+  min-height: 380px;
+  bottom: -18%;
+  right: -8%;
+  background: radial-gradient(circle, var(--ambient-orb-2) 0%, transparent 70%);
+  animation: hb-drift-2 52s ease-in-out infinite alternate;
+}
+
+.hb-ambient-orb-3 {
+  width: 38vw;
+  height: 38vw;
+  min-width: 320px;
+  min-height: 320px;
+  top: 38%;
+  left: 42%;
+  background: radial-gradient(circle, var(--ambient-orb-3) 0%, transparent 70%);
+  animation: hb-drift-3 60s ease-in-out infinite alternate;
+}
+
+@keyframes hb-drift-1 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(8vw, 6vh, 0) scale(1.08);
+  }
+}
+
+@keyframes hb-drift-2 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    transform: translate3d(-9vw, -7vh, 0) scale(1.1);
+  }
+}
+
+@keyframes hb-drift-3 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.96);
+  }
+  100% {
+    transform: translate3d(-6vw, 8vh, 0) scale(1.06);
+  }
+}
+
+/* Login page aurora mesh, staggered entrance & signature motion */
+.hb-login-aurora {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.hb-login-aurora-1 {
+  position: absolute;
+  width: 440px;
+  height: 440px;
+  top: -120px;
+  left: -80px;
+  border-radius: 9999px;
+  filter: blur(76px);
+  background: radial-gradient(circle, var(--login-aurora-1) 0%, transparent 70%);
+  animation: hb-drift-1 18s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.hb-login-aurora-2 {
+  position: absolute;
+  width: 400px;
+  height: 400px;
+  bottom: -100px;
+  right: -60px;
+  border-radius: 9999px;
+  filter: blur(76px);
+  background: radial-gradient(circle, var(--login-aurora-2) 0%, transparent 70%);
+  animation: hb-drift-2 22s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+@keyframes hb-stagger-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.hb-stagger-1 {
+  animation: hb-stagger-in 420ms cubic-bezier(0.22, 1, 0.36, 1) 40ms both;
+}
+
+.hb-stagger-2 {
+  animation: hb-stagger-in 460ms cubic-bezier(0.22, 1, 0.36, 1) 120ms both;
+}
+
+.hb-stagger-3 {
+  animation: hb-stagger-in 500ms cubic-bezier(0.22, 1, 0.36, 1) 200ms both;
+}
+
+.hb-stagger-4 {
+  animation: hb-stagger-in 520ms cubic-bezier(0.22, 1, 0.36, 1) 260ms both;
+}
+
+@keyframes hb-float-mark {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+    filter: drop-shadow(0 0 8px rgba(20, 184, 166, 0.35));
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+    filter: drop-shadow(0 0 16px rgba(45, 212, 191, 0.6));
+  }
+}
+
+.hb-logo-float {
+  display: inline-flex;
+  animation: hb-float-mark 4.6s ease-in-out infinite;
+  will-change: transform, filter;
+}
+
+@keyframes hb-pulse-dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.hb-svg-pulse {
+  stroke-dasharray: 6 6;
+  animation: hb-pulse-dash 1.8s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .hb-ambient-orb,
+  .hb-login-aurora-1,
+  .hb-login-aurora-2,
+  .hb-stagger-1,
+  .hb-stagger-2,
+  .hb-stagger-3,
+  .hb-stagger-4,
+  .hb-logo-float,
+  .hb-svg-pulse {
+    animation: none !important;
+  }
+
   *,
   *::before,
   *::after {

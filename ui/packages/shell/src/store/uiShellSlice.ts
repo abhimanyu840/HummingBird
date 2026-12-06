@@ -15,6 +15,17 @@ export type ThemeMode = 'system' | 'dark' | 'light';
 export type ResolvedTheme = 'dark' | 'light';
 export type DataMode = 'live' | 'demo';
 export type TenantOption = { id: string; name: string; tier: string };
+export interface LdapServerConfig {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  useTls: boolean;
+  baseDn: string;
+  bindDn: string;
+  userFilter: string;
+  enabled: boolean;
+}
 
 export const DEFAULT_TENANTS: TenantOption[] = [
   { id: 'default', name: 'Global Prod (Default)', tier: 'Enterprise' },
@@ -26,6 +37,7 @@ const THEME_STORAGE_KEY = 'hummingbird.themeMode';
 const RAIL_STORAGE_KEY = 'hummingbird.railCollapsed';
 const TENANT_STORAGE_KEY = 'hummingbird.activeTenantId';
 const DATA_MODE_STORAGE_KEY = 'hummingbird.dataMode';
+const LDAP_SERVERS_STORAGE_KEY = 'hummingbird.ldapServers';
 
 export function detectSystemTheme(): ResolvedTheme {
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -36,7 +48,7 @@ export function detectSystemTheme(): ResolvedTheme {
 
 export function loadStoredThemeMode(): ThemeMode {
   if (typeof window === 'undefined') {
-    return 'dark';
+    return 'system';
   }
   try {
     const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -46,7 +58,7 @@ export function loadStoredThemeMode(): ThemeMode {
   } catch {
     // ignore storage errors
   }
-  return 'dark';
+  return 'system';
 }
 
 function loadStoredRailCollapsed(): boolean {
@@ -97,6 +109,33 @@ function loadStoredDataMode(): DataMode {
   return 'live';
 }
 
+function loadStoredLdapServers(): LdapServerConfig[] {
+  if (typeof window === 'undefined') {
+    return [];
+  }
+  try {
+    const raw = window.localStorage.getItem(LDAP_SERVERS_STORAGE_KEY);
+    if (!raw) {
+      return [];
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter(
+      (item): item is LdapServerConfig =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as LdapServerConfig).id === 'string' &&
+        typeof (item as LdapServerConfig).name === 'string' &&
+        typeof (item as LdapServerConfig).host === 'string' &&
+        typeof (item as LdapServerConfig).baseDn === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
 function persistStorageItem(key: string, value: string): void {
   if (typeof window === 'undefined') {
     return;
@@ -138,6 +177,7 @@ export interface UiShellState {
   railCollapsed: boolean;
   activeTenantId: string;
   tenants: TenantOption[];
+  ldapServers: LdapServerConfig[];
   dataMode: DataMode;
   commandPaletteOpen: boolean;
   wallboardActive: boolean;
@@ -155,6 +195,7 @@ const initialState: UiShellState = {
   railCollapsed: loadStoredRailCollapsed(),
   activeTenantId: loadStoredActiveTenantId(),
   tenants: DEFAULT_TENANTS,
+  ldapServers: loadStoredLdapServers(),
   dataMode: loadStoredDataMode(),
   commandPaletteOpen: false,
   wallboardActive: false,
@@ -232,6 +273,28 @@ export const uiShellSlice = createSlice({
     setWallboardIntervalSec(state, action: PayloadAction<WallboardIntervalSec>) {
       state.wallboardIntervalSec = action.payload;
     },
+    addLdapServer(state, action: PayloadAction<Omit<LdapServerConfig, 'id'> & { id?: string }>) {
+      const id =
+        action.payload.id?.trim() ||
+        `ldap-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const entry: LdapServerConfig = {
+        ...action.payload,
+        id,
+      };
+      state.ldapServers.push(entry);
+      persistStorageItem(LDAP_SERVERS_STORAGE_KEY, JSON.stringify(state.ldapServers));
+    },
+    toggleLdapServer(state, action: PayloadAction<string>) {
+      const target = state.ldapServers.find((s) => s.id === action.payload);
+      if (target) {
+        target.enabled = !target.enabled;
+        persistStorageItem(LDAP_SERVERS_STORAGE_KEY, JSON.stringify(state.ldapServers));
+      }
+    },
+    removeLdapServer(state, action: PayloadAction<string>) {
+      state.ldapServers = state.ldapServers.filter((s) => s.id !== action.payload);
+      persistStorageItem(LDAP_SERVERS_STORAGE_KEY, JSON.stringify(state.ldapServers));
+    },
   },
 });
 
@@ -250,4 +313,7 @@ export const {
   toggleWallboardActive,
   setWallboardPaused,
   setWallboardIntervalSec,
+  addLdapServer,
+  toggleLdapServer,
+  removeLdapServer,
 } = uiShellSlice.actions;

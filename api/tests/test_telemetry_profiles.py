@@ -157,11 +157,11 @@ def test_target_ssrf_blocks_metadata_ip() -> None:
             "allow_private": False,
         },
     )
-    assert resp.status_code == 400
+    assert resp.status_code == 422
 
 
 def test_dry_run_sandbox_normalizes_ontap_and_enforces_label_budget() -> None:
-    client, _, _ = _make_client("viewer")
+    client, _, _ = _make_client("operator")
     headers = {"Authorization": "Bearer valid-token"}
     resp = client.post(
         "/api/v1/telemetry/profiles/test",

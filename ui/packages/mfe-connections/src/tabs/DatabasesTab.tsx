@@ -2,13 +2,13 @@ import { useState, type FormEvent } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Button,
-  Card,
+  DataTable,
   Drawer,
-  EmptyState,
   Input,
+  paginateArray,
   Select,
   StatusPill,
-  TableRegion,
+  type ColumnDef,
   type StatusPillTone,
   type ToastItem,
 } from '@hummingbird/design-system';
@@ -273,72 +273,108 @@ export function DatabasesTab({ onNotify }: DatabasesTabProps) {
         </div>
       ) : null}
 
-      {sources.length === 0 ? (
-        <Card>
-          <EmptyState message="No databases or storage sources configured yet." />
-        </Card>
-      ) : (
-        <TableRegion label="Databases and Storage Sources">
-          <thead>
-            <tr>
-              <th {...stylex.props(connectionsStyles.th)}>Name</th>
-              <th {...stylex.props(connectionsStyles.th)}>Kind</th>
-              <th {...stylex.props(connectionsStyles.th)}>Endpoint URL</th>
-              <th {...stylex.props(connectionsStyles.th)}>TLS Mode</th>
-              <th {...stylex.props(connectionsStyles.th)}>Secret</th>
-              <th {...stylex.props(connectionsStyles.th)}>Status</th>
-              <th {...stylex.props(connectionsStyles.th)}>Latency</th>
-              <th {...stylex.props(connectionsStyles.th)}>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sources.map((src) => (
-              <tr key={src.id}>
-                <td {...stylex.props(connectionsStyles.td)}>{src.name}</td>
-                <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                  {src.kind}
-                </td>
-                <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                  {src.endpoint_url}
-                </td>
-                <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                  {src.tls_mode}
-                </td>
-                <td {...stylex.props(connectionsStyles.td)}>
-                  <StatusPill
-                    tone={src.has_secret ? 'ok' : 'neutral'}
-                    label={src.has_secret ? 'Secret Ref Set' : 'No Secret'}
-                  />
-                </td>
-                <td {...stylex.props(connectionsStyles.td)}>
-                  <StatusPill tone={statusTone(src.last_status)} label={src.last_status} />
-                </td>
-                <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                  {src.last_latency_ms != null ? `${src.last_latency_ms} ms` : '—'}
-                </td>
-                <td {...stylex.props(connectionsStyles.td)}>
-                  <div {...stylex.props(connectionsStyles.actions)}>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      disabled={probingId === src.id}
-                      onClick={() => void handleTest(src)}
-                    >
-                      {probingId === src.id ? 'Testing...' : 'Test'}
-                    </Button>
-                    <Button type="button" variant="secondary" onClick={() => openEdit(src)}>
-                      Edit
-                    </Button>
-                    <Button type="button" variant="danger" onClick={() => void handleDelete(src)}>
-                      Delete
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </TableRegion>
-      )}
+      <DataTable<DataSourceConnection>
+        label="Databases and Storage Sources"
+        columns={
+          [
+            { accessorKey: 'name', header: 'Name' },
+            {
+              accessorKey: 'kind',
+              header: 'Kind',
+              cell: ({ row }) => (
+                <span {...stylex.props(connectionsStyles.monoCell)}>{row.original.kind}</span>
+              ),
+            },
+            {
+              accessorKey: 'endpoint_url',
+              header: 'Endpoint URL',
+              cell: ({ row }) => (
+                <span {...stylex.props(connectionsStyles.monoCell)}>
+                  {row.original.endpoint_url}
+                </span>
+              ),
+            },
+            {
+              accessorKey: 'tls_mode',
+              header: 'TLS Mode',
+              cell: ({ row }) => (
+                <span {...stylex.props(connectionsStyles.monoCell)}>{row.original.tls_mode}</span>
+              ),
+            },
+            {
+              id: 'has_secret',
+              header: 'Secret',
+              accessorFn: (s) => (s.has_secret ? 'Secret Ref Set' : 'No Secret'),
+              cell: ({ row }) => (
+                <StatusPill
+                  tone={row.original.has_secret ? 'ok' : 'neutral'}
+                  label={row.original.has_secret ? 'Secret Ref Set' : 'No Secret'}
+                />
+              ),
+            },
+            {
+              accessorKey: 'last_status',
+              header: 'Status',
+              cell: ({ row }) => (
+                <StatusPill
+                  tone={statusTone(row.original.last_status)}
+                  label={row.original.last_status}
+                />
+              ),
+            },
+            {
+              id: 'latency',
+              header: 'Latency',
+              accessorFn: (s) => s.last_latency_ms ?? -1,
+              cell: ({ row }) => (
+                <span {...stylex.props(connectionsStyles.monoCell)}>
+                  {row.original.last_latency_ms != null
+                    ? `${row.original.last_latency_ms} ms`
+                    : '—'}
+                </span>
+              ),
+            },
+            {
+              id: 'actions',
+              header: 'Actions',
+              enableSorting: false,
+              cell: ({ row }) => (
+                <div {...stylex.props(connectionsStyles.actions)}>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={probingId === row.original.id}
+                    onClick={() => void handleTest(row.original)}
+                  >
+                    {probingId === row.original.id ? 'Testing...' : 'Test'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => openEdit(row.original)}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    onClick={() => void handleDelete(row.original)}
+                  >
+                    Delete
+                  </Button>
+                </div>
+              ),
+            },
+          ] satisfies ColumnDef<DataSourceConnection>[]
+        }
+        queryKey={['connections-databases', sources.length, probingId ?? '']}
+        fetchPage={(page) => Promise.resolve(paginateArray(sources, page, 25))}
+        initialPage={paginateArray(sources, 0, 25)}
+        height={400}
+        initialSkeletonRows={8}
+        getRowId={(src) => src.id}
+        emptyMessage="No databases or storage sources configured yet."
+      />
 
       {drawerOpen ? (
         <Drawer

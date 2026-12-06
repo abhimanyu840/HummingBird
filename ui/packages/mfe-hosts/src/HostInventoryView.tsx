@@ -4,14 +4,13 @@ import * as stylex from '@stylexjs/stylex';
 import {
   Button,
   Card,
+  DataTable,
   Drawer,
-  EmptyState,
   Input,
   KpiSparkCard,
+  paginateArray,
   StatusPill,
-  TableSkeleton,
-  VirtualTable,
-  type VirtualTableColumn,
+  type ColumnDef,
 } from '@hummingbird/design-system';
 import { navigateToHost, useAppDispatch, useAppSelector } from '@hummingbird/shell';
 import { fetchHosts, type HostSummary } from './hostsApi';
@@ -140,22 +139,24 @@ export function HostInventoryView() {
     void navigate(`/${route}`);
   };
 
-  const columns = useMemo<VirtualTableColumn<HostSummary>[]>(
+  const columns = useMemo<ColumnDef<HostSummary>[]>(
     () => [
       {
-        key: 'host_id',
+        accessorKey: 'host_id',
         header: 'Host ID',
-        render: (host) => <span {...stylex.props(hostsStyles.monoCell)}>{host.host_id}</span>,
+        cell: ({ row }) => (
+          <span {...stylex.props(hostsStyles.monoCell)}>{row.original.host_id}</span>
+        ),
       },
       {
-        key: 'status',
+        accessorKey: 'status',
         header: 'Status',
-        width: '130px',
-        render: (host) => {
-          const label = host.status ?? 'online';
+        size: 130,
+        cell: ({ row }) => {
+          const label = row.original.status ?? 'online';
           return (
             <StatusPill
-              tone={statusToTone(host.status)}
+              tone={statusToTone(row.original.status)}
               label={label}
               pulse={label === 'online'}
             />
@@ -163,39 +164,41 @@ export function HostInventoryView() {
         },
       },
       {
-        key: 'os',
+        accessorKey: 'os',
         header: 'Platform',
-        render: (host) => (
-          <span {...stylex.props(hostsStyles.monoCell)}>{host.os ?? 'Linux'}</span>
+        cell: ({ row }) => (
+          <span {...stylex.props(hostsStyles.monoCell)}>{row.original.os ?? 'Linux'}</span>
         ),
       },
       {
-        key: 'last_seen',
+        accessorKey: 'last_seen',
         header: 'Last Seen',
-        render: (host) => <span {...stylex.props(hostsStyles.monoCell)}>{host.last_seen}</span>,
-      },
-      {
-        key: 'metric_count',
-        header: 'Metrics',
-        align: 'right',
-        width: '110px',
-        render: (host) => (
-          <span {...stylex.props(hostsStyles.monoCell)}>{host.metric_count}</span>
+        cell: ({ row }) => (
+          <span {...stylex.props(hostsStyles.monoCell)}>{row.original.last_seen}</span>
         ),
       },
       {
-        key: 'actions',
+        accessorKey: 'metric_count',
+        header: 'Metrics',
+        size: 110,
+        cell: ({ row }) => (
+          <span {...stylex.props(hostsStyles.monoCell)}>{row.original.metric_count}</span>
+        ),
+      },
+      {
+        id: 'actions',
         header: 'Inspect',
-        width: '180px',
-        render: (host) => (
+        enableSorting: false,
+        size: 180,
+        cell: ({ row }) => (
           <div
             {...stylex.props(hostsStyles.actions)}
             onClick={(e) => e.stopPropagation()}
           >
-            <Button type="button" onClick={() => drillTo(host.host_id, 'metrics')}>
+            <Button type="button" onClick={() => drillTo(row.original.host_id, 'metrics')}>
               Metrics
             </Button>
-            <Button type="button" onClick={() => drillTo(host.host_id, 'logs')}>
+            <Button type="button" onClick={() => drillTo(row.original.host_id, 'logs')}>
               Logs
             </Button>
           </div>
@@ -262,30 +265,39 @@ export function HostInventoryView() {
         </div>
       </Card>
 
-      {error && (
-        <div role="alert" {...stylex.props(hostsStyles.errorBanner)}>
-          {error}
-        </div>
-      )}
-
-      {loading ? (
-        <TableSkeleton rows={5} label="Loading host inventory" />
-      ) : filtered.length === 0 ? (
-        <Card>
-          <EmptyState message="No hosts matched the current filter." />
-        </Card>
-      ) : (
-        <VirtualTable
-          label="Discovered hosts"
-          rows={filtered}
-          columns={columns}
-          rowHeight={44}
-          height={520}
-          overscan={8}
-          getRowKey={(host) => host.host_id}
-          onRowActivate={(host) => setSelectedHost(host)}
-        />
-      )}
+      <DataTable
+        label="Discovered hosts"
+        columns={columns}
+        queryKey={['hosts-table', dataMode, search, hosts.length, filtered.length]}
+        fetchPage={(page) => Promise.resolve(paginateArray(filtered, page, 50))}
+        initialPage={!loading ? paginateArray(filtered, 0, 50) : undefined}
+        enabled={!loading}
+        isLoading={loading}
+        isError={Boolean(error)}
+        errorMessage={error ?? undefined}
+        onRetry={() => {
+          if (dataMode === 'live') {
+            dispatch(setHostsError(null));
+            dispatch(setHostsLoading(true));
+            void fetchHosts(token)
+              .then((rows) => dispatch(setHosts(rows)))
+              .catch((err: unknown) =>
+                dispatch(
+                  setHostsError(err instanceof Error ? err.message : 'Failed to load hosts'),
+                ),
+              )
+              .finally(() => dispatch(setHostsLoading(false)));
+          }
+        }}
+        height={520}
+        rowHeight={44}
+        virtualize={true}
+        initialSkeletonRows={8}
+        nextPageSkeletonRows={4}
+        getRowId={(host) => host.host_id}
+        onRowActivate={(host) => setSelectedHost(host)}
+        emptyMessage="No hosts matched the current filter."
+      />
 
       <Drawer
         open={Boolean(selectedHost)}

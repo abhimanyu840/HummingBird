@@ -69,7 +69,7 @@ export function MetricChart({
     const primaryLineColor = palette[0];
     const axisColor = isDark ? '#3B4252' : '#CBD5E1';
     const labelColor = isDark ? '#9AA4B2' : '#526071';
-    const splitColor = isDark ? '#2A303B' : '#E2E8F0';
+    const splitColor = isDark ? 'rgba(255, 255, 255, 0.07)' : '#E2E8F0';
 
     const series: echarts.SeriesOption[] =
       matrixSeries.length > 0
@@ -130,8 +130,8 @@ export function MetricChart({
         backgroundColor: 'transparent',
         tooltip: {
           trigger: 'axis',
-          backgroundColor: isDark ? '#181B20' : '#FFFFFF',
-          borderColor: isDark ? '#2A303B' : '#DCE1E8',
+          backgroundColor: isDark ? '#111111' : '#FFFFFF',
+          borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#DCE1E8',
           textStyle: { color: isDark ? '#F1F5F9' : '#111827', fontSize: 12 },
         },
         grid: { left: 52, right: 24, top: 28, bottom: 36 },

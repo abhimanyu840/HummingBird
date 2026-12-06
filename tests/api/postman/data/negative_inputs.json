@@ -1,0 +1,27 @@
+[
+  {
+    "case": "loopback_ipv4",
+    "ssrf_url": "http://127.0.0.1:8080/hook",
+    "expected_status": 422
+  },
+  {
+    "case": "metadata_link_local",
+    "ssrf_url": "http://169.254.169.254/latest/meta-data/",
+    "expected_status": 422
+  },
+  {
+    "case": "localhost_hostname",
+    "ssrf_url": "http://localhost:9000/internal",
+    "expected_status": 422
+  },
+  {
+    "case": "ipv6_loopback",
+    "ssrf_url": "http://[::1]:8000/admin",
+    "expected_status": 422
+  },
+  {
+    "case": "file_scheme",
+    "ssrf_url": "file:///etc/passwd",
+    "expected_status": 422
+  }
+]

@@ -126,3 +126,41 @@ func TestTapSinkStreamsTenantScopedSamplesOverSSE(t *testing.T) {
 		t.Fatalf("expected inner sink called 2 times, got %d", inner.published)
 	}
 }
+
+func TestLiveStreamFailsClosedWithoutAuthWhenInternalKeyEmpty(t *testing.T) {
+	hub := NewHubWithInternalKey("")
+	mux := http.NewServeMux()
+	hub.RegisterHTTP(mux, nil)
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	resp, err := http.Get(srv.URL + "/v1/live/stream?tenant_id=11111111-1111-1111-1111-111111111111")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when internalKey empty and dualAuth nil, got %d", resp.StatusCode)
+	}
+}
+
+func TestLiveStreamRejectsWrongInternalKey(t *testing.T) {
+	hub := NewHubWithInternalKey("correct-secret")
+	mux := http.NewServeMux()
+	hub.RegisterHTTP(mux, nil)
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/v1/live/stream?tenant_id=11111111-1111-1111-1111-111111111111", nil)
+	req.Header.Set("X-Internal-Live-Key", "wrong-secret")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("Do: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for wrong X-Internal-Live-Key, got %d", resp.StatusCode)
+	}
+}

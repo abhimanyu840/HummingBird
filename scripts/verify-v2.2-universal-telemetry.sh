@@ -37,8 +37,8 @@ R2=$(curl -fsS -X POST "$GATEWAY_HTTP/api/v1/ingest/json/hitachi-ops-push" \
   -d "{\"data\":[{\"storageSerial\":\"VSP360-E2E-01\",\"resourceId\":\"vol-001\",\"timestamp\":\"$NOW_ISO\",\"iops\":4850.5,\"response_time_ms\":1.15}]}")
 echo "  Profile-mapped push: $R2"
 
-echo "[4/4] Waiting 2s and verifying via /api/v1/promql/query..."
+echo "[4/4] Waiting 2s and verifying via /api/v1/query..."
 sleep 2
-Q=$(curl -fsS -H "Authorization: Bearer $BEARER_TOKEN" "$API_BASE/api/v1/promql/query?query=storage.hitachi.iops")
+Q=$(curl -fsS -H "Authorization: Bearer $BEARER_TOKEN" "$API_BASE/api/v1/query?query=storage.hitachi.iops")
 echo "  PromQL response: $Q"
 echo "v2.2 E2E verification complete."

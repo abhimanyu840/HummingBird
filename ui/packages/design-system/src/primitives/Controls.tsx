@@ -1,6 +1,7 @@
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { tokens } from '../tokens.stylex';
+import { Dropdown, type DropdownProps } from './Dropdown';
 
 const styles = stylex.create({
   card: {
@@ -16,6 +17,7 @@ const styles = stylex.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: tokens.spaceSm,
+    minHeight: '34px',
     paddingBlock: '7px',
     paddingInline: '14px',
     borderRadius: tokens.radiusSm,
@@ -25,8 +27,12 @@ const styles = stylex.create({
     cursor: 'pointer',
     borderWidth: '1px',
     borderStyle: 'solid',
-    transitionProperty: 'background-color, border-color, color',
-    transitionDuration: '120ms',
+    transitionProperty: 'background-color, border-color, color, box-shadow, transform',
+    transitionDuration: '130ms',
+    transitionTimingFunction: 'ease-out',
+    ':active': {
+      transform: 'scale(0.985)',
+    },
     ':focus-visible': {
       outlineWidth: '2px',
       outlineStyle: 'solid',
@@ -60,6 +66,7 @@ const styles = stylex.create({
     color: tokens.statusCrit,
   },
   field: {
+    minHeight: '34px',
     backgroundColor: tokens.bgInput,
     color: tokens.textPrimary,
     borderWidth: '1px',
@@ -70,6 +77,13 @@ const styles = stylex.create({
     paddingInline: '10px',
     fontSize: '13px',
     fontFamily: tokens.fontSans,
+    transitionProperty: 'border-color, box-shadow',
+    transitionDuration: '140ms',
+    transitionTimingFunction: 'ease-out',
+    ':focus': {
+      borderColor: tokens.accentPrimary,
+      boxShadow: `0 0 0 2px ${tokens.accentSoft}`,
+    },
     ':focus-visible': {
       outlineWidth: '2px',
       outlineStyle: 'solid',
@@ -164,8 +178,8 @@ export function Input(props: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} {...stylex.props(styles.field)} />;
 }
 
-export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
-  return <select {...props} {...stylex.props(styles.field)} />;
+export function Select(props: DropdownProps) {
+  return <Dropdown {...props} />;
 }
 
 export function Badge({

@@ -552,6 +552,12 @@ async def get_current_tenant(
         return ctx
 
     if x_saml_assertion:
+        if not get_settings().saml_enabled:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="SAML SSO is disabled (SEC-10a)",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
         if saml_verifier is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,

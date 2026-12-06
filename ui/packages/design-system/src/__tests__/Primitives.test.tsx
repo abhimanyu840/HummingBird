@@ -97,7 +97,7 @@ describe('@hummingbird/design-system primitives', () => {
     expect(dialog).toHaveAttribute('data-side', 'right');
   });
 
-  it('PopoverMenu toggles popover="auto" panel via popoverTarget and closes on select', () => {
+  it('PopoverMenu opens anchored panel on click and closes on select', () => {
     const onSelect = vi.fn();
     render(
       <PopoverMenu
@@ -114,16 +114,15 @@ describe('@hummingbird/design-system primitives', () => {
     const targetId = trigger.getAttribute('popovertarget');
     expect(targetId).toBeTruthy();
 
-    const panel = document.getElementById(targetId!) as HTMLElement;
-    expect(panel).toHaveAttribute('popover', 'auto');
-    expect(panel).not.toHaveAttribute('data-popover-open');
+    expect(document.getElementById(targetId!)).toBeNull();
 
     fireEvent.click(trigger);
+    const panel = document.getElementById(targetId!) as HTMLElement;
     expect(panel).toHaveAttribute('data-popover-open', 'true');
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Production EU' }));
     expect(onSelect).toHaveBeenCalledWith({ id: 'prod-eu', label: 'Production EU' });
-    expect(panel).not.toHaveAttribute('data-popover-open');
+    expect(document.getElementById(targetId!)).toBeNull();
   });
 
   it('ToastRegion renders accessible live-region notifications and handles dismiss', () => {

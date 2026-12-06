@@ -35,6 +35,9 @@ export {
   toggleWallboardActive,
   setWallboardPaused,
   setWallboardIntervalSec,
+  addLdapServer,
+  toggleLdapServer,
+  removeLdapServer,
   detectSystemTheme,
   loadStoredThemeMode,
   resolveTheme,
@@ -45,6 +48,7 @@ export {
   type ResolvedTheme,
   type DataMode,
   type TenantOption,
+  type LdapServerConfig,
   type UiShellState,
 } from './store/uiShellSlice';
 export {

@@ -21,6 +21,7 @@ _VIEWER_PERMISSIONS: frozenset[str] = frozenset(
         "incidents:read",
         "rca:read",
         "resolution:read",
+        "telemetry:read",
     }
 )
 
@@ -31,12 +32,15 @@ _OPERATOR_PERMISSIONS: frozenset[str] = _VIEWER_PERMISSIONS | frozenset(
         "rca:run",
         "resolution:write",
         "connectors:sync",
+        "telemetry:test",
+        "telemetry:write",
     }
 )
 
 _AUDITOR_PERMISSIONS: frozenset[str] = _VIEWER_PERMISSIONS | frozenset(
     {
         "audit:read",
+        "tokens:read",
     }
 )
 
@@ -45,7 +49,9 @@ _ADMIN_PERMISSIONS: frozenset[str] = _OPERATOR_PERMISSIONS | _AUDITOR_PERMISSION
         "sso:read",
         "sso:write",
         "roles:write",
+        "tokens:read",
         "tokens:write",
+        "webhooks:write",
     }
 )
 
@@ -76,6 +82,7 @@ def require_role(
             )
         return auth
 
+    _dependency.__authz__ = True  # type: ignore[attr-defined]
     return _dependency
 
 
@@ -95,4 +102,5 @@ def require_permission(
             )
         return auth
 
+    _dependency.__authz__ = True  # type: ignore[attr-defined]
     return _dependency

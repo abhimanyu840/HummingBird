@@ -2,13 +2,13 @@
 gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Validation, Hardening & Gap Closure
-current_phase: 9
-current_phase_name: Babylon.js 3D Fleet & Topology Twins + Command Center & NOC Wallboard
-status: Phase 9 Complete — Command Center (#/overview), Babylon.js 3D Fleet & Topology Twins, and NOC Wallboard verified (19/19)
-stopped_at: Phase 9 complete and verified
-last_updated: "2026-12-06T07:56:00.000Z"
+current_phase: 16
+current_phase_name: "Stabilize, Decide & Lock (Step 1: STAB-01..09)"
+status: "v2.3 Step 1 (Stabilize) in progress on branch wip/stabilize-v2.3; v2.0 Phases 7, 8, 9 complete (Phases 10, 11 queued)"
+stopped_at: "Step 1 stabilization in progress"
+last_updated: "2026-12-06T16:22:00.000Z"
 last_activity: 2026-12-06
-last_activity_desc: Phase 9 planned, executed, and verified (09-01..09-05, 19/19 must-haves)
+last_activity_desc: "Split uncommitted work onto wip/stabilize-v2.3 and updated roadmap for 02-improvement.md (STAB-01..08)"
 state_head: 9900900
 progress:
   total_phases: 1
@@ -25,14 +25,14 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 **Core value:** Deliver accurate, deterministic-first topology correlation and root-cause analysis across hybrid agent, agentless, and CMDB/monitoring sources inside the customer's own network — starting from a sub-10 MB Rust host agent and high-throughput Go/ClickHouse ingestion pipeline.
-**Current focus:** Phase 9 Complete — Command Center, Babylon.js 3D Twins & NOC Wallboard (`v2.0 Enterprise SaaS UI` complete)
+**Current focus:** v2.3 Step 1 — Stabilize (`STAB-01..09`) on `wip/stabilize-v2.3` (`v2.0` Phases 7–9 complete; Phases 10–11 queued)
 
 ## Current Position
 
-Phase: 9 (Babylon.js 3D Fleet & Topology Twins + Command Center & NOC Wallboard) — COMPLETE
-Plan: 5 of 5
-Status: Phase 9 Complete — Command Center (#/overview), Babylon.js 3D Fleet & Topology Twins, and NOC Wallboard verified (19/19)
-Last activity: 2026-12-06 — Phase 9 planned, executed, and verified (09-01..09-05, 19/19 must-haves)
+Phase: 16 (Stabilize, Decide & Lock — Step 1: `STAB-01..09`) — IN PROGRESS
+Plan: Step 1 of 7 (`hummingbird-v2.3-improvement-plan-v2.md`)
+Status: Branching, split commits, `.planning/` cleanup, `CODEOWNERS`, and SAML default-off mitigation (`SEC-10a`)
+Last activity: 2026-12-06 — Risk-driven Improvement Plan v2 drafted and Step 1 initiated
 
 ## Performance Metrics
 

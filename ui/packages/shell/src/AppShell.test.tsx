@@ -249,16 +249,17 @@ beforeEach(() => {
 });
 
 describe('Hummingbird MFE Console', () => {
-  it('toggles Dark / Light / System theme and persists to localStorage', async () => {
+  it('toggles Dark / Light theme via single button and persists to localStorage', async () => {
     renderShell();
     const shell = screen.getByTestId('app-shell');
+    const toggleBtn = screen.getByRole('button', { name: 'Toggle theme' });
     expect(shell).toHaveAttribute('data-theme', 'dark');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Light' }));
+    fireEvent.click(toggleBtn);
     expect(shell).toHaveAttribute('data-theme', 'light');
     expect(window.localStorage.getItem('hummingbird.themeMode')).toBe('light');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Dark' }));
+    fireEvent.click(toggleBtn);
     expect(shell).toHaveAttribute('data-theme', 'dark');
     expect(window.localStorage.getItem('hummingbird.themeMode')).toBe('dark');
 
@@ -367,7 +368,7 @@ describe('Hummingbird MFE Console', () => {
   it('collapses and expands left rail via Toggle navigation rail and persists to localStorage', async () => {
     const { store } = renderShell();
     const rail = screen.getByRole('complementary', { name: 'Workspace navigation rail' });
-    const toggleBtn = screen.getByRole('button', { name: 'Toggle navigation rail' });
+    const toggleBtn = screen.getByRole('button', { name: /Collapse Sidebar|Expand navigation rail/i });
 
     expect(rail).toHaveAttribute('data-collapsed', 'false');
     expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
@@ -402,7 +403,7 @@ describe('Hummingbird MFE Console', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /EMEA Core Banking/ }));
     expect(store.getState().uiShell.activeTenantId).toBe('emea-core');
     expect(window.localStorage.getItem('hummingbird.activeTenantId')).toBe('emea-core');
-    expect(popoverPanel).not.toHaveAttribute('data-popover-open');
+    expect(document.getElementById(popoverId!)).toBeNull();
     expect(trigger).toHaveTextContent('EMEA Core Banking');
 
     await waitFor(() => {
@@ -438,25 +439,10 @@ describe('Hummingbird MFE Console', () => {
     expect(store.getState().uiShell.commandPaletteOpen).toBe(false);
   });
 
-  it('toggles Live | Pitch Demo mode pill and persists dataMode to localStorage', async () => {
-    const { store } = renderShell();
-    const liveBtn = screen.getByRole('button', { name: 'Live' });
-    const demoBtn = screen.getByRole('button', { name: 'Pitch Demo' });
-
-    expect(liveBtn).toHaveAttribute('aria-pressed', 'true');
-    expect(demoBtn).toHaveAttribute('aria-pressed', 'false');
-
-    fireEvent.click(demoBtn);
-    expect(demoBtn).toHaveAttribute('aria-pressed', 'true');
-    expect(liveBtn).toHaveAttribute('aria-pressed', 'false');
-    expect(store.getState().uiShell.dataMode).toBe('demo');
-    expect(window.localStorage.getItem('hummingbird.dataMode')).toBe('demo');
-
-    fireEvent.click(liveBtn);
-    expect(liveBtn).toHaveAttribute('aria-pressed', 'true');
-    expect(demoBtn).toHaveAttribute('aria-pressed', 'false');
-    expect(store.getState().uiShell.dataMode).toBe('live');
-    expect(window.localStorage.getItem('hummingbird.dataMode')).toBe('live');
+  it('does not render Pitch Demo toggle or Demos sidebar section', async () => {
+    renderShell();
+    expect(screen.queryByRole('button', { name: 'Pitch Demo' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Demos')).not.toBeInTheDocument();
 
     await waitFor(() => {
       expect(screen.getByTestId('metric-chart')).toBeInTheDocument();

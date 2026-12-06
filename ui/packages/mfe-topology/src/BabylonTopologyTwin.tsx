@@ -306,7 +306,7 @@ export function BabylonTopologyTwin({
       const width = canvas2d.width;
       const height = canvas2d.height;
       ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = theme === 'dark' ? '#121417' : '#F5F6F8';
+      ctx.fillStyle = theme === 'dark' ? '#050505' : '#F5F6F8';
       ctx.fillRect(0, 0, width, height);
 
       const nodePoints = new Map<string, { x: number; y: number }>();

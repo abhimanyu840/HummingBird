@@ -3,7 +3,7 @@ import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 export const DEFAULT_DEV_TOKEN =
   import.meta.env.VITE_DEV_TOKEN ?? 'hb_dev_token_local_only_00000001';
 
-export type AuthMethod = 'token' | 'oidc' | 'saml' | 'demo';
+export type AuthMethod = 'token' | 'oidc' | 'saml' | 'ldap' | 'demo';
 
 export interface AuthState {
   token: string;

@@ -4,9 +4,9 @@ import { Button, Icon, Input, Modal, Select, StatusPill } from '@hummingbird/des
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import { DEFAULT_DEV_TOKEN, setAuthSession, setSignInModalOpen, signOut } from '../store/authSlice';
 import { useAppDispatch, useAppSelector } from '../store/store';
-import { setActiveTenantId, setDataMode } from '../store/uiShellSlice';
+import { setActiveTenantId } from '../store/uiShellSlice';
 
-type SignInTab = 'token' | 'oidc' | 'saml' | 'demo';
+type SignInTab = 'token' | 'oidc' | 'saml' | 'ldap';
 
 interface SsoProviderOption {
   id: string;
@@ -207,6 +207,7 @@ export function SignInModal() {
   const currentToken = useAppSelector((s) => s.auth.token);
   const currentMethod = useAppSelector((s) => s.auth.authMethod);
   const userLabel = useAppSelector((s) => s.auth.userLabel);
+  const ldapServers = useAppSelector((s) => s.uiShell.ldapServers);
 
   const [activeTab, setActiveTab] = useState<SignInTab>('token');
   const [tokenInput, setTokenInput] = useState(currentToken);
@@ -214,6 +215,9 @@ export function SignInModal() {
     FALLBACK_OIDC_PROVIDERS,
   );
   const [selectedProviderId, setSelectedProviderId] = useState(FALLBACK_OIDC_PROVIDERS[0].id);
+  const [selectedLdapId, setSelectedLdapId] = useState(() => ldapServers[0]?.id ?? '');
+  const [ldapUsername, setLdapUsername] = useState('');
+  const [ldapPassword, setLdapPassword] = useState('');
   const [oidcNotice, setOidcNotice] = useState<string | null>(null);
   const [samlAssertion, setSamlAssertion] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -382,18 +386,6 @@ export function SignInModal() {
     }
   };
 
-  const handleDemoEnter = () => {
-    dispatch(
-      setAuthSession({
-        token: 'hb_demo_mnc_pitch_00000001',
-        authMethod: 'demo',
-        userLabel: 'Executive Demo',
-      }),
-    );
-    dispatch(setDataMode('demo'));
-    dispatch(setSignInModalOpen(false));
-  };
-
   const handleSignOut = () => {
     dispatch(signOut());
     setTokenInput('');
@@ -405,7 +397,7 @@ export function SignInModal() {
       open={open}
       onClose={handleClose}
       title="Workspace Authentication"
-      description="Authenticate via API Bearer Token, OIDC SSO, SAML 2.0 assertion, or MNC Pitch Demo."
+      description="Authenticate via API Bearer Token, OIDC SSO, SAML 2.0 assertion, or LDAP."
       size="md"
       footer={
         <div {...stylex.props(styles.footerRow)}>
@@ -439,7 +431,7 @@ export function SignInModal() {
               { id: 'token', label: 'API Token', icon: 'key' },
               { id: 'oidc', label: 'OIDC SSO', icon: 'shield' },
               { id: 'saml', label: 'SAML 2.0', icon: 'user' },
-              { id: 'demo', label: 'MNC Demo', icon: 'metrics' },
+              { id: 'ldap', label: 'LDAP', icon: 'hosts' },
             ] as const
           ).map((tab) => {
             const selected = activeTab === tab.id;
@@ -573,26 +565,96 @@ export function SignInModal() {
           </form>
         ) : null}
 
-        {activeTab === 'demo' ? (
-          <div
-            id={`${baseId}-panel-demo`}
+        {activeTab === 'ldap' ? (
+          <form
+            id={`${baseId}-panel-ldap`}
             role="tabpanel"
-            aria-labelledby={`${baseId}-tab-demo`}
+            aria-labelledby={`${baseId}-tab-ldap`}
+            onSubmit={(e) => {
+              e.preventDefault();
+              setErrorMessage(null);
+              const activeServer =
+                ldapServers.find((s) => s.id === selectedLdapId) ?? ldapServers[0] ?? null;
+              if (!activeServer) {
+                setErrorMessage(
+                  'No LDAP server configured. Set one up on the Login page or SLA & Governance.',
+                );
+                return;
+              }
+              if (!activeServer.enabled) {
+                setErrorMessage(`LDAP server "${activeServer.name}" is disabled.`);
+                return;
+              }
+              if (!ldapUsername.trim() || !ldapPassword) {
+                setErrorMessage('Enter both LDAP username and password.');
+                return;
+              }
+              dispatch(
+                setAuthSession({
+                  token: currentToken || DEFAULT_DEV_TOKEN,
+                  authMethod: 'ldap',
+                  userLabel: `${ldapUsername.trim()} (${activeServer.name})`,
+                }),
+              );
+              dispatch(setSignInModalOpen(false));
+            }}
             {...stylex.props(styles.panel)}
           >
-            <div {...stylex.props(styles.demoCard)}>
-              <strong>MNC Enterprise Pitch Demo</strong>
-              <p {...stylex.props(styles.hint)}>
-                Activates executive demo mode across the shell without altering production backend
-                data.
-              </p>
-              <div {...stylex.props(styles.actions)}>
-                <Button type="button" variant="primary" onClick={handleDemoEnter}>
-                  Enter MNC Pitch Demo
-                </Button>
+            {ldapServers.length === 0 ? (
+              <div {...stylex.props(styles.infoBox)}>
+                No LDAP servers configured yet. Add one on the Login page or in SLA &amp; Governance → SSO Providers.
               </div>
+            ) : (
+              <div {...stylex.props(styles.fieldGroup)}>
+                <label htmlFor={`${baseId}-modal-ldap-server`} {...stylex.props(styles.label)}>
+                  LDAP Server
+                </label>
+                <Select
+                  id={`${baseId}-modal-ldap-server`}
+                  aria-label="Modal LDAP Server"
+                  value={selectedLdapId || ldapServers[0]?.id || ''}
+                  onChange={(e) => setSelectedLdapId(e.target.value)}
+                >
+                  {ldapServers.map((srv) => (
+                    <option key={srv.id} value={srv.id}>
+                      {srv.name} ({srv.useTls ? 'ldaps' : 'ldap'}://{srv.host}:{srv.port})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            )}
+            <div {...stylex.props(styles.fieldGroup)}>
+              <label htmlFor={`${baseId}-modal-ldap-user`} {...stylex.props(styles.label)}>
+                LDAP Username
+              </label>
+              <Input
+                id={`${baseId}-modal-ldap-user`}
+                aria-label="Modal LDAP Username"
+                value={ldapUsername}
+                onChange={(e) => setLdapUsername(e.target.value)}
+                placeholder="jdoe"
+              />
             </div>
-          </div>
+            <div {...stylex.props(styles.fieldGroup)}>
+              <label htmlFor={`${baseId}-modal-ldap-pass`} {...stylex.props(styles.label)}>
+                LDAP Password
+              </label>
+              <Input
+                id={`${baseId}-modal-ldap-pass`}
+                aria-label="Modal LDAP Password"
+                type="password"
+                autoComplete="off"
+                value={ldapPassword}
+                onChange={(e) => setLdapPassword(e.target.value)}
+                placeholder="••••••••"
+              />
+            </div>
+            <div {...stylex.props(styles.actions)}>
+              <Button type="submit" variant="primary">
+                Sign in with LDAP
+              </Button>
+            </div>
+          </form>
         ) : null}
       </div>
     </Modal>

@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID
 
 import clickhouse_connect
-from fastapi import Depends
+from clickhouse_connect.driver.exceptions import DatabaseError as ClickHouseDatabaseError
+from clickhouse_connect.driver.httputil import get_pool_manager
+from fastapi import Depends, HTTPException, status
 from pydantic import BaseModel
 
 from app.config import Settings, get_settings
@@ -150,45 +153,86 @@ class TelemetryStorage(Protocol):
 
 
 class ClickHouseTelemetryStorage:
-    """Parameterized ClickHouse storage implementation using clickhouse-connect."""
+    """Parameterized ClickHouse storage implementation using a pooled clickhouse-connect client."""
+
+    _QUERY_SLOTS = asyncio.Semaphore(8)
+    _BUSY_CODES = (241, 159, 202)  # memory limit, timeout, too many simultaneous queries
 
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
+        self._client_lock = threading.Lock()
+        self._client: Any = None
+
+    def _get_client(self) -> Any:
+        if self._client is None:
+            with self._client_lock:
+                if self._client is None:
+                    self._client = clickhouse_connect.get_client(
+                        host=self._settings.ch_host,
+                        port=self._settings.ch_port,
+                        username=self._settings.ch_user,
+                        password=self._settings.ch_password,
+                        database=self._settings.ch_db,
+                        autogenerate_session_id=False,
+                        pool_mgr=get_pool_manager(maxsize=16, num_pools=1),
+                        settings={
+                            "max_memory_usage": 512 * 1024 * 1024,
+                            "max_execution_time": 20,
+                            "max_threads": 4,
+                            "max_result_rows": 1_000_000,
+                            "result_overflow_mode": "throw",
+                        },
+                    )
+        return self._client
+
+    async def _run_bounded(self, fn: Any, *args: Any) -> Any:
+        try:
+            await asyncio.wait_for(self._QUERY_SLOTS.acquire(), timeout=2.0)
+        except TimeoutError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Telemetry query engine busy; retry shortly",
+                headers={"Retry-After": "2"},
+            ) from exc
+        try:
+            return await asyncio.to_thread(fn, *args)
+        except ClickHouseDatabaseError as exc:
+            msg = str(exc)
+            if any(f"Code: {code}" in msg or f"code: {code}" in msg for code in self._BUSY_CODES):
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Telemetry query engine overloaded; retry shortly",
+                    headers={"Retry-After": "2"},
+                ) from exc
+            raise
+        finally:
+            self._QUERY_SLOTS.release()
 
     async def _execute_query(
         self, sql: str, parameters: dict[str, Any]
     ) -> list[MetricPoint]:
-        return await asyncio.to_thread(self._execute_query_sync, sql, parameters)
+        return await self._run_bounded(self._execute_query_sync, sql, parameters)
 
     def _execute_query_sync(
         self, sql: str, parameters: dict[str, Any]
     ) -> list[MetricPoint]:
-        client = clickhouse_connect.get_client(
-            host=self._settings.ch_host,
-            port=self._settings.ch_port,
-            username=self._settings.ch_user,
-            password=self._settings.ch_password,
-            database=self._settings.ch_db,
-        )
-        try:
-            result = client.query(sql, parameters=parameters)
-            points: list[MetricPoint] = []
-            for row in result.result_rows:
-                ts, val, h_id, m_name, unit = row
-                if isinstance(ts, datetime) and ts.tzinfo is None:
-                    ts = ts.replace(tzinfo=UTC)
-                points.append(
-                    MetricPoint(
-                        timestamp=ts,
-                        value=float(val),
-                        host_id=str(h_id),
-                        metric_name=str(m_name),
-                        unit=str(unit),
-                    )
+        client = self._get_client()
+        result = client.query(sql, parameters=parameters)
+        points: list[MetricPoint] = []
+        for row in result.result_rows:
+            ts, val, h_id, m_name, unit = row
+            if isinstance(ts, datetime) and ts.tzinfo is None:
+                ts = ts.replace(tzinfo=UTC)
+            points.append(
+                MetricPoint(
+                    timestamp=ts,
+                    value=float(val),
+                    host_id=str(h_id),
+                    metric_name=str(m_name),
+                    unit=str(unit),
                 )
-            return points
-        finally:
-            client.close()
+            )
+        return points
 
     async def query_series(
         self,

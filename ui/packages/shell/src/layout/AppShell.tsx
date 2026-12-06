@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
 import {
@@ -14,8 +15,11 @@ import {
 } from '@hummingbird/design-system';
 import { darkTheme, lightTheme } from '@hummingbird/design-system/themes.stylex';
 import { shellStyles } from './AppShell.stylex';
-import { SignInModal } from './SignInModal';
 import { AppRouter } from '../router/AppRouter';
+
+const SignInModal = lazy(() =>
+  import('./SignInModal').then((m) => ({ default: m.SignInModal })),
+);
 import { setSignInModalOpen, signOut } from '../store/authSlice';
 import { useAppDispatch, useAppSelector } from '../store/store';
 import {
@@ -23,7 +27,6 @@ import {
   routeFromHash,
   setActiveTenantId,
   setCommandPaletteOpen,
-  setDataMode,
   setRoute,
   setSystemTheme,
   setThemeMode,
@@ -32,8 +35,6 @@ import {
   setWallboardPaused,
   toggleRailCollapsed,
   toggleWallboardActive,
-  type DataMode,
-  type ThemeMode,
   type WallboardIntervalSec,
 } from '../store/uiShellSlice';
 
@@ -131,17 +132,6 @@ const NAV_SECTIONS: ReadonlyArray<NavEntry['section']> = [
   'CONNECT & GOVERN',
 ];
 
-const THEME_MODES: ReadonlyArray<{ id: ThemeMode; label: string }> = [
-  { id: 'system', label: 'System' },
-  { id: 'dark', label: 'Dark' },
-  { id: 'light', label: 'Light' },
-];
-
-const DATA_MODES: ReadonlyArray<{ id: DataMode; label: string }> = [
-  { id: 'live', label: 'Live' },
-  { id: 'demo', label: 'Pitch Demo' },
-];
-
 const WALLBOARD_ROUTES = ['/overview', '/topology', '/incidents', '/metrics'] as const;
 const WALLBOARD_INTERVALS: ReadonlyArray<WallboardIntervalSec> = [15, 30, 60];
 const WALLBOARD_ROUTE_LABELS: Record<(typeof WALLBOARD_ROUTES)[number], string> = {
@@ -177,12 +167,22 @@ export function AppShell() {
   const railCollapsed = useAppSelector((s) => s.uiShell.railCollapsed);
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
   const tenants = useAppSelector((s) => s.uiShell.tenants);
-  const dataMode = useAppSelector((s) => s.uiShell.dataMode);
   const commandPaletteOpen = useAppSelector((s) => s.uiShell.commandPaletteOpen);
   const wallboardActive = useAppSelector((s) => s.uiShell.wallboardActive);
   const wallboardPaused = useAppSelector((s) => s.uiShell.wallboardPaused);
   const wallboardIntervalSec = useAppSelector((s) => s.uiShell.wallboardIntervalSec);
 
+  const [queryClient] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: {
+          queries: {
+            retry: false,
+            refetchOnWindowFocus: false,
+          },
+        },
+      }),
+  );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const resolved = resolveTheme(themeMode, systemTheme);
@@ -271,22 +271,24 @@ export function AppShell() {
   const authMenuItems: PopoverMenuItem[] = useMemo(() => {
     const items: PopoverMenuItem[] = [
       {
-        id: 'open-auth-modal',
-        label: 'Workspace Authentication & SSO',
-        description: 'API Token, OIDC SSO, SAML 2.0, or Pitch Demo',
+        id: 'profile',
+        label: 'Profile',
       },
       {
-        id: 'open-login-page',
-        label: 'Full-screen Sign-In Page',
-        description: 'Open #/login split-screen portal',
+        id: 'settings',
+        label: 'Settings',
       },
     ];
     if (token) {
       items.push({
         id: 'sign-out',
-        label: 'Sign Out',
-        description: 'Clear active in-memory session',
+        label: 'Sign out',
         danger: true,
+      });
+    } else {
+      items.push({
+        id: 'open-login-page',
+        label: 'Sign in',
       });
     }
     return items;
@@ -307,13 +309,6 @@ export function AppShell() {
         group: 'Actions',
         icon: resolved === 'dark' ? 'sun' : 'moon',
         keywords: ['theme', 'dark', 'light', 'appearance'],
-      },
-      {
-        id: 'action:toggle-data-mode',
-        label: `Switch to ${dataMode === 'live' ? 'Pitch Demo' : 'Live'} Mode`,
-        group: 'Actions',
-        icon: 'metrics',
-        keywords: ['demo', 'live', 'pitch', 'mode'],
       },
       {
         id: 'action:auth-modal',
@@ -337,7 +332,7 @@ export function AppShell() {
         keywords: ['wallboard', 'noc', 'kiosk', 'rotate'],
       },
     ],
-    [resolved, dataMode, wallboardActive],
+    [resolved, wallboardActive],
   );
 
   const handleCommandSelect = (item: CommandItem) => {
@@ -347,10 +342,6 @@ export function AppShell() {
     }
     if (item.id === 'action:toggle-theme') {
       dispatch(setThemeMode(resolved === 'dark' ? 'light' : 'dark'));
-      return;
-    }
-    if (item.id === 'action:toggle-data-mode') {
-      dispatch(setDataMode(dataMode === 'live' ? 'demo' : 'live'));
       return;
     }
     if (item.id === 'action:auth-modal') {
@@ -385,7 +376,7 @@ export function AppShell() {
               key={item.id}
               to={item.path}
               title={item.label}
-              aria-label={item.label}
+              aria-label={collapsed ? item.label : undefined}
               onClick={onNavigate}
               {...({
                 className: ({ isActive }: { isActive: boolean }) =>
@@ -415,11 +406,17 @@ export function AppShell() {
   );
 
   return (
-    <div
-      data-testid="app-shell"
+    <QueryClientProvider client={queryClient}>
+      <div
+        data-testid="app-shell"
       data-theme={resolved}
       {...stylex.props(resolved === 'dark' ? darkTheme : lightTheme, shellStyles.root)}
     >
+      <div className="hb-ambient-bg" aria-hidden="true">
+        <div className="hb-ambient-orb hb-ambient-orb-1" />
+        <div className="hb-ambient-orb hb-ambient-orb-2" />
+        <div className="hb-ambient-orb hb-ambient-orb-3" />
+      </div>
       {isLoginRoute ? (
         <main {...stylex.props(shellStyles.loginMain)}>
           <AppRouter />
@@ -530,7 +527,7 @@ export function AppShell() {
               <button
                 type="button"
                 aria-expanded={!railCollapsed}
-                aria-label="Toggle navigation rail"
+                aria-label={railCollapsed ? 'Expand navigation rail' : undefined}
                 onClick={() => dispatch(toggleRailCollapsed())}
                 {...stylex.props(shellStyles.collapseBtn)}
               >
@@ -562,7 +559,9 @@ export function AppShell() {
                   triggerLabel={
                     <span {...stylex.props(shellStyles.popoverTriggerContent)}>
                       <Icon name="tenant" size={14} />
-                      <span>{activeTenant?.name ?? activeTenantId}</span>
+                      <span {...stylex.props(shellStyles.tenantLabelText)}>
+                        {activeTenant?.name ?? activeTenantId}
+                      </span>
                     </span>
                   }
                   items={tenantMenuItems}
@@ -577,57 +576,25 @@ export function AppShell() {
                   {...stylex.props(shellStyles.cmdTrigger)}
                 >
                   <Icon name="search" size={14} />
-                  <span>Search / Jump (Ctrl+K)</span>
+                  <span {...stylex.props(shellStyles.hideOnMobile)}>Search / Jump (Ctrl+K)</span>
                   <span {...stylex.props(shellStyles.kbdBadge)}>Ctrl+K</span>
                 </button>
 
-                <div
-                  role="group"
-                  aria-label="Data mode"
-                  {...stylex.props(shellStyles.segmentedGroup)}
+                <button
+                  type="button"
+                  aria-label="Toggle theme"
+                  title={`Switch to ${resolved === 'dark' ? 'light' : 'dark'} theme`}
+                  onClick={() => dispatch(setThemeMode(resolved === 'dark' ? 'light' : 'dark'))}
+                  {...stylex.props(shellStyles.themeToggleBtn)}
                 >
-                  {DATA_MODES.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      aria-pressed={dataMode === m.id}
-                      onClick={() => dispatch(setDataMode(m.id))}
-                      {...stylex.props(
-                        shellStyles.segmentedBtn,
-                        dataMode === m.id &&
-                          (m.id === 'demo'
-                            ? shellStyles.segmentedBtnDemoActive
-                            : shellStyles.segmentedBtnActive),
-                      )}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div
-                  role="group"
-                  aria-label="Theme mode"
-                  {...stylex.props(shellStyles.segmentedGroup)}
-                >
-                  {THEME_MODES.map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      aria-pressed={themeMode === m.id}
-                      onClick={() => dispatch(setThemeMode(m.id))}
-                      {...stylex.props(
-                        shellStyles.segmentedBtn,
-                        themeMode === m.id && shellStyles.segmentedBtnActive,
-                      )}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
+                  <span key={resolved} {...stylex.props(shellStyles.themeIconWrap)}>
+                    <Icon name={resolved === 'dark' ? 'sun' : 'moon'} size={16} />
+                  </span>
+                </button>
 
                 <button
                   type="button"
+                  aria-label="NOC Wallboard"
                   onClick={() => {
                     dispatch(setWallboardActive(true));
                     if (
@@ -641,7 +608,7 @@ export function AppShell() {
                   {...stylex.props(shellStyles.wallboardToggleBtn)}
                 >
                   <Icon name="metrics" size={14} />
-                  <span>NOC Wallboard</span>
+                  <span {...stylex.props(shellStyles.hideOnMobile)}>NOC Wallboard</span>
                 </button>
 
                 <PopoverMenu
@@ -657,14 +624,30 @@ export function AppShell() {
                       />
                     </span>
                   }
+                  header={
+                    <div {...stylex.props(shellStyles.userMenuHeader)}>
+                      <span {...stylex.props(shellStyles.userMenuAvatar)}>
+                        {userInitials(userLabel)}
+                      </span>
+                      <div {...stylex.props(shellStyles.userMenuMeta)}>
+                        <span {...stylex.props(shellStyles.userMenuName)}>{userLabel}</span>
+                        <span {...stylex.props(shellStyles.userMenuRole)}>
+                          {token ? `${authMethod.toUpperCase()} · Admin` : 'Signed out'}
+                        </span>
+                      </div>
+                    </div>
+                  }
                   items={authMenuItems}
                   onSelect={(item) => {
-                    if (item.id === 'open-auth-modal') {
+                    if (item.id === 'profile') {
                       dispatch(setSignInModalOpen(true));
+                    } else if (item.id === 'settings') {
+                      navigate('/admin');
                     } else if (item.id === 'open-login-page') {
                       navigate('/login');
                     } else if (item.id === 'sign-out') {
                       dispatch(signOut());
+                      navigate('/login');
                     }
                   }}
                 />
@@ -699,7 +682,12 @@ export function AppShell() {
         />
       ) : null}
 
-      {signInModalOpen ? <SignInModal /> : null}
-    </div>
+      {signInModalOpen ? (
+        <Suspense fallback={null}>
+          <SignInModal />
+        </Suspense>
+      ) : null}
+      </div>
+    </QueryClientProvider>
   );
 }

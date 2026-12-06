@@ -1,0 +1,52 @@
+name: API E2E
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '0 3 * * *'
+
+jobs:
+  api-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26'
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Python test dependencies
+        run: |
+          python -m venv api/.venv
+          api/.venv/bin/pip install -r api/requirements.txt
+
+      - name: Run full API E2E suite (Compose + Seed + Pytest + Newman)
+        run: |
+          chmod +x scripts/verify-api-e2e.sh tests/api/newman/run.sh
+          bash scripts/verify-api-e2e.sh
+
+      - name: Upload API E2E Reports & Findings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-e2e-reports
+          path: |
+            tests/api/newman/reports/
+            tests/api/FINDINGS.md
+          retention-days: 14
+
+      - name: Tear down Compose stack
+        if: always()
+        run: |
+          docker compose -f deploy/compose/compose.yml down -v || true

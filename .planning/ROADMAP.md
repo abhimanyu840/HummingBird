@@ -4,10 +4,10 @@
 
 - ✅ **v1.0 MVP** — Phases 1–6 (shipped 2026-12-06)
 - ✅ **v2.1 Agent Power & Optimization** — Phases 1–4 ([archive](milestones/v2.1-agent-power-ROADMAP.md), shipped 2026-12-06)
-- 🚧 **v2.3 Validation, Hardening & Gap Closure** — Phases 16–19 (**Next Active Milestone** per `01-improvements.md`, [plan](../ai-workspace/plans/hummingbird-v2.3-validation-hardening-plan.md))
-- ✅ **v2.2 Universal Telemetry Ingestion & Custom JSON** — Phases 12–15 (shipped 2026-12-06, pending `HK-01` human review & commit; [plan](../ai-workspace/plans/hummingbird-v2.2-universal-telemetry-plan.md))
-- ⏸️ **v2.0 Enterprise SaaS UI & Connections Hub** — Re-ranked order: Phases 7, 8, 10, 11, then Phase 9 optional/last ([plan](../ai-workspace/plans/hummingbird-v2-saas-ui-plan.md))
-- ⏸️ **v2.4 Enterprise Differentiators** — Phase 20 (`DIFF-01..07`, [plan](../ai-workspace/plans/hummingbird-v2.4-differentiators-plan.md))
+- 🚧 **v2.3 Validation, Hardening & Gap Closure** — Phases 16–19a/b/c (**Active Milestone** per [02-improvement.md](../ai-workspace/prompts/specs/02-improvement.md), [plan](../ai-workspace/plans/hummingbird-v2.3-improvement-plan-v2.md))
+- ✅ **v2.2 Universal Telemetry Ingestion & Custom JSON** — Phases 12–15 (committed at `7d963e1`, pending `HK-01` human security review; [plan](../ai-workspace/plans/hummingbird-v2.2-universal-telemetry-plan.md))
+- ⏸️ **v2.0 Enterprise SaaS UI & Connections Hub** — Phases 7, 8, 9 shipped; Phases 10, 11 queued ([plan](../ai-workspace/plans/hummingbird-v2-saas-ui-plan.md))
+- ⏸️ **v2.4 Enterprise Differentiators** — Phase 20 (`DIFF-01..07`, strictly blocked until Steps 1–4 complete; [plan](../ai-workspace/plans/hummingbird-v2.4-differentiators-plan.md))
 
 ## Phases
 
@@ -23,12 +23,14 @@
 
 </details>
 
-### 🚧 v2.3 Validation, Hardening & Gap Closure (Next Active — Priority 1)
+### 🚧 v2.3 Validation, Hardening & Gap Closure (Active — Priority 1, Pilot-Ready Gate First)
 
-- [ ] **Phase 16: Housekeeping, Unified Test/CI & High-Risk Safety Isolation** (`HK-01..07`, `SEC-11..15`) — plans `16-01`, `16-02` drafted
-- [ ] **Phase 17: Security Hardening & Agent Packaging / Linux Footprint** (`SEC-10`, `SEC-16..21`, `AGT-10..19`)
-- [ ] **Phase 18: Real-World Connectors, Cluster HA Smoke & Platform Self-Monitoring** (`CONN-10..17`, `HA-01`, `HA-09`, `PLAT-10`)
-- [ ] **Phase 19: 500k/sec Scale Soak, Full HA/DR, AI Evaluation Harness & Platform Completeness** (`SCALE-10..17`, `HA-02..08`, `HA-10`, `AI-10..19`, `SEC-22..23`, `PLAT-11..19`)
+- [ ] **Phase 16 (Steps 1–2): Stabilize, Decide & Lock** (`STAB-01..09`, `SEC-10a..d`, `SEC-16a..g`, `NAME-01..04`, `CLAIM-01..04`) — Branch/split PRs, human security review, green Linux CI, ADRs, disable hand-rolled SAML, key hierarchy, naming/trust domain, claims & air-gap egress proof
+- [ ] **Phase 17 (Step 4): Agent on Linux & Packaging** (`AGT-10..22`) — Linux distro matrix + musl + ARM64, Linux RSS/CPU benchmarks, `.deb`/`.rpm`/MSI packaging, canary rollback, CI footprint gate, `unsafe` audit, delete direct DB sinks
+- [ ] **Phase 18 (Step 3): Real Systems Early & Platform Self-Monitoring** (`CONN-10..14`, `HA-01`, `HA-09`, `PLAT-10`) — Real ServiceNow/Dynatrace/ManageEngine/Redfish sandboxes, multi-node `k3s`/`k8s`/OpenShift Helm install, `< 30 min` air-gap install, self-monitoring
+- [ ] **Phase 19a (Step 5a): Scale & Gateway Design** (`SCALE-10..17`, `GW-01..04`) — Split gateway surface, per-tenant CPU/rate budgets, SSE backpressure (500+ clients), OTLP trace decision, 500k metrics/sec 1h + 24h soak
+- [ ] **Phase 19b (Step 5b): HA, DR, Version Matrix & PromQL** (`HA-02..08`, `HA-10`, `PLAT-11`) — ClickHouse/Kafka/Postgres HA, chaos, backup/restore & upgrade drills, N-1/N-2 Postgres/ClickHouse matrix, PromQL conformance
+- [ ] **Phase 19c (Step 6): Assurance, Pen Test & Enterprise Completeness** (`AI-10..15`, `CONN-16`, `SEC-18..23`, `PLAT-12..19`, `LIC-01`, `SUP-01`, `DOC-01..02`, `ADM-01`, `TEST-01..03`, `VER-01`) — RCA/correlation/LLM evals, external pen test, licensing, support bundle, admin lifecycle, coverage/API/UI load tests, independent human verification
 
 ### ✅ v2.2 Universal Telemetry Ingestion & Custom JSON (Shipped: 2026-12-06)
 

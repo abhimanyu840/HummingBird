@@ -55,7 +55,8 @@ describe('Phase 10 Wave 2 — Connections Hub Components & Lifecycle', () => {
     const modeSelect = screen.getByLabelText('Secret Pointer Type');
     expect(screen.queryByLabelText('Secret Ref')).not.toBeInTheDocument();
 
-    fireEvent.change(modeSelect, { target: { value: 'vault' } });
+    fireEvent.click(modeSelect);
+    fireEvent.click(screen.getByRole('option', { name: /Vault KV v2/i }));
     const refInput = screen.getByLabelText('Secret Ref');
     expect(refInput).toHaveAttribute('placeholder', 'prod/clickhouse-token');
 
@@ -64,7 +65,8 @@ describe('Phase 10 Wave 2 — Connections Hub Components & Lifecycle', () => {
       screen.getByText('Vault secret_ref contains invalid or traversal path segment'),
     ).toBeInTheDocument();
 
-    fireEvent.change(modeSelect, { target: { value: 'env' } });
+    fireEvent.click(modeSelect);
+    fireEvent.click(screen.getByRole('option', { name: /Environment Variable/i }));
     expect(screen.getByLabelText('Secret Ref')).toHaveAttribute(
       'placeholder',
       'env:HUMMINGBIRD_API_TOKEN',
@@ -237,16 +239,16 @@ describe('Phase 10 Wave 2 — Connections Hub Components & Lifecycle', () => {
     ) as HTMLInputElement;
     expect(allowPrivateCheckbox.checked).toBe(false);
 
-    fireEvent.change(screen.getByLabelText('AI Provider'), { target: { value: 'vllm' } });
+    fireEvent.click(screen.getByLabelText('AI Provider'));
+    fireEvent.click(screen.getByRole('option', { name: /vLLM/i }));
     fireEvent.change(screen.getByLabelText('AI Endpoint URL'), {
       target: { value: 'https://vllm.airgap.internal:8000/v1' },
     });
     fireEvent.change(screen.getByLabelText('Model Name'), {
       target: { value: 'Qwen2.5-7B-Instruct' },
     });
-    fireEvent.change(screen.getByLabelText('Secret Pointer Type'), {
-      target: { value: 'vault' },
-    });
+    fireEvent.click(screen.getByLabelText('Secret Pointer Type'));
+    fireEvent.click(screen.getByRole('option', { name: /Vault KV v2/i }));
     fireEvent.change(screen.getByLabelText('Secret Ref'), {
       target: { value: 'prod/vllm-key' },
     });
