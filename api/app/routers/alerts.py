@@ -308,6 +308,24 @@ class Incident(BaseModel):
     rule_id: UUID | None = None
     created_at: datetime
     resolved_at: datetime | None = None
+    owner: str = ""
+    muted_until: datetime | None = None
+    mute_reason: str = ""
+    is_simulated: bool = False
+    affected_count: int = 1
+    alerts_grouped: int = 0
+
+
+class IncidentsSummary(BaseModel):
+    open: int
+    critical: int
+    acknowledged: int
+    resolved_24h: int
+    mttr_seconds: float | None = None
+    alerts_grouped_total: int = 0
+    problems_total: int = 0
+    noise_reduction_pct: float = 0.0
+    sandbox_mode: bool = False
 
 
 class IncidentStatusUpdate(BaseModel):
@@ -524,6 +542,60 @@ def _row_to_incident(row: tuple[Any, ...]) -> Incident:
         else (rule_raw if isinstance(rule_raw, UUID) else UUID(str(rule_raw))),
         created_at=_ensure_utc(row[8]) or datetime.now(UTC),
         resolved_at=_ensure_utc(row[9]),
+        owner=str(row[10] or "") if len(row) > 10 else "",
+        muted_until=_ensure_utc(row[11]) if len(row) > 11 else None,
+        mute_reason=str(row[12] or "") if len(row) > 12 else "",
+        is_simulated=bool(row[13]) if len(row) > 13 else False,
+        affected_count=int(row[14]) if len(row) > 14 and row[14] is not None else 1,
+        alerts_grouped=int(row[15]) if len(row) > 15 and row[15] is not None else 0,
+    )
+
+
+def compute_incidents_summary(
+    incidents: list[Incident], sandbox_mode: bool = False
+) -> IncidentsSummary:
+    cutoff_24h = datetime.now(UTC) - timedelta(hours=24)
+    open_count = sum(1 for inc in incidents if inc.status == "open")
+    critical_count = sum(
+        1 for inc in incidents if inc.status != "resolved" and inc.severity == "critical"
+    )
+    acknowledged_count = sum(1 for inc in incidents if inc.status == "acknowledged")
+    resolved_recent: list[Incident] = []
+    for inc in incidents:
+        if inc.status == "resolved" and inc.resolved_at is not None:
+            resolved_utc = _ensure_utc(inc.resolved_at)
+            if resolved_utc is not None and resolved_utc >= cutoff_24h:
+                resolved_recent.append(inc)
+
+    resolved_24h = len(resolved_recent)
+    mttr_seconds: float | None = None
+    if resolved_24h > 0:
+        durations: list[float] = []
+        for inc in resolved_recent:
+            resolved_utc = _ensure_utc(inc.resolved_at)
+            created_utc = _ensure_utc(inc.created_at)
+            if resolved_utc is not None and created_utc is not None:
+                durations.append(max(0.0, (resolved_utc - created_utc).total_seconds()))
+        if durations:
+            mttr_seconds = round(sum(durations) / len(durations), 2)
+
+    alerts_grouped_total = sum(inc.alerts_grouped for inc in incidents)
+    problems_total = len(incidents)
+    noise_reduction_pct = (
+        round(max(0.0, (1.0 - (problems_total / alerts_grouped_total)) * 100.0), 1)
+        if alerts_grouped_total > 0 and problems_total > 0
+        else 0.0
+    )
+    return IncidentsSummary(
+        open=open_count,
+        critical=critical_count,
+        acknowledged=acknowledged_count,
+        resolved_24h=resolved_24h,
+        mttr_seconds=mttr_seconds,
+        alerts_grouped_total=alerts_grouped_total,
+        problems_total=problems_total,
+        noise_reduction_pct=noise_reduction_pct,
+        sandbox_mode=sandbox_mode,
     )
 
 
@@ -965,25 +1037,40 @@ class PostgresAlertStore:
     async def list_incidents(
         self, tenant_id: UUID, status_filter: IncidentStatus | None = None
     ) -> list[Incident]:
+        # [HUMAN REVIEW] Tenant-scoped incidents + incident_alerts aggregation under FORCE RLS
         def _q(cur: psycopg.Cursor[Any]) -> list[Incident]:
+            base_sql = """
+                SELECT i.id, i.tenant_id, i.title, i.status, i.severity, i.host_id,
+                       i.summary, i.rule_id, i.created_at, i.resolved_at,
+                       i.owner, i.muted_until, i.mute_reason, i.is_simulated,
+                       COALESCE(agg.affected_count, 1) AS affected_count,
+                       COALESCE(agg.alerts_grouped, 0) AS alerts_grouped
+                FROM incidents i
+                LEFT JOIN (
+                    SELECT incident_id,
+                           COUNT(id)::int AS alerts_grouped,
+                           GREATEST(
+                               1,
+                               COUNT(DISTINCT COALESCE(entity_id::text, host_id))
+                           )::int AS affected_count
+                    FROM incident_alerts
+                    GROUP BY incident_id
+                ) agg ON agg.incident_id = i.id
+            """
             if status_filter is not None:
                 cur.execute(
-                    """
-                    SELECT id, tenant_id, title, status, severity, host_id,
-                           summary, rule_id, created_at, resolved_at
-                    FROM incidents
-                    WHERE status = %s
-                    ORDER BY created_at DESC
+                    base_sql
+                    + """
+                    WHERE i.status = %s
+                    ORDER BY i.created_at DESC
                     """,
                     (status_filter,),
                 )
             else:
                 cur.execute(
-                    """
-                    SELECT id, tenant_id, title, status, severity, host_id,
-                           summary, rule_id, created_at, resolved_at
-                    FROM incidents
-                    ORDER BY created_at DESC
+                    base_sql
+                    + """
+                    ORDER BY i.created_at DESC
                     """
                 )
             return [_row_to_incident(r) for r in cur.fetchall()]
@@ -1534,9 +1621,13 @@ async def list_incidents(
     status_filter: IncidentStatus | None = None,
     auth: AuthContext = Depends(require_permission("incidents:read")),  # noqa: B008
     store: AlertStore = Depends(get_alert_store),  # noqa: B008
-) -> dict[str, list[Incident]]:
+    settings: Settings = Depends(get_settings),  # noqa: B008
+) -> dict[str, Any]:
     incidents = await store.list_incidents(auth.tenant_id, status_filter=status_filter)
-    return {"incidents": incidents}
+    return {
+        "incidents": incidents,
+        "summary": compute_incidents_summary(incidents, settings.sandbox_mode),
+    }
 
 
 @router.patch("/incidents/{incident_id}")
