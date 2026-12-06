@@ -1,5 +1,29 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom/vitest';
+import { Provider } from 'react-redux';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createAppStore, setDataMode } from '@hummingbird/shell';
 import * as metricsApi from './metricsApi';
+import { MetricsView } from './MetricsView';
+
+const mockChartInstance = {
+  setOption: vi.fn(),
+  resize: vi.fn(),
+  dispose: vi.fn(),
+};
+
+vi.mock('echarts', () => ({
+  init: vi.fn(() => mockChartInstance),
+  graphic: {
+    LinearGradient: vi.fn(),
+  },
+}));
+
+class MockResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
 
 describe('mfe-metrics PromQL v1 API client & expression builder', () => {
   afterEach(() => {
@@ -8,20 +32,8 @@ describe('mfe-metrics PromQL v1 API client & expression builder', () => {
   });
 
   it('compiles Visual Builder options into a valid PromQL expression', () => {
-    const buildPromqlExpression = (
-      metricsApi as unknown as {
-        buildPromqlExpression: (opts: {
-          metric: string;
-          aggregation: 'none' | 'avg' | 'sum' | 'min' | 'max';
-          hostId?: string;
-          byLabel?: string;
-        }) => string;
-      }
-    ).buildPromqlExpression;
-
-    expect(typeof buildPromqlExpression).toBe('function');
     expect(
-      buildPromqlExpression({
+      metricsApi.buildPromqlExpression({
         metric: 'system.cpu.utilization',
         aggregation: 'avg',
         hostId: 'prod-01',
@@ -30,7 +42,7 @@ describe('mfe-metrics PromQL v1 API client & expression builder', () => {
     ).toBe('avg by (host_id)(system.cpu.utilization{host_id="prod-01"})');
 
     expect(
-      buildPromqlExpression({
+      metricsApi.buildPromqlExpression({
         metric: 'system.memory.utilization',
         aggregation: 'none',
       }),
@@ -38,18 +50,6 @@ describe('mfe-metrics PromQL v1 API client & expression builder', () => {
   });
 
   it('calls /api/v1/query_range (not /api/v1/promql/query_range) and returns matrix series', async () => {
-    const fetchPromqlQueryRange = (
-      metricsApi as unknown as {
-        fetchPromqlQueryRange: (
-          params: { query: string; start: string; end: string; step: string },
-          token: string,
-          signal?: AbortSignal,
-        ) => Promise<Array<{ metric: Record<string, string>; values: [number, string][] }>>;
-      }
-    ).fetchPromqlQueryRange;
-
-    expect(typeof fetchPromqlQueryRange).toBe('function');
-
     const mockFetch = vi.fn(async () =>
       new Response(
         JSON.stringify({
@@ -72,7 +72,7 @@ describe('mfe-metrics PromQL v1 API client & expression builder', () => {
     );
     vi.stubGlobal('fetch', mockFetch);
 
-    const series = await fetchPromqlQueryRange(
+    const series = await metricsApi.fetchPromqlQueryRange(
       {
         query: 'avg by (host_id)(system.cpu.utilization{host_id="prod-01"})',
         start: '1700000000',
@@ -89,5 +89,160 @@ describe('mfe-metrics PromQL v1 API client & expression builder', () => {
     expect(series).toHaveLength(1);
     expect(series[0].metric.host_id).toBe('prod-01');
     expect(series[0].values[1]).toEqual([1700000060, '44.0']);
+  });
+});
+
+describe('MetricsView Visual Builder, PromQL Studio, Instant Table & Demo/Live parity', () => {
+  beforeEach(() => {
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('renders Visual Metric Builder, Range Chart, and Instant Table in demo mode with zero fetch calls', () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const store = createAppStore();
+    store.dispatch(setDataMode('demo'));
+
+    render(
+      <Provider store={store}>
+        <MetricsView />
+      </Provider>,
+    );
+
+    expect(screen.getByLabelText('Metric')).toBeInTheDocument();
+    expect(screen.getByLabelText('Aggregation')).toBeInTheDocument();
+    expect(screen.getByLabelText('Host')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Time window' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Stream source' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'PromQL Studio' })).toBeInTheDocument();
+    expect(screen.getByTestId('metric-chart')).toBeInTheDocument();
+
+    // Switch to Instant Table view
+    fireEvent.click(screen.getByRole('button', { name: 'Instant Table' }));
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.getByText('prod-core-01')).toBeInTheDocument();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('opens PromQL Studio native Drawer, inserts label/series chips, and executes query', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const store = createAppStore();
+    store.dispatch(setDataMode('demo'));
+
+    render(
+      <Provider store={store}>
+        <MetricsView />
+      </Provider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'PromQL Studio' }));
+
+    const dialog = document.querySelector('dialog') as HTMLDialogElement;
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveAttribute('open');
+    expect(dialog).toHaveAttribute('closedby', 'any');
+
+    const exprInput = screen.getByLabelText('PromQL Expression') as HTMLTextAreaElement;
+    expect(exprInput.value).toContain('system.cpu.utilization');
+
+    // Click a label chip and run query
+    const hostChip = screen.getByRole('button', { name: 'host_id' });
+    fireEvent.click(hostChip);
+    expect(exprInput.value).toContain('host_id');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run Query' }));
+    expect(screen.getByTestId('metric-chart')).toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('re-fetches /api/v1/query_range and /api/v1/labels when switching from demo to live mode', async () => {
+    const mockFetch = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/v1/query_range')) {
+        return new Response(
+          JSON.stringify({
+            status: 'success',
+            data: {
+              resultType: 'matrix',
+              result: [
+                {
+                  metric: { __name__: 'system.cpu.utilization', host_id: 'live-node-01' },
+                  values: [[1700000000, '55.2']],
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/v1/labels')) {
+        return new Response(
+          JSON.stringify({ status: 'success', data: ['__name__', 'host_id', 'region'] }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/v1/series')) {
+        return new Response(
+          JSON.stringify({
+            status: 'success',
+            data: [{ __name__: 'system.cpu.utilization', host_id: 'live-node-01' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.startsWith('/api/v1/metrics/query')) {
+        return new Response(
+          JSON.stringify({
+            points: [
+              {
+                timestamp: '2026-12-06T00:00:00Z',
+                value: 55.2,
+                host_id: 'live-node-01',
+                metric_name: 'system.cpu.utilization',
+                unit: '%',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response(JSON.stringify({ status: 'success', data: [] }), { status: 200 });
+    });
+    vi.stubGlobal('fetch', mockFetch);
+    const streamSpy = vi
+      .spyOn(metricsApi, 'streamMetrics')
+      .mockImplementation(async () => undefined);
+
+    const store = createAppStore();
+    store.dispatch(setDataMode('demo'));
+
+    render(
+      <Provider store={store}>
+        <MetricsView />
+      </Provider>,
+    );
+
+    expect(mockFetch).not.toHaveBeenCalled();
+
+    await act(async () => {
+      store.dispatch(setDataMode('live'));
+    });
+
+    await waitFor(() => {
+      const urls = mockFetch.mock.calls.map((c) => String((c as unknown[])[0]));
+      expect(urls.some((u) => u.startsWith('/api/v1/query_range'))).toBe(true);
+      expect(urls.some((u) => u.startsWith('/api/v1/labels'))).toBe(true);
+    });
+
+    streamSpy.mockRestore();
   });
 });
