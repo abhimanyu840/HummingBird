@@ -29,10 +29,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 ## Current Position
 
-Phase: 28 (U7: Logs) — COMPLETE (`passed` 9/9 requirements, 5/5 plans; next: Phase 29 / U8)
-Plan: 5 of 5 complete (`28-01` through `28-05` + `28-VERIFICATION.md`)
-Status: Phase 28 (U7) shipped; ready for `/gsd-plan-phase 29` (U8: Alert Rules)
-Last activity: 2026-12-07 — Completed Phase 28 (U7) Logs across ClickHouse/SSE/RBAC/Audit backend, mfe-logs explorer/histogram/drawer, and Playwright E2E
+Phase: 29 (U8: Alert Rules) — COMPLETE (`passed` 9/9 active requirements, `U8-08` deferred, 6/6 plans; next: Phase 30 / U9)
+Plan: 6 of 6 complete (`29-01` through `29-06` + `29-VERIFICATION.md`)
+Status: Phase 29 (U8) shipped; ready for `/gsd-plan-phase 30` (U9: Problems)
+Last activity: 2026-12-07 — Completed Phase 29 (U8) Alert Rules across Postgres/evaluator/API, guided rule builder, backtest ECharts, channels/firing/silences, and Playwright E2E
 
 ## Performance Metrics
 
