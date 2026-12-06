@@ -265,7 +265,7 @@ mod platform {
             raw.select_nth_unstable_by(top_n - 1, |a, b| b.rss_bytes.cmp(&a.rss_bytes));
             raw.truncate(top_n);
         }
-        raw.sort_by(|a, b| b.rss_bytes.cmp(&a.rss_bytes));
+        raw.sort_by_key(|a| std::cmp::Reverse(a.rss_bytes));
 
         let procs = raw
             .into_iter()
@@ -672,7 +672,7 @@ mod platform {
             raw.select_nth_unstable_by(top_n - 1, |a, b| b.1.cmp(&a.1));
             raw.truncate(top_n);
         }
-        raw.sort_by(|a, b| b.1.cmp(&a.1));
+        raw.sort_by_key(|a| std::cmp::Reverse(a.1));
 
         let procs = raw
             .into_iter()
