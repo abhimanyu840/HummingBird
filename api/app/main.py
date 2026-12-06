@@ -21,6 +21,7 @@ from app.routers import alerts as alerts_router
 from app.routers import connections as connections_router
 from app.routers import enterprise as enterprise_router
 from app.routers import hosts as hosts_router
+from app.routers import incidents as incidents_router
 from app.routers import logs as logs_router
 from app.routers import metrics as metrics_router
 from app.routers import overview as overview_router
@@ -50,6 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(logs_router.router)
     app.include_router(hosts_router.router)
     app.include_router(alerts_router.router)
+    app.include_router(incidents_router.router)
     app.include_router(topology_router.router)
     app.include_router(rca_router.router)
     app.include_router(resolution_router.router)
