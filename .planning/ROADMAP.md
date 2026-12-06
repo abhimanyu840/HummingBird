@@ -61,6 +61,12 @@
 - [x] **Phase 23 (U2): First-Run Experience and Onboarding** (`U2-01..U2-09`) — completed 2026-12-06 (6/6 plans, verified `passed`) — Setup checklist on Home, Add-a-server wizard, Monitor-without-installing wizard, welcome screen, guided tour, sandbox sample data, contextual empty states, in-context help, role-specific landing
 - [x] **Phase 24 (U3): Login and Access** (`U3-01..U3-10`) — completed 2026-12-06 (6/6 plans, verified `passed`, pending `[HUMAN REVIEW]` sign-off on `24-01`/`U3-02`) — Move LDAP config off login page, LDAP security review gate `[HUMAN REVIEW]`, login redesign, real hero screenshot, SSO discovery, error states, session handling, invite flow, profile menu, login a11y
 - [ ] **Phase 25 (U4): Home (replaces Command Center)** (`U4-01..U4-10`) — Truthful health strip, "Needs attention" list, recent changes, setup checklist card, service health snapshot, remove empty 3D canvas, data freshness, Wallboard mode, personalization, empty-workspace Home
+  - **Plans:** 5 plans (3 waves)
+    - [ ] `25-01-PLAN.md` — Shell i18n, Home personalization & wallboard config, `homeApi.ts`, and 3D `BabylonFleetTwin` removal (Wave 1)
+    - [ ] `25-02-PLAN.md` — Standalone Home section components (`HealthSummaryStrip`, `NeedsAttentionCard`, `RecentChangesCard`, `DataFreshnessCard`, `CompactFleetMap`) (Wave 1)
+    - [ ] `25-03-PLAN.md` — `SetupChecklistCard` collapse chip + `OverviewView.tsx` Home refactor (`U4-01..U4-10`) (Wave 2)
+    - [ ] `25-04-PLAN.md` — TV-scale Wallboard mode upgrade in `AppShell.tsx` & `AppShell.stylex.ts` (`U4-08`) (Wave 2)
+    - [ ] `25-05-PLAN.md` — Unit, integration, Playwright E2E/visual tests & full verification (Wave 3)
 - [ ] **Phase 26 (U5): Servers & Devices (replaces Monitored Estate)** (`U5-01..U5-10`)
 - [ ] **Phase 27 (U6): Metrics (replaces Performance)** (`U6-01..U6-10`)
 - [ ] **Phase 28 (U7): Logs** (`U7-01..U7-09`)
