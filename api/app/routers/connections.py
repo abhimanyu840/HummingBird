@@ -6,6 +6,7 @@ import asyncio
 import json
 import re
 import secrets
+import socket
 import ssl
 import time
 from collections.abc import Callable
@@ -67,7 +68,9 @@ def validate_secret_ref(raw_value: str) -> str:
     if any(ch.isspace() for ch in val):
         raise ValueError("secret_ref must not contain whitespace")
     if "\\" in val or "@" in val:
-        raise ValueError("secret_ref must be a Vault/env pointer, not a URL or path with backslashes")
+        raise ValueError(
+            "secret_ref must be a Vault/env pointer, not a URL or path with backslashes"
+        )
 
     lowered = val.lower()
     if (
@@ -190,6 +193,23 @@ class ConnectorConfigUpdate(BaseModel):
     def _check_base_url(cls, value: str | None) -> str | None:
         if value is None:
             return None
+        return ensure_no_url_userinfo(value)
+
+
+class ConnectorTestRequest(BaseModel):
+    kind: ConnectorKind
+    base_url: str = Field(min_length=1, max_length=2048)
+    secret_ref: str = Field(default="", max_length=256)
+    allow_private: bool = False
+
+    @field_validator("secret_ref")
+    @classmethod
+    def _check_secret_ref(cls, value: str) -> str:
+        return validate_secret_ref(value)
+
+    @field_validator("base_url")
+    @classmethod
+    def _check_base_url(cls, value: str) -> str:
         return ensure_no_url_userinfo(value)
 
 
@@ -1123,6 +1143,97 @@ async def probe_data_source(
     }
 
 
+_CONNECTOR_DEFAULT_PORTS: dict[str, int] = {
+    "http": 80,
+    "https": 443,
+    "snmp": 161,
+    "ssh": 22,
+    "winrm": 5985,
+}
+
+
+async def probe_connector_endpoint(
+    kind: ConnectorKind,
+    base_url: str,
+    allow_private: bool,
+    timeout_sec: float = 3.0,
+) -> dict[str, Any]:
+    """Run an SSRF-pinned TCP/TLS reachability probe for a connector or remote target."""
+    _ = kind
+    started = time.perf_counter()
+    checked_at = datetime.now(UTC)
+    try:
+        pinned = resolve_and_pin_url(
+            base_url,
+            allow_private=allow_private,
+            allowed_schemes=("http", "https", "snmp", "ssh", "winrm"),
+        )
+    except SSRFValidationError as exc:
+        if isinstance(exc.__cause__, socket.gaierror):
+            return {
+                "status": "unreachable",
+                "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+                "checked_at": checked_at,
+                "resolved_ip": None,
+                "error": scrub_url_userinfo(
+                    "Could not resolve hostname — check the host address and DNS settings"
+                ),
+            }
+        raise
+
+    parsed_port = urlparse(base_url).port
+    port = (
+        parsed_port
+        if parsed_port is not None
+        else _CONNECTOR_DEFAULT_PORTS.get(pinned.scheme, pinned.port)
+    )
+    use_tls = pinned.scheme == "https" or (pinned.scheme == "winrm" and port == 5986)
+    ssl_ctx: ssl.SSLContext | None = ssl.create_default_context() if use_tls else None
+
+    writer: asyncio.StreamWriter | None = None
+    try:
+        coro = asyncio.open_connection(
+            pinned.pinned_ip,
+            port,
+            ssl=ssl_ctx,
+            server_hostname=pinned.hostname if use_tls else None,
+        )
+        _, writer = await asyncio.wait_for(coro, timeout=timeout_sec)
+        return {
+            "status": "healthy",
+            "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+            "checked_at": checked_at,
+            "resolved_ip": pinned.pinned_ip,
+            "error": None,
+        }
+    except TimeoutError:
+        err = (
+            f"Connection timed out after {timeout_sec:.1f}s — "
+            "check firewall rules and port reachability"
+        )
+    except ssl.SSLError:
+        err = "TLS handshake failed — verify the server certificate and TLS settings"
+    except ConnectionRefusedError:
+        err = "Connection refused — verify the service is running and listening on the target port"
+    except OSError:
+        err = "Target host unreachable — verify network connectivity and routing"
+    finally:
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+
+    return {
+        "status": "unreachable",
+        "latency_ms": round((time.perf_counter() - started) * 1000, 2),
+        "checked_at": checked_at,
+        "resolved_ip": pinned.pinned_ip,
+        "error": scrub_url_userinfo(err),
+    }
+
+
 def build_install_commands(gateway_url: str, raw_token: str) -> dict[str, str]:
     """Build single-use OS install commands with gateway mTLS and CA pin placeholders."""
     gw = (gateway_url or "https://gateway.hummingbird.local:9443").rstrip("/")
@@ -1312,6 +1423,48 @@ async def test_data_source(
         "status": probe["status"],
         "latency_ms": probe["latency_ms"],
         "checked_at": _format_ts(probe["checked_at"]),
+        "error": probe["error"],
+    }
+
+
+@router.post("/connectors/test")
+async def test_connector_endpoint(
+    body: ConnectorTestRequest,
+    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    try:
+        probe = await probe_connector_endpoint(
+            body.kind,
+            body.base_url,
+            body.allow_private,
+        )
+    except SSRFValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=scrub_url_userinfo(str(exc)),
+        ) from exc
+
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "connection.connector.test",
+        "connector_config",
+        body.kind,
+        {
+            "kind": body.kind,
+            "status": probe["status"],
+            "latency_ms": probe["latency_ms"],
+            "allow_private": body.allow_private,
+            "secret_ref_set": bool(body.secret_ref),
+        },
+    )
+    return {
+        "kind": body.kind,
+        "status": probe["status"],
+        "latency_ms": probe["latency_ms"],
+        "checked_at": _format_ts(probe["checked_at"]),
+        "resolved_ip": probe.get("resolved_ip"),
         "error": probe["error"],
     }
 

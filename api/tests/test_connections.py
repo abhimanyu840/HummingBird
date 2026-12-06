@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.server
 import socket
 import socketserver
+import ssl
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -1096,3 +1097,156 @@ def test_connector_sync_and_ai_engine_crud() -> None:
     # Ensure psycopg import is exercised cleanly for lint cleanliness.
     assert psycopg.__name__ == "psycopg"
     assert len(audit.events) == 3
+
+
+def test_connector_test_probe_rbac_ssrf_and_results() -> None:
+    headers = {"Authorization": "Bearer valid-token"}
+
+    # 1. Viewer role receives 403 Forbidden; unauthenticated receives 401.
+    unauth_client, _, _ = _make_client("operator")
+    assert (
+        unauth_client.post(
+            "/api/v1/connections/connectors/test",
+            json={"kind": "snmp", "base_url": "snmp://10.0.0.5:161", "allow_private": True},
+        ).status_code
+        == 401
+    )
+    viewer_client, _, _ = _make_client("viewer")
+    assert (
+        viewer_client.post(
+            "/api/v1/connections/connectors/test",
+            headers=headers,
+            json={"kind": "snmp", "base_url": "snmp://10.0.0.5:161", "allow_private": True},
+        ).status_code
+        == 403
+    )
+
+    op_client, _, audit = _make_client("operator")
+
+    # 2. Inline secret in secret_ref returns 422 Validation Error.
+    bad_secret = op_client.post(
+        "/api/v1/connections/connectors/test",
+        headers=headers,
+        json={
+            "kind": "winrm",
+            "base_url": "winrm://10.0.0.5:5985",
+            "secret_ref": "password=supersecret",
+            "allow_private": True,
+        },
+    )
+    assert bad_secret.status_code == 422
+
+    # 3. SSRF block: metadata IP always 422 even with allow_private=True;
+    # private IP 422 when allow_private=False.
+    meta_resp = op_client.post(
+        "/api/v1/connections/connectors/test",
+        headers=headers,
+        json={
+            "kind": "servicenow",
+            "base_url": "http://169.254.169.254/latest/meta-data",
+            "allow_private": True,
+        },
+    )
+    assert meta_resp.status_code == 422
+
+    priv_resp = op_client.post(
+        "/api/v1/connections/connectors/test",
+        headers=headers,
+        json={
+            "kind": "winrm",
+            "base_url": "http://10.0.0.5:5985",
+            "allow_private": False,
+        },
+    )
+    assert priv_resp.status_code == 422
+
+    # 4. Mocked asyncio.open_connection success returns 200 with healthy status
+    # and numeric latency_ms.
+    class _FakeWriter:
+        def __init__(self) -> None:
+            self.closed = False
+
+        def close(self) -> None:
+            self.closed = True
+
+        async def wait_closed(self) -> None:
+            return None
+
+    fake_writer = _FakeWriter()
+
+    async def _fake_open_ok(*args: Any, **kwargs: Any) -> tuple[Any, _FakeWriter]:
+        _ = args, kwargs
+        return object(), fake_writer
+
+    with (
+        patch("socket.getaddrinfo") as mock_dns,
+        patch("asyncio.open_connection", side_effect=_fake_open_ok),
+    ):
+        mock_dns.return_value = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        ]
+        ok_resp = op_client.post(
+            "/api/v1/connections/connectors/test",
+            headers=headers,
+            json={
+                "kind": "servicenow",
+                "base_url": "https://servicenow.example.com",
+                "secret_ref": "prod/servicenow",
+                "allow_private": False,
+            },
+        )
+    assert ok_resp.status_code == 200
+    ok_body = ok_resp.json()
+    assert ok_body["status"] == "healthy"
+    assert isinstance(ok_body["latency_ms"], (int, float))
+    assert ok_body["latency_ms"] >= 0
+    assert ok_body["resolved_ip"] == "93.184.216.34"
+    assert ok_body["error"] is None
+    assert fake_writer.closed is True
+    assert len(audit.events) == 1
+    assert audit.events[0][2] == "connection.connector.test"
+    assert "prod/servicenow" not in str(audit.events[0])
+
+    # 5. TimeoutError / ConnectionRefusedError / ssl.SSLError / DNS gaierror
+    # return 200 unreachable with plain-language error.
+    for exc_factory in (
+        lambda: TimeoutError("timed out"),
+        lambda: ConnectionRefusedError("connection refused"),
+        lambda: ssl.SSLError("CERTIFICATE_VERIFY_FAILED"),
+    ):
+        with (
+            patch("socket.getaddrinfo") as mock_dns,
+            patch("asyncio.open_connection", side_effect=exc_factory()),
+        ):
+            mock_dns.return_value = [
+                (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+            ]
+            fail_resp = op_client.post(
+                "/api/v1/connections/connectors/test",
+                headers=headers,
+                json={
+                    "kind": "dynatrace",
+                    "base_url": "https://dt.example.com",
+                },
+            )
+        assert fail_resp.status_code == 200
+        fail_body = fail_resp.json()
+        assert fail_body["status"] == "unreachable"
+        assert isinstance(fail_body["error"], str) and len(fail_body["error"]) > 0
+        assert "Traceback" not in fail_body["error"]
+
+    with patch("socket.getaddrinfo", side_effect=socket.gaierror("Name or service not known")):
+        dns_resp = op_client.post(
+            "/api/v1/connections/connectors/test",
+            headers=headers,
+            json={
+                "kind": "ssh",
+                "base_url": "ssh://missing.invalid",
+                "allow_private": True,
+            },
+        )
+    assert dns_resp.status_code == 200
+    dns_body = dns_resp.json()
+    assert dns_body["status"] == "unreachable"
+    assert "resolve" in dns_body["error"].lower()
+    assert "Traceback" not in dns_body["error"]
