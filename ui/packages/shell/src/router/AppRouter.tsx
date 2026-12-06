@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from 'react';
-import { Navigate, Route, Routes } from 'react-router';
+import { Navigate, Route, Routes, useParams } from 'react-router';
 import {
   CardListSkeleton,
   ChartSkeleton,
@@ -33,6 +33,9 @@ const MetricsView = lazy(() =>
 );
 const HostInventoryView = lazy(() =>
   import('@hummingbird/mfe-hosts').then((m) => ({ default: m.HostInventoryView })),
+);
+const HostDetailView = lazy(() =>
+  import('@hummingbird/mfe-hosts').then((m) => ({ default: m.HostDetailView })),
 );
 const LogExplorerView = lazy(() =>
   import('@hummingbird/mfe-logs').then((m) => ({ default: m.LogExplorerView })),
@@ -79,6 +82,12 @@ function RoleGuard({
   return <>{children}</>;
 }
 
+function LegacyHostDetailRedirect() {
+  const { hostId } = useParams<{ hostId: string }>();
+  const target = hostId ? `/servers/${encodeURIComponent(hostId)}` : '/servers';
+  return <Navigate to={target} replace />;
+}
+
 export function AppRouter() {
   return (
     <Routes>
@@ -96,6 +105,14 @@ export function AppRouter() {
         element={
           <Suspense fallback={<TableSkeleton rows={6} label="Loading servers and devices" />}>
             <HostInventoryView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/servers/:hostId"
+        element={
+          <Suspense fallback={<CardListSkeleton cards={4} label="Loading host details" />}>
+            <HostDetailView />
           </Suspense>
         }
       />
@@ -271,6 +288,7 @@ export function AppRouter() {
       {/* Legacy Hash Redirects */}
       <Route path="/overview" element={<Navigate to="/home" replace />} />
       <Route path="/hosts" element={<Navigate to="/servers" replace />} />
+      <Route path="/hosts/:hostId" element={<LegacyHostDetailRedirect />} />
       <Route path="/topology" element={<Navigate to="/service-map" replace />} />
       <Route path="/incidents" element={<Navigate to="/problems" replace />} />
       <Route path="/alerts" element={<Navigate to="/alert-rules" replace />} />
