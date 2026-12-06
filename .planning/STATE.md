@@ -29,10 +29,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 ## Current Position
 
-Phase: 27 (U6: Metrics) — COMPLETE (`passed` 10/10 requirements, 6/6 plans; next: Phase 28 / U7)
-Plan: 6 of 6 complete (`27-01` through `27-06` + `27-VERIFICATION.md`)
-Status: Phase 27 (U6) shipped; ready for `/gsd-plan-phase 28` (U7: Logs)
-Last activity: 2026-12-07 — Completed Phase 27 (U6) Metrics across PromQL p95 backend, metricCatalog, ECharts/Table, and MetricsView
+Phase: 28 (U7: Logs) — COMPLETE (`passed` 9/9 requirements, 5/5 plans; next: Phase 29 / U8)
+Plan: 5 of 5 complete (`28-01` through `28-05` + `28-VERIFICATION.md`)
+Status: Phase 28 (U7) shipped; ready for `/gsd-plan-phase 29` (U8: Alert Rules)
+Last activity: 2026-12-07 — Completed Phase 28 (U7) Logs across ClickHouse/SSE/RBAC/Audit backend, mfe-logs explorer/histogram/drawer, and Playwright E2E
 
 ## Performance Metrics
 
