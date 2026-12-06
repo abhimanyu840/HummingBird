@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from app.audit import AuditLogger, get_audit_logger
 from app.auth import AuthContext
 from app.config import Settings, get_settings
-from app.rbac import require_role
+from app.rbac import require_permission
 
 router = APIRouter(prefix="/api/v1", tags=["rca"])
 
@@ -98,6 +98,7 @@ class PostgresRcaStore:
         summary: str,
         provider: str,
         cited_evidence_ids: list[str],
+        evidence_items: list[dict[str, Any]],
     ) -> None:
         with psycopg.Connection.connect(self._dsn) as conn:
             with conn.transaction():
@@ -111,7 +112,8 @@ class PostgresRcaStore:
                         UPDATE rca_results
                         SET llm_summary = %s,
                             llm_provider = %s,
-                            cited_evidence_ids = %s::jsonb
+                            cited_evidence_ids = %s::jsonb,
+                            evidence_items = %s::jsonb
                         WHERE id = (
                             SELECT id FROM rca_results
                             WHERE tenant_id = %s AND incident_id = %s
@@ -123,6 +125,7 @@ class PostgresRcaStore:
                             summary,
                             provider,
                             json.dumps(cited_evidence_ids),
+                            json.dumps(evidence_items),
                             str(tenant_id),
                             str(incident_id),
                         ),
@@ -141,7 +144,7 @@ class PostgresRcaStore:
                     """
                     SELECT id, incident_id, root_cause_entity_id, candidates,
                            evidence_ids, llm_summary, llm_provider,
-                           cited_evidence_ids, created_at
+                           cited_evidence_ids, evidence_items, created_at
                     FROM rca_results
                     WHERE tenant_id = %s AND incident_id = %s
                     ORDER BY created_at DESC
@@ -167,9 +170,12 @@ class PostgresRcaStore:
                     "cited_evidence_ids": (
                         row[7] if isinstance(row[7], list) else json.loads(row[7] or "[]")
                     ),
-                    "created_at": row[8].isoformat()
-                    if isinstance(row[8], datetime)
-                    else str(row[8]),
+                    "evidence_items": (
+                        row[8] if isinstance(row[8], list) else json.loads(row[8] or "[]")
+                    ),
+                    "created_at": row[9].isoformat()
+                    if isinstance(row[9], datetime)
+                    else str(row[9]),
                 }
 
     async def run_and_persist_rca(
@@ -182,6 +188,9 @@ class PostgresRcaStore:
         )
         explainer = RcaExplainer(provider=_build_llm_provider(settings))
         explanation = await explainer.explain(rca_result)
+        serialized_evidence = [
+            item.model_dump(mode="json") for item in rca_result.evidence_items
+        ]
 
         await asyncio.to_thread(
             self._update_explanation_sync,
@@ -190,6 +199,7 @@ class PostgresRcaStore:
             explanation.summary,
             explanation.provider,
             explanation.cited_evidence_ids,
+            serialized_evidence,
         )
 
         return {
@@ -198,6 +208,7 @@ class PostgresRcaStore:
             "root_cause_entity_id": rca_result.root_cause_entity_id,
             "candidates": [c.model_dump(mode="json") for c in rca_result.candidates],
             "evidence_ids": list(rca_result.evidence_ids),
+            "evidence_items": serialized_evidence,
             "llm_summary": explanation.summary,
             "llm_provider": explanation.provider,
             "cited_evidence_ids": list(explanation.cited_evidence_ids),
@@ -217,7 +228,7 @@ def get_rca_store(settings: Settings = Depends(get_settings)) -> RcaStore:  # no
 @router.post("/incidents/{incident_id}/rca")
 async def run_incident_rca(
     incident_id: UUID,
-    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("rca:run")),  # noqa: B008
     store: RcaStore = Depends(get_rca_store),  # noqa: B008
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
     settings: Settings = Depends(get_settings),  # noqa: B008
@@ -243,13 +254,10 @@ async def run_incident_rca(
     return result
 
 
-_ANY_ROLE = require_role("viewer", "operator", "admin", "auditor")
-
-
 @router.get("/incidents/{incident_id}/rca")
 async def get_incident_rca(
     incident_id: UUID,
-    auth: AuthContext = Depends(_ANY_ROLE),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("rca:read")),  # noqa: B008
     store: RcaStore = Depends(get_rca_store),  # noqa: B008
 ) -> dict[str, Any]:
     result = await store.get_latest_rca(auth.tenant_id, incident_id)
