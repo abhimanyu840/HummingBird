@@ -269,5 +269,10 @@
         }
       ]
     }
+  },
+  "login": {
+    "unifiedTelemetrySub": "Servers & remote devices",
+    "rcaTitle": "Likely cause with evidence",
+    "rcaSub": "Clear impact & evidence"
   }
 }

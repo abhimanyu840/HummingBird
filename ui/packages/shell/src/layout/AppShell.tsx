@@ -15,6 +15,8 @@ import {
 import { darkTheme, lightTheme } from '@hummingbird/design-system/themes.stylex';
 import { shellStyles } from './AppShell.stylex';
 import { AppRouter } from '../router/AppRouter';
+import { BRAND_CONFIG } from '../config/brand';
+import { useI18n } from '../i18n';
 
 const SignInModal = lazy(() =>
   import('./SignInModal').then((m) => ({ default: m.SignInModal })),
@@ -44,105 +46,215 @@ import {
   type WallboardIntervalSec,
 } from '../store/uiShellSlice';
 
+type NavSectionId = 'top' | 'monitor' | 'respond' | 'report' | 'connect' | 'admin';
+
 interface NavEntry {
   id: string;
   path: string;
-  label: string;
+  labelKey: string;
   icon: IconName;
-  section: 'COMMAND' | 'RESPOND' | 'OBSERVE' | 'CONNECT & GOVERN';
+  section: NavSectionId;
+  roles: ReadonlyArray<string>;
   keywords: string[];
 }
+
+const ALL_ROLES: ReadonlyArray<string> = ['viewer', 'operator', 'auditor', 'admin'];
 
 const NAV_ITEMS: ReadonlyArray<NavEntry> = [
   {
     id: 'overview',
-    path: '/overview',
-    label: 'Command Center',
+    path: '/home',
+    labelKey: 'nav.home',
     icon: 'metrics',
-    section: 'COMMAND',
+    section: 'top',
+    roles: ALL_ROLES,
     keywords: ['home', 'overview', 'executive', 'summary'],
   },
   {
-    id: 'topology',
-    path: '/topology',
-    label: 'Service Topology',
-    icon: 'topology',
-    section: 'COMMAND',
-    keywords: ['cmdb', 'graph', 'dependencies', 'map'],
-  },
-  {
-    id: 'incidents',
-    path: '/incidents',
-    label: 'Problems & RCA',
-    icon: 'incidents',
-    section: 'RESPOND',
-    keywords: ['incidents', 'rca', 'root cause', 'ai'],
-  },
-  {
-    id: 'alerts',
-    path: '/alerts',
-    label: 'Alert Policies',
-    icon: 'alerts',
-    section: 'RESPOND',
-    keywords: ['alerts', 'rules', 'thresholds', 'slo'],
-  },
-  {
     id: 'hosts',
-    path: '/hosts',
-    label: 'Monitored Estate',
+    path: '/servers',
+    labelKey: 'nav.servers',
     icon: 'hosts',
-    section: 'OBSERVE',
-    keywords: ['hosts', 'inventory', 'agents', 'servers'],
+    section: 'monitor',
+    roles: ALL_ROLES,
+    keywords: ['hosts', 'inventory', 'agents', 'servers', 'devices'],
+  },
+  {
+    id: 'topology',
+    path: '/service-map',
+    labelKey: 'nav.serviceMap',
+    icon: 'topology',
+    section: 'monitor',
+    roles: ALL_ROLES,
+    keywords: ['cmdb', 'graph', 'dependencies', 'map', 'topology'],
   },
   {
     id: 'metrics',
     path: '/metrics',
-    label: 'Performance',
+    labelKey: 'nav.metrics',
     icon: 'metrics',
-    section: 'OBSERVE',
-    keywords: ['metrics', 'promql', 'cpu', 'charts'],
+    section: 'monitor',
+    roles: ALL_ROLES,
+    keywords: ['metrics', 'promql', 'cpu', 'charts', 'performance'],
   },
   {
     id: 'logs',
     path: '/logs',
-    label: 'Log Stream',
+    labelKey: 'nav.logs',
     icon: 'logs',
-    section: 'OBSERVE',
+    section: 'monitor',
+    roles: ALL_ROLES,
     keywords: ['logs', 'explorer', 'events', 'search'],
   },
   {
-    id: 'connections',
-    path: '/connections',
-    label: 'Integrations Hub',
-    icon: 'admin',
-    section: 'CONNECT & GOVERN',
-    keywords: ['connections', 'integrations', 'servicenow', 'dynatrace'],
+    id: 'incidents',
+    path: '/problems',
+    labelKey: 'nav.problems',
+    icon: 'incidents',
+    section: 'respond',
+    roles: ALL_ROLES,
+    keywords: ['incidents', 'problems', 'rca', 'root cause', 'ai'],
   },
   {
-    id: 'admin',
-    path: '/admin',
-    label: 'SLA & Governance',
+    id: 'alerts',
+    path: '/alert-rules',
+    labelKey: 'nav.alertRules',
+    icon: 'alerts',
+    section: 'respond',
+    roles: ALL_ROLES,
+    keywords: ['alerts', 'rules', 'thresholds'],
+  },
+  {
+    id: 'dashboards',
+    path: '/dashboards',
+    labelKey: 'nav.dashboardsAndReports',
+    icon: 'dashboard',
+    section: 'report',
+    roles: ALL_ROLES,
+    keywords: ['dashboards', 'reports', 'charts'],
+  },
+  {
+    id: 'slos',
+    path: '/slos',
+    labelKey: 'nav.slos',
+    icon: 'report',
+    section: 'report',
+    roles: ALL_ROLES,
+    keywords: ['slo', 'service health', 'uptime', 'error budget'],
+  },
+  {
+    id: 'connections',
+    path: '/integrations',
+    labelKey: 'nav.integrations',
+    icon: 'admin',
+    section: 'connect',
+    roles: ['operator', 'admin'],
+    keywords: ['connections', 'integrations', 'add data', 'servicenow', 'dynatrace'],
+  },
+  {
+    id: 'admin-users',
+    path: '/admin/users',
+    labelKey: 'nav.usersAccess',
+    icon: 'user',
+    section: 'admin',
+    roles: ['admin'],
+    keywords: ['admin', 'users', 'access', 'rbac', 'sso'],
+  },
+  {
+    id: 'admin-privacy',
+    path: '/admin/privacy',
+    labelKey: 'nav.dataPrivacy',
     icon: 'shield',
-    section: 'CONNECT & GOVERN',
-    keywords: ['admin', 'governance', 'rbac', 'audit', 'sso'],
+    section: 'admin',
+    roles: ['admin'],
+    keywords: ['admin', 'privacy', 'pii', 'retention'],
+  },
+  {
+    id: 'admin-audit',
+    path: '/admin/audit',
+    labelKey: 'nav.auditLog',
+    icon: 'logs',
+    section: 'admin',
+    roles: ['admin', 'auditor'],
+    keywords: ['admin', 'audit', 'log', 'compliance'],
+  },
+  {
+    id: 'admin-settings',
+    path: '/admin/settings',
+    labelKey: 'nav.settingsLicense',
+    icon: 'admin',
+    section: 'admin',
+    roles: ['admin'],
+    keywords: ['admin', 'settings', 'license', 'system'],
   },
 ];
 
-const NAV_SECTIONS: ReadonlyArray<NavEntry['section']> = [
-  'COMMAND',
-  'RESPOND',
-  'OBSERVE',
-  'CONNECT & GOVERN',
+const NAV_SECTIONS: ReadonlyArray<{ id: NavSectionId; labelKey: string | null }> = [
+  { id: 'top', labelKey: null },
+  { id: 'monitor', labelKey: 'nav.groups.monitor' },
+  { id: 'respond', labelKey: 'nav.groups.respond' },
+  { id: 'report', labelKey: 'nav.groups.report' },
+  { id: 'connect', labelKey: 'nav.groups.connect' },
+  { id: 'admin', labelKey: 'nav.groups.admin' },
 ];
 
-const WALLBOARD_ROUTES = ['/overview', '/topology', '/incidents', '/metrics'] as const;
+const WALLBOARD_ROUTES = ['/home', '/service-map', '/problems', '/metrics'] as const;
 const WALLBOARD_INTERVALS: ReadonlyArray<WallboardIntervalSec> = [15, 30, 60];
-const WALLBOARD_ROUTE_LABELS: Record<(typeof WALLBOARD_ROUTES)[number], string> = {
-  '/overview': 'Command Center',
-  '/topology': 'Service Topology',
-  '/incidents': 'Problems & RCA',
-  '/metrics': 'Performance',
+const WALLBOARD_ROUTE_LABEL_KEYS: Record<(typeof WALLBOARD_ROUTES)[number], string> = {
+  '/home': 'nav.home',
+  '/service-map': 'nav.serviceMap',
+  '/problems': 'nav.problems',
+  '/metrics': 'nav.metrics',
 };
+
+function resolvePageTitle(pathname: string, t: (key: string) => string): string {
+  if (pathname === '/help' || pathname.startsWith('/help/')) {
+    return t('pages.help.title');
+  }
+  switch (pathname) {
+    case '/home':
+    case '/overview':
+      return t('pages.home.title');
+    case '/servers':
+    case '/hosts':
+      return t('pages.servers.title');
+    case '/service-map':
+    case '/topology':
+      return t('pages.serviceMap.title');
+    case '/metrics':
+      return t('pages.metrics.title');
+    case '/logs':
+      return t('pages.logs.title');
+    case '/problems':
+    case '/incidents':
+      return t('pages.problems.title');
+    case '/alert-rules':
+    case '/alerts':
+      return t('pages.alertRules.title');
+    case '/dashboards':
+      return t('pages.dashboards.title');
+    case '/reports':
+      return t('pages.reports.title');
+    case '/slos':
+      return t('pages.slos.title');
+    case '/integrations':
+    case '/connections':
+      return t('pages.integrations.title');
+    case '/admin':
+    case '/admin/users':
+      return t('pages.admin.usersAccess.title');
+    case '/admin/privacy':
+      return t('pages.admin.dataPrivacy.title');
+    case '/admin/audit':
+      return t('pages.admin.auditLog.title');
+    case '/admin/settings':
+      return t('pages.admin.settingsLicense.title');
+    case '/login':
+      return t('header.signIn');
+    default:
+      return t('pages.home.title');
+  }
+}
 
 function userInitials(label: string): string {
   const parts = label.trim().split(/\s+/).filter(Boolean);
@@ -159,6 +271,7 @@ export function AppShell() {
   const dispatch = useAppDispatch();
   const location = useLocation();
   const navigate = useNavigate();
+  const { t } = useI18n();
 
   const token = useAppSelector((s) => s.auth.token);
   const authMethod = useAppSelector((s) => s.auth.authMethod);
@@ -195,11 +308,31 @@ export function AppShell() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const resolved = resolveTheme(themeMode, systemTheme);
+  const effectiveRole = role || 'viewer';
   const isLoginRoute = location.pathname === '/login';
   const activeTenant = useMemo(
-    () => tenants.find((t) => t.id === activeTenantId) ?? tenants[0],
+    () => tenants.find((item) => item.id === activeTenantId) ?? tenants[0],
     [tenants, activeTenantId],
   );
+  const visibleNavItems = useMemo(
+    () => NAV_ITEMS.filter((item) => item.roles.includes(effectiveRole)),
+    [effectiveRole],
+  );
+
+  useEffect(() => {
+    const pageTitle = resolvePageTitle(location.pathname, t);
+    document.title = t('title.format', { page: pageTitle, product: BRAND_CONFIG.name });
+    let iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!iconLink) {
+      iconLink = document.createElement('link');
+      iconLink.rel = 'icon';
+      iconLink.type = 'image/svg+xml';
+      document.head.appendChild(iconLink);
+    }
+    if (!iconLink.getAttribute('href')) {
+      iconLink.href = BRAND_CONFIG.faviconDataUri;
+    }
+  }, [location.pathname, t]);
 
   useEffect(() => {
     document.documentElement.style.colorScheme = resolved;
@@ -295,37 +428,53 @@ export function AppShell() {
         label: 'Profile',
       },
       {
-        id: 'settings',
-        label: 'Settings',
+        id: 'toggle-theme',
+        label: resolved === 'dark' ? t('header.switchToLight') : t('header.switchToDark'),
       },
     ];
+    if (effectiveRole === 'admin') {
+      items.push({
+        id: 'settings',
+        label: 'Settings',
+      });
+    }
     if (token) {
       items.push({
         id: 'sign-out',
-        label: 'Sign out',
+        label: t('header.signOut'),
         danger: true,
       });
     } else {
       items.push({
         id: 'open-login-page',
-        label: 'Sign in',
+        label: t('header.signIn'),
       });
     }
     return items;
-  }, [token]);
+  }, [token, resolved, effectiveRole, t]);
 
   const commandItems: CommandItem[] = useMemo(
     () => [
-      ...NAV_ITEMS.map((item) => ({
-        id: `nav:${item.path}`,
-        label: item.label,
-        group: item.section,
-        icon: item.icon,
-        keywords: item.keywords,
-      })),
+      ...visibleNavItems.map((item) => {
+        const sectionDef = NAV_SECTIONS.find((s) => s.id === item.section);
+        return {
+          id: `nav:${item.path}`,
+          label: t(item.labelKey),
+          group: sectionDef?.labelKey ? t(sectionDef.labelKey) : t('nav.home'),
+          icon: item.icon,
+          keywords: item.keywords,
+        };
+      }),
+      {
+        id: 'nav:/help',
+        label: t('nav.help'),
+        group: t('nav.help'),
+        icon: 'help',
+        keywords: ['help', 'glossary', 'scope', 'guides'],
+      },
       {
         id: 'action:toggle-theme',
-        label: `Switch to ${resolved === 'dark' ? 'Light' : 'Dark'} Theme`,
+        label: resolved === 'dark' ? t('header.switchToLight') : t('header.switchToDark'),
         group: 'Actions',
         icon: resolved === 'dark' ? 'sun' : 'moon',
         keywords: ['theme', 'dark', 'light', 'appearance'],
@@ -346,13 +495,13 @@ export function AppShell() {
       },
       {
         id: 'action:toggle-wallboard',
-        label: wallboardActive ? 'Exit NOC Wallboard' : 'Launch NOC Wallboard',
+        label: wallboardActive ? 'Exit Wallboard' : 'Launch Wallboard',
         group: 'Actions',
         icon: 'metrics',
         keywords: ['wallboard', 'noc', 'kiosk', 'rotate'],
       },
     ],
-    [resolved, wallboardActive],
+    [visibleNavItems, resolved, wallboardActive, t],
   );
 
   const handleCommandSelect = (item: CommandItem) => {
@@ -379,57 +528,64 @@ export function AppShell() {
         nextActive &&
         !WALLBOARD_ROUTES.includes(location.pathname as (typeof WALLBOARD_ROUTES)[number])
       ) {
-        navigate('/overview');
+        navigate('/home');
       }
     }
   };
 
   const renderNavSections = (collapsed: boolean, onNavigate?: () => void) => (
     <nav aria-label="Primary sections" {...stylex.props(shellStyles.railNav)}>
-      {NAV_SECTIONS.map((sectionName) => (
-        <div key={sectionName} {...stylex.props(shellStyles.railSection)}>
-          {!collapsed ? (
-            <p {...stylex.props(shellStyles.railSectionLabel)}>{sectionName}</p>
-          ) : null}
-          {NAV_ITEMS.filter((item) => item.section === sectionName).map((item) => {
-            const badgeCount =
-              item.id === 'incidents' ? openCount : item.id === 'alerts' ? firingCount : 0;
-            return (
-              <NavLink
-                key={item.id}
-                to={item.path}
-                title={item.label}
-                aria-label={collapsed ? item.label : undefined}
-                onClick={onNavigate}
-                {...({
-                  className: ({ isActive }: { isActive: boolean }) =>
-                    stylex.props(
-                      shellStyles.navItem,
-                      collapsed && shellStyles.navItemCollapsed,
-                      isActive && shellStyles.navItemActive,
-                    ).className,
-                })}
-              >
-                <span {...stylex.props(shellStyles.navItemLeft)}>
-                  <Icon name={item.icon} size={16} />
-                  {!collapsed ? (
-                    <span {...stylex.props(shellStyles.navItemLabel)}>{item.label}</span>
-                  ) : null}
-                </span>
-                {!collapsed && badgeCount > 0 ? (
-                  <span
-                    data-testid={`nav-badge-${item.id}`}
-                    aria-label={`${badgeCount}`}
-                    {...stylex.props(shellStyles.navBadge)}
-                  >
-                    {badgeCount}
+      {NAV_SECTIONS.map((section) => {
+        const sectionItems = visibleNavItems.filter((item) => item.section === section.id);
+        if (sectionItems.length === 0) {
+          return null;
+        }
+        return (
+          <div key={section.id} {...stylex.props(shellStyles.railSection)}>
+            {!collapsed && section.labelKey ? (
+              <p {...stylex.props(shellStyles.railSectionLabel)}>{t(section.labelKey)}</p>
+            ) : null}
+            {sectionItems.map((item) => {
+              const label = t(item.labelKey);
+              const badgeCount =
+                item.id === 'incidents' ? openCount : item.id === 'alerts' ? firingCount : 0;
+              return (
+                <NavLink
+                  key={item.id}
+                  to={item.path}
+                  title={label}
+                  aria-label={collapsed ? label : undefined}
+                  onClick={onNavigate}
+                  {...({
+                    className: ({ isActive }: { isActive: boolean }) =>
+                      stylex.props(
+                        shellStyles.navItem,
+                        collapsed && shellStyles.navItemCollapsed,
+                        isActive && shellStyles.navItemActive,
+                      ).className,
+                  })}
+                >
+                  <span {...stylex.props(shellStyles.navItemLeft)}>
+                    <Icon name={item.icon} size={16} />
+                    {!collapsed ? (
+                      <span {...stylex.props(shellStyles.navItemLabel)}>{label}</span>
+                    ) : null}
                   </span>
-                ) : null}
-              </NavLink>
-            );
-          })}
-        </div>
-      ))}
+                  {!collapsed && badgeCount > 0 ? (
+                    <span
+                      data-testid={`nav-badge-${item.id}`}
+                      aria-label={`${badgeCount}`}
+                      {...stylex.props(shellStyles.navBadge)}
+                    >
+                      {badgeCount}
+                    </span>
+                  ) : null}
+                </NavLink>
+              );
+            })}
+          </div>
+        );
+      })}
     </nav>
   );
 
@@ -459,9 +615,15 @@ export function AppShell() {
             {...stylex.props(shellStyles.wallboardHud)}
           >
             <span {...stylex.props(shellStyles.wallboardHudBadge)}>
-              {WALLBOARD_ROUTE_LABELS[
+              {WALLBOARD_ROUTE_LABEL_KEYS[
                 location.pathname as (typeof WALLBOARD_ROUTES)[number]
-              ] ?? 'NOC Wallboard'}
+              ]
+                ? t(
+                    WALLBOARD_ROUTE_LABEL_KEYS[
+                      location.pathname as (typeof WALLBOARD_ROUTES)[number]
+                    ],
+                  )
+                : t('common.wallboard')}
             </span>
             <button
               type="button"
@@ -509,10 +671,10 @@ export function AppShell() {
           >
             <div {...stylex.props(shellStyles.railTop)}>
               <div {...stylex.props(shellStyles.railBrandRow)}>
-                <NavLink to="/metrics" {...stylex.props(shellStyles.railBrandLink)}>
+                <NavLink to="/home" {...stylex.props(shellStyles.railBrandLink)}>
                   <HummingbirdLogo size={26} />
                   {!railCollapsed ? (
-                    <span {...stylex.props(shellStyles.railBrandText)}>Hummingbird</span>
+                    <span {...stylex.props(shellStyles.railBrandText)}>{BRAND_CONFIG.name}</span>
                   ) : null}
                 </NavLink>
               </div>
@@ -521,6 +683,27 @@ export function AppShell() {
             </div>
 
             <div {...stylex.props(shellStyles.railBottom)}>
+              <NavLink
+                to="/help"
+                title={t('nav.help')}
+                aria-label={railCollapsed ? t('nav.help') : undefined}
+                {...({
+                  className: ({ isActive }: { isActive: boolean }) =>
+                    stylex.props(
+                      shellStyles.navItem,
+                      railCollapsed && shellStyles.navItemCollapsed,
+                      isActive && shellStyles.navItemActive,
+                    ).className,
+                })}
+              >
+                <span {...stylex.props(shellStyles.navItemLeft)}>
+                  <Icon name="help" size={16} />
+                  {!railCollapsed ? (
+                    <span {...stylex.props(shellStyles.navItemLabel)}>{t('nav.help')}</span>
+                  ) : null}
+                </span>
+              </NavLink>
+
               {!railCollapsed ? (
                 <>
                   <div {...stylex.props(shellStyles.railCard)}>
@@ -579,23 +762,27 @@ export function AppShell() {
                 </button>
 
                 <div {...stylex.props(shellStyles.brandWrap)}>
-                  <HummingbirdLogo size={22} />
-                  <h1 {...stylex.props(shellStyles.brandTitle)}>Hummingbird</h1>
+                  <NavLink to="/home" {...stylex.props(shellStyles.brandLink)}>
+                    <HummingbirdLogo size={22} />
+                    <h1 {...stylex.props(shellStyles.brandTitle)}>{BRAND_CONFIG.name}</h1>
+                  </NavLink>
                 </div>
 
-                <PopoverMenu
-                  triggerAriaLabel="Switch tenant workspace"
-                  triggerLabel={
-                    <span {...stylex.props(shellStyles.popoverTriggerContent)}>
-                      <Icon name="tenant" size={14} />
-                      <span {...stylex.props(shellStyles.tenantLabelText)}>
-                        {activeTenant?.name ?? activeTenantId}
+                {tenants.length > 1 ? (
+                  <PopoverMenu
+                    triggerAriaLabel={t('header.workspaceSwitcherLabel')}
+                    triggerLabel={
+                      <span {...stylex.props(shellStyles.popoverTriggerContent)}>
+                        <Icon name="tenant" size={14} />
+                        <span {...stylex.props(shellStyles.tenantLabelText)}>
+                          {activeTenant?.name ?? activeTenantId}
+                        </span>
                       </span>
-                    </span>
-                  }
-                  items={tenantMenuItems}
-                  onSelect={(item) => dispatch(setActiveTenantId(item.id))}
-                />
+                    }
+                    items={tenantMenuItems}
+                    onSelect={(item) => dispatch(setActiveTenantId(item.id))}
+                  />
+                ) : null}
               </div>
 
               <div {...stylex.props(shellStyles.controls)}>
@@ -605,40 +792,32 @@ export function AppShell() {
                   {...stylex.props(shellStyles.cmdTrigger)}
                 >
                   <Icon name="search" size={14} />
-                  <span {...stylex.props(shellStyles.hideOnMobile)}>Search / Jump (Ctrl+K)</span>
+                  <span {...stylex.props(shellStyles.hideOnMobile)}>{t('header.searchLabel')} (Ctrl+K)</span>
                   <span {...stylex.props(shellStyles.kbdBadge)}>Ctrl+K</span>
                 </button>
 
-                <button
-                  type="button"
-                  aria-label="Toggle theme"
-                  title={`Switch to ${resolved === 'dark' ? 'light' : 'dark'} theme`}
-                  onClick={() => dispatch(setThemeMode(resolved === 'dark' ? 'light' : 'dark'))}
-                  {...stylex.props(shellStyles.themeToggleBtn)}
-                >
-                  <span key={resolved} {...stylex.props(shellStyles.themeIconWrap)}>
-                    <Icon name={resolved === 'dark' ? 'sun' : 'moon'} size={16} />
-                  </span>
-                </button>
+                <PopoverMenu
+                  align="right"
+                  triggerAriaLabel={t('header.notificationsLabel')}
+                  triggerLabel={<Icon name="bell" size={16} />}
+                  items={[
+                    {
+                      id: 'empty',
+                      label: t('header.notificationsEmpty'),
+                      disabled: true,
+                    },
+                  ]}
+                  onSelect={() => {}}
+                />
 
-                <button
-                  type="button"
-                  aria-label="NOC Wallboard"
-                  onClick={() => {
-                    dispatch(setWallboardActive(true));
-                    if (
-                      !WALLBOARD_ROUTES.includes(
-                        location.pathname as (typeof WALLBOARD_ROUTES)[number],
-                      )
-                    ) {
-                      navigate('/overview');
-                    }
-                  }}
-                  {...stylex.props(shellStyles.wallboardToggleBtn)}
+                <NavLink
+                  to="/help"
+                  aria-label={t('header.helpLabel')}
+                  title={t('header.helpLabel')}
+                  {...stylex.props(shellStyles.headerIconBtn)}
                 >
-                  <Icon name="metrics" size={14} />
-                  <span {...stylex.props(shellStyles.hideOnMobile)}>NOC Wallboard</span>
-                </button>
+                  <Icon name="help" size={16} />
+                </NavLink>
 
                 <PopoverMenu
                   align="right"
@@ -678,8 +857,10 @@ export function AppShell() {
                   onSelect={(item) => {
                     if (item.id === 'profile') {
                       dispatch(setSignInModalOpen(true));
+                    } else if (item.id === 'toggle-theme') {
+                      dispatch(setThemeMode(resolved === 'dark' ? 'light' : 'dark'));
                     } else if (item.id === 'settings') {
-                      navigate('/admin');
+                      navigate('/admin/settings');
                     } else if (item.id === 'open-login-page') {
                       navigate('/login');
                     } else if (item.id === 'sign-out') {

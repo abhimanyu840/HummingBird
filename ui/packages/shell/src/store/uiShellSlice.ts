@@ -1,10 +1,24 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
 export type MfeRoute =
-  | 'overview'
+  | 'home'
+  | 'servers'
+  | 'service-map'
   | 'metrics'
-  | 'hosts'
   | 'logs'
+  | 'problems'
+  | 'alert-rules'
+  | 'dashboards'
+  | 'reports'
+  | 'slos'
+  | 'integrations'
+  | 'admin-users'
+  | 'admin-privacy'
+  | 'admin-audit'
+  | 'admin-settings'
+  | 'help'
+  | 'overview'
+  | 'hosts'
   | 'alerts'
   | 'incidents'
   | 'topology'
@@ -152,21 +166,41 @@ export function resolveTheme(mode: ThemeMode, systemTheme: ResolvedTheme): Resol
 }
 
 export function routeFromHash(hash: string): MfeRoute {
-  const cleaned = hash.replace(/^#\/?/, '').split('?')[0];
-  if (
-    cleaned === 'overview' ||
-    cleaned === 'metrics' ||
-    cleaned === 'hosts' ||
-    cleaned === 'logs' ||
-    cleaned === 'alerts' ||
-    cleaned === 'incidents' ||
-    cleaned === 'topology' ||
-    cleaned === 'admin' ||
-    cleaned === 'connections'
-  ) {
-    return cleaned;
+  const cleaned = hash.replace(/^#?\/?/, '').split('?')[0].replace(/\/+$/, '');
+  if (cleaned === 'help' || cleaned.startsWith('help/')) {
+    return 'help';
   }
-  return 'metrics';
+  switch (cleaned) {
+    case 'home':
+    case 'servers':
+    case 'service-map':
+    case 'metrics':
+    case 'logs':
+    case 'problems':
+    case 'alert-rules':
+    case 'dashboards':
+    case 'reports':
+    case 'slos':
+    case 'integrations':
+    case 'overview':
+    case 'hosts':
+    case 'alerts':
+    case 'incidents':
+    case 'topology':
+    case 'admin':
+    case 'connections':
+      return cleaned;
+    case 'admin/users':
+      return 'admin-users';
+    case 'admin/privacy':
+      return 'admin-privacy';
+    case 'admin/audit':
+      return 'admin-audit';
+    case 'admin/settings':
+      return 'admin-settings';
+    default:
+      return 'home';
+  }
 }
 
 export interface UiShellState {
@@ -188,7 +222,7 @@ export interface UiShellState {
 const initialThemeMode = loadStoredThemeMode();
 
 const initialState: UiShellState = {
-  route: typeof window !== 'undefined' ? routeFromHash(window.location.hash) : 'metrics',
+  route: typeof window !== 'undefined' ? routeFromHash(window.location.hash) : 'home',
   themeMode: initialThemeMode,
   systemTheme: detectSystemTheme(),
   selectedHostId: 'dev-host-01',

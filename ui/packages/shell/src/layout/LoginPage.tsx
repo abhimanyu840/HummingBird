@@ -11,6 +11,8 @@ import {
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import { DEFAULT_DEV_TOKEN, setAuthSession, setSignInModalOpen } from '../store/authSlice';
 import { useAppDispatch, useAppSelector } from '../store/store';
+import { BRAND_CONFIG } from '../config/brand';
+import { useI18n } from '../i18n';
 import {
   addLdapServer,
   resolveTheme,
@@ -457,6 +459,7 @@ const styles = stylex.create({
 export function LoginPage() {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
+  const { t } = useI18n();
   const baseId = useId();
   const currentToken = useAppSelector((s) => s.auth.token);
   const themeMode = useAppSelector((s) => s.uiShell.themeMode);
@@ -657,7 +660,7 @@ export function LoginPage() {
             <span {...stylex.props(styles.heroHighlight)}>infrastructure.</span>
           </h1>
           <p {...stylex.props(styles.heroSubtitle)}>
-            Unified observability. Verifiable intelligence. Built for enterprise environments.
+            {BRAND_CONFIG.tagline}
           </p>
 
           <div {...stylex.props(styles.statGrid)}>
@@ -667,7 +670,7 @@ export function LoginPage() {
               </span>
               <div>
                 <div {...stylex.props(styles.statLabel)}>Unified telemetry</div>
-                <div {...stylex.props(styles.statLabel)}>Host &amp; agentless</div>
+                <div {...stylex.props(styles.statLabel)}>{t('login.unifiedTelemetrySub')}</div>
               </div>
             </div>
 
@@ -676,8 +679,8 @@ export function LoginPage() {
                 <Icon name="metrics" size={18} />
               </span>
               <div>
-                <div {...stylex.props(styles.statLabel)}>Deterministic RCA</div>
-                <div {...stylex.props(styles.statLabel)}>Topology-first</div>
+                <div {...stylex.props(styles.statLabel)}>{t('login.rcaTitle')}</div>
+                <div {...stylex.props(styles.statLabel)}>{t('login.rcaSub')}</div>
               </div>
             </div>
 

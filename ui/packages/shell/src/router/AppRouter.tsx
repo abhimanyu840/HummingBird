@@ -1,14 +1,28 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router';
 import {
   CardListSkeleton,
   ChartSkeleton,
+  ErrorPanel,
   TableSkeleton,
   ViewSkeleton,
 } from '@hummingbird/design-system';
+import { useAppSelector } from '../store/store';
 
 const LoginPage = lazy(() =>
   import('../layout/LoginPage').then((m) => ({ default: m.LoginPage })),
+);
+const HelpPage = lazy(() =>
+  import('../layout/HelpPage').then((m) => ({ default: m.HelpPage })),
+);
+const DashboardsView = lazy(() =>
+  import('../layout/ReportViews').then((m) => ({ default: m.DashboardsView })),
+);
+const ReportsView = lazy(() =>
+  import('../layout/ReportViews').then((m) => ({ default: m.ReportsView })),
+);
+const ServiceHealthSlosView = lazy(() =>
+  import('../layout/ReportViews').then((m) => ({ default: m.ServiceHealthSlosView })),
 );
 
 const MetricsView = lazy(() =>
@@ -39,9 +53,57 @@ const OverviewView = lazy(() =>
   import('@hummingbird/mfe-overview').then((m) => ({ default: m.OverviewView })),
 );
 
+function RoleGuard({
+  allowedRoles,
+  children,
+}: {
+  allowedRoles: ReadonlyArray<string>;
+  children: ReactNode;
+}) {
+  const role = useAppSelector((s) => s.auth.role);
+  if (!allowedRoles.includes(role)) {
+    return (
+      <ErrorPanel
+        error={{
+          message: 'You do not have permission to view this page.',
+          status: 403,
+          causeClass: 'permission',
+        }}
+        title="Access restricted"
+      />
+    );
+  }
+  return <>{children}</>;
+}
+
 export function AppRouter() {
   return (
     <Routes>
+      {/* Primary U1 Routes */}
+      <Route
+        path="/home"
+        element={
+          <Suspense fallback={<CardListSkeleton cards={4} label="Loading home" />}>
+            <OverviewView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/servers"
+        element={
+          <Suspense fallback={<TableSkeleton rows={6} label="Loading servers and devices" />}>
+            <HostInventoryView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/service-map"
+        element={
+          <Suspense fallback={<ChartSkeleton />}>
+            <TopologyView />
+          </Suspense>
+        }
+      />
       <Route
         path="/metrics"
         element={
@@ -51,23 +113,23 @@ export function AppRouter() {
         }
       />
       <Route
-        path="/hosts"
-        element={
-          <Suspense fallback={<TableSkeleton rows={6} label="Loading host inventory" />}>
-            <HostInventoryView />
-          </Suspense>
-        }
-      />
-      <Route
         path="/logs"
         element={
-          <Suspense fallback={<TableSkeleton rows={8} label="Loading log explorer" />}>
+          <Suspense fallback={<TableSkeleton rows={8} label="Loading logs" />}>
             <LogExplorerView />
           </Suspense>
         }
       />
       <Route
-        path="/alerts"
+        path="/problems"
+        element={
+          <Suspense fallback={<CardListSkeleton cards={4} label="Loading problems" />}>
+            <IncidentListView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/alert-rules"
         element={
           <Suspense fallback={<CardListSkeleton cards={4} label="Loading alert rules" />}>
             <AlertRuleBuilderView />
@@ -75,29 +137,117 @@ export function AppRouter() {
         }
       />
       <Route
-        path="/incidents"
+        path="/dashboards"
         element={
-          <Suspense fallback={<CardListSkeleton cards={4} label="Loading incidents" />}>
-            <IncidentListView />
+          <Suspense fallback={<ViewSkeleton />}>
+            <DashboardsView />
           </Suspense>
         }
       />
       <Route
-        path="/topology"
+        path="/reports"
         element={
-          <Suspense fallback={<ChartSkeleton />}>
-            <TopologyView />
+          <Suspense fallback={<ViewSkeleton />}>
+            <ReportsView />
           </Suspense>
         }
       />
       <Route
-        path="/admin"
+        path="/slos"
         element={
-          <Suspense fallback={<CardListSkeleton cards={4} label="Loading admin governance" />}>
-            <AdminView />
+          <Suspense fallback={<ViewSkeleton />}>
+            <ServiceHealthSlosView />
           </Suspense>
         }
       />
+      <Route
+        path="/integrations"
+        element={
+          <RoleGuard allowedRoles={['operator', 'admin']}>
+            <Suspense fallback={<CardListSkeleton cards={4} label="Loading integrations" />}>
+              <ConnectionsHubView />
+            </Suspense>
+          </RoleGuard>
+        }
+      />
+
+      {/* Admin Sub-routes */}
+      <Route
+        path="/admin/users"
+        element={
+          <RoleGuard allowedRoles={['admin']}>
+            <Suspense fallback={<CardListSkeleton cards={4} label="Loading users and access" />}>
+              <AdminView />
+            </Suspense>
+          </RoleGuard>
+        }
+      />
+      <Route
+        path="/admin/privacy"
+        element={
+          <RoleGuard allowedRoles={['admin']}>
+            <Suspense fallback={<CardListSkeleton cards={4} label="Loading data and privacy" />}>
+              <AdminView />
+            </Suspense>
+          </RoleGuard>
+        }
+      />
+      <Route
+        path="/admin/audit"
+        element={
+          <RoleGuard allowedRoles={['admin', 'auditor']}>
+            <Suspense fallback={<CardListSkeleton cards={4} label="Loading audit log" />}>
+              <AdminView />
+            </Suspense>
+          </RoleGuard>
+        }
+      />
+      <Route
+        path="/admin/settings"
+        element={
+          <RoleGuard allowedRoles={['admin']}>
+            <Suspense fallback={<CardListSkeleton cards={4} label="Loading settings and license" />}>
+              <AdminView />
+            </Suspense>
+          </RoleGuard>
+        }
+      />
+
+      {/* Help Routes */}
+      <Route
+        path="/help"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <HelpPage initialSection="glossary" />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/help/glossary"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <HelpPage initialSection="glossary" />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/help/scope"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <HelpPage initialSection="scope" />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/help/guides"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <HelpPage initialSection="guides" />
+          </Suspense>
+        }
+      />
+
+      {/* Auth Route */}
       <Route
         path="/login"
         element={
@@ -106,23 +256,18 @@ export function AppRouter() {
           </Suspense>
         }
       />
-      <Route
-        path="/overview"
-        element={
-          <Suspense fallback={<CardListSkeleton cards={4} label="Loading command center" />}>
-            <OverviewView />
-          </Suspense>
-        }
-      />
-      <Route
-        path="/connections"
-        element={
-          <Suspense fallback={<CardListSkeleton cards={4} label="Loading integrations hub" />}>
-            <ConnectionsHubView />
-          </Suspense>
-        }
-      />
-      <Route path="*" element={<Navigate to="/metrics" replace />} />
+
+      {/* Legacy Hash Redirects */}
+      <Route path="/overview" element={<Navigate to="/home" replace />} />
+      <Route path="/hosts" element={<Navigate to="/servers" replace />} />
+      <Route path="/topology" element={<Navigate to="/service-map" replace />} />
+      <Route path="/incidents" element={<Navigate to="/problems" replace />} />
+      <Route path="/alerts" element={<Navigate to="/alert-rules" replace />} />
+      <Route path="/connections" element={<Navigate to="/integrations" replace />} />
+      <Route path="/admin" element={<Navigate to="/admin/users" replace />} />
+
+      {/* Fallback */}
+      <Route path="*" element={<Navigate to="/home" replace />} />
     </Routes>
   );
 }

@@ -422,6 +422,13 @@ export const shellStyles = stylex.create({
       display: 'flex',
     },
   },
+  brandLink: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '8px',
+    textDecoration: 'none',
+    color: tokens.textPrimary,
+  },
   brandTitle: {
     marginTop: 0,
     marginRight: 0,
@@ -491,6 +498,34 @@ export const shellStyles = stylex.create({
     maxWidth: '180px',
     '@media (max-width: 640px)': {
       maxWidth: '110px',
+    },
+  },
+  headerIconBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '34px',
+    height: '34px',
+    borderRadius: tokens.radiusSm,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: tokens.borderStrong,
+    backgroundColor: tokens.bgSurfaceElevated,
+    color: tokens.textPrimary,
+    cursor: 'pointer',
+    textDecoration: 'none',
+    transitionProperty: 'background-color, border-color, color',
+    transitionDuration: '160ms',
+    transitionTimingFunction: 'ease-out',
+    ':hover': {
+      backgroundColor: tokens.bgSurfaceHover,
+      borderColor: tokens.accentPrimary,
+    },
+    ':focus-visible': {
+      outlineWidth: '2px',
+      outlineStyle: 'solid',
+      outlineColor: tokens.accentPrimary,
+      outlineOffset: '2px',
     },
   },
   themeToggleBtn: {
