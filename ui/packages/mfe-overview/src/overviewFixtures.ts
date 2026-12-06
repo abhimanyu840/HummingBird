@@ -1,26 +1,26 @@
 import type { OverviewResponse } from '@hummingbird/shell';
+import type { AttentionItem, RecentChangeItem } from './homeApi';
 
-export interface FleetClusterNode {
-  id: string;
-  name: string;
-  region: string;
-  hosts: number;
-  agentHosts: number;
-  agentlessHosts: number;
-  metricsPerSec: number;
-  openIncidents: number;
-  health: 'healthy' | 'degraded' | 'critical';
-  cpuPct: number;
-  memoryPct: number;
+export interface DemoHostsSummary {
+  online: number;
+  stale: number;
+  offline: number;
+  agent: number;
+  agentless: number;
+  latestSeenAt: string;
 }
 
 export const DEMO_OVERVIEW: OverviewResponse = {
   tenant_id: 'default',
   active_hosts: 1248,
+  online_hosts: 1239,
+  stale_hosts: 6,
+  offline_hosts: 3,
   agent_hosts: 892,
   agentless_hosts: 356,
   metrics_per_sec: 48620,
   open_incidents: 3,
+  firing_rules: 7,
   alerts_total: 142,
   noise_reduction_ratio: 0.94,
   data_sources: [
@@ -97,137 +97,93 @@ export const DEMO_OVERVIEW: OverviewResponse = {
   },
 };
 
-export const DEMO_FLEET_CLUSTERS: FleetClusterNode[] = [
+export const DEMO_HOSTS_SUMMARY: DemoHostsSummary = {
+  online: 1239,
+  stale: 6,
+  offline: 3,
+  agent: 892,
+  agentless: 356,
+  latestSeenAt: '2026-12-06T07:20:00Z',
+};
+
+export const DEMO_ATTENTION_ITEMS: AttentionItem[] = [
   {
-    id: 'rack-prod-us-east',
-    name: 'prod-us-east-01',
-    region: 'us-east-1',
-    hosts: 340,
-    agentHosts: 264,
-    agentlessHosts: 76,
-    metricsPerSec: 14200,
-    openIncidents: 0,
-    health: 'healthy',
-    cpuPct: 48.2,
-    memoryPct: 61.4,
+    id: 'incident:inc-demo-101',
+    kind: 'incident',
+    severity: 'critical',
+    title: 'Checkout database connection pool exhausted',
+    impact: 'payments-api · db-prod-02',
+    since: '2026-12-06T07:14:00Z',
+    href: '#/problems?id=inc-demo-101',
+    incidentId: 'inc-demo-101',
+    status: 'open',
   },
   {
-    id: 'rack-prod-eu-west',
-    name: 'prod-eu-west-01',
-    region: 'eu-west-1',
-    hosts: 280,
-    agentHosts: 210,
-    agentlessHosts: 70,
-    metricsPerSec: 11850,
-    openIncidents: 1,
-    health: 'degraded',
-    cpuPct: 74.6,
-    memoryPct: 79.1,
+    id: 'host:edge-gw-09',
+    kind: 'host',
+    severity: 'critical',
+    title: 'edge-gw-09 is offline',
+    impact: 'Source: agent',
+    since: '2026-12-06T07:11:00Z',
+    href: '#/servers?host=edge-gw-09',
+    status: 'offline',
   },
   {
-    id: 'rack-core-payments',
-    name: 'core-payments-02',
-    region: 'us-east-2',
-    hosts: 196,
-    agentHosts: 148,
-    agentlessHosts: 48,
-    metricsPerSec: 9420,
-    openIncidents: 2,
-    health: 'critical',
-    cpuPct: 91.3,
-    memoryPct: 86.8,
+    id: 'incident:inc-demo-102',
+    kind: 'incident',
+    severity: 'warning',
+    title: 'Kafka consumer lag above 5,000 messages',
+    impact: 'telemetry-ingest · kafka-01',
+    since: '2026-12-06T07:05:00Z',
+    href: '#/problems?id=inc-demo-102',
+    incidentId: 'inc-demo-102',
+    status: 'open',
   },
   {
-    id: 'rack-edge-ap-south',
-    name: 'edge-ap-south-01',
-    region: 'ap-south-1',
-    hosts: 164,
-    agentHosts: 112,
-    agentlessHosts: 52,
-    metricsPerSec: 5910,
-    openIncidents: 0,
-    health: 'healthy',
-    cpuPct: 42.7,
-    memoryPct: 54.0,
+    id: 'source:ds-kf-01',
+    kind: 'source',
+    severity: 'warning',
+    title: 'Kafka KRaft Ingestion Bus (degraded)',
+    impact: 'kafka · 18.7 ms',
+    since: '2026-12-06T07:20:00Z',
+    href: '#/integrations',
+    status: 'degraded',
   },
   {
-    id: 'rack-ai-inference',
-    name: 'ai-inference-01',
-    region: 'on-prem-dc1',
-    hosts: 148,
-    agentHosts: 98,
-    agentlessHosts: 50,
-    metricsPerSec: 4480,
-    openIncidents: 0,
-    health: 'healthy',
-    cpuPct: 63.5,
-    memoryPct: 71.2,
-  },
-  {
-    id: 'rack-cmdb-bridge',
-    name: 'cmdb-bridge-01',
-    region: 'on-prem-dc2',
-    hosts: 120,
-    agentHosts: 60,
-    agentlessHosts: 60,
-    metricsPerSec: 2760,
-    openIncidents: 0,
-    health: 'healthy',
-    cpuPct: 35.1,
-    memoryPct: 49.5,
+    id: 'connector:conn-me-01',
+    kind: 'connector',
+    severity: 'warning',
+    title: 'ManageEngine OpManager (degraded)',
+    impact: 'manageengine connector',
+    since: '2026-12-06T07:12:00Z',
+    href: '#/integrations',
+    status: 'degraded',
   },
 ];
 
-const CLUSTER_TEMPLATES: Array<{ id: string; name: string; region: string; weight: number }> = [
-  { id: 'rack-01', name: 'core-compute-01', region: 'dc-primary', weight: 0.28 },
-  { id: 'rack-02', name: 'edge-ingress-02', region: 'dc-edge', weight: 0.22 },
-  { id: 'rack-03', name: 'payments-mesh-03', region: 'dc-primary', weight: 0.17 },
-  { id: 'rack-04', name: 'telemetry-bus-04', region: 'dc-west', weight: 0.13 },
-  { id: 'rack-05', name: 'ai-inference-05', region: 'dc-airgap', weight: 0.11 },
-  { id: 'rack-06', name: 'cmdb-collectors-06', region: 'dc-east', weight: 0.09 },
+export const DEMO_RECENT_CHANGES: RecentChangeItem[] = [
+  {
+    id: 'demo-chg-1',
+    actor: 'ops@example.local',
+    action: 'updated alert rule',
+    resourceType: 'alert_rule',
+    resourceId: 'high-db-connections',
+    createdAt: '2026-12-06T07:10:00Z',
+  },
+  {
+    id: 'demo-chg-2',
+    actor: 'system',
+    action: 'enrolled host',
+    resourceType: 'host',
+    resourceId: 'app-node-44',
+    createdAt: '2026-12-06T06:52:00Z',
+  },
+  {
+    id: 'demo-chg-3',
+    actor: 'admin@example.local',
+    action: 'synced connector',
+    resourceType: 'connector',
+    resourceId: 'ServiceNow CMDB',
+    createdAt: '2026-12-06T06:30:00Z',
+  },
 ];
-
-export function deriveFleetClusters(overview: OverviewResponse): FleetClusterNode[] {
-  if (
-    overview.tenant_id === DEMO_OVERVIEW.tenant_id &&
-    overview.active_hosts === DEMO_OVERVIEW.active_hosts &&
-    overview.metrics_per_sec === DEMO_OVERVIEW.metrics_per_sec
-  ) {
-    return DEMO_FLEET_CLUSTERS;
-  }
-
-  const totalHosts = Math.max(overview.active_hosts, 0);
-  const totalAgent = Math.max(overview.agent_hosts, 0);
-  const totalAgentless = Math.max(overview.agentless_hosts, 0);
-  const totalMetrics = Math.max(overview.metrics_per_sec, 0);
-  const totalIncidents = Math.max(overview.open_incidents, 0);
-
-  return CLUSTER_TEMPLATES.map((tpl, idx) => {
-    const hosts = totalHosts > 0 ? Math.max(1, Math.round(totalHosts * tpl.weight)) : 0;
-    const agentHosts = totalAgent > 0 ? Math.round(totalAgent * tpl.weight) : 0;
-    const agentlessHosts = totalAgentless > 0 ? Math.round(totalAgentless * tpl.weight) : 0;
-    const metricsPerSec = Math.round(totalMetrics * tpl.weight);
-    const openIncidents =
-      totalIncidents > 0 && idx < totalIncidents ? (idx === 0 ? Math.ceil(totalIncidents / 2) : 1) : 0;
-    const health: FleetClusterNode['health'] =
-      openIncidents >= 2 || (idx === 0 && totalIncidents >= 2)
-        ? 'critical'
-        : openIncidents >= 1
-          ? 'degraded'
-          : 'healthy';
-
-    return {
-      id: tpl.id,
-      name: tpl.name,
-      region: tpl.region,
-      hosts,
-      agentHosts,
-      agentlessHosts,
-      metricsPerSec,
-      openIncidents,
-      health,
-      cpuPct: health === 'critical' ? 88.4 : health === 'degraded' ? 72.1 : 44.0 + idx * 3.5,
-      memoryPct: health === 'critical' ? 84.2 : health === 'degraded' ? 76.5 : 52.0 + idx * 2.8,
-    };
-  });
-}

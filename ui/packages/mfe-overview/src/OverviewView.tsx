@@ -1,12 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Badge,
   Button,
   Card,
   CardListSkeleton,
-  ChartSkeleton,
-  Drawer,
   EmptyState,
   ErrorPanel,
   FreshnessBadge,
@@ -20,9 +18,7 @@ import {
   dismissChecklist,
   fetchOverview,
   openHelpDrawer,
-  resolveTheme,
   serializeApiError,
-  setRoute,
   setWallboardActive,
   useAlertSummary,
   useAppDispatch,
@@ -37,20 +33,12 @@ import {
 import { SetupChecklistCard } from './components/SetupChecklistCard';
 import { WelcomeCard } from './components/WelcomeCard';
 import { overviewStyles } from './overview.stylex';
-import {
-  DEMO_OVERVIEW,
-  deriveFleetClusters,
-  type FleetClusterNode,
-} from './overviewFixtures';
+import { DEMO_OVERVIEW } from './overviewFixtures';
 
-const BabylonFleetTwin = lazy(() =>
-  import('./BabylonFleetTwin').then((m) => ({ default: m.BabylonFleetTwin })),
-);
-
-function statusTone(status: SubsystemStatus | FleetClusterNode['health']): StatusPillTone {
+function statusTone(status: SubsystemStatus): StatusPillTone {
   if (status === 'healthy') return 'ok';
   if (status === 'degraded') return 'warn';
-  if (status === 'critical' || status === 'error') return 'crit';
+  if (status === 'error') return 'crit';
   return 'neutral';
 }
 
@@ -61,11 +49,8 @@ export function OverviewView() {
   const role = useAppSelector((s) => s.auth.role);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
-  const themeMode = useAppSelector((s) => s.uiShell.themeMode);
-  const systemTheme = useAppSelector((s) => s.uiShell.systemTheme);
   const welcomeDismissed = useAppSelector((s) => s.uiShell.welcomeDismissed);
   const checklistDismissed = useAppSelector((s) => s.uiShell.checklistDismissed);
-  const resolvedTheme = resolveTheme(themeMode, systemTheme);
 
   const fleetSummary = useFleetSummary();
   const problemSummary = useProblemSummary();
@@ -77,7 +62,6 @@ export function OverviewView() {
   const [loading, setLoading] = useState<boolean>(dataMode !== 'demo');
   const [error, setError] = useState<SerializedApiError | string | null>(null);
   const [lastFetchedAt, setLastFetchedAt] = useState<number | null>(null);
-  const [selectedCluster, setSelectedCluster] = useState<FleetClusterNode | null>(null);
 
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
@@ -90,7 +74,6 @@ export function OverviewView() {
         setLoading(false);
         setError(null);
         setLastFetchedAt(null);
-        setSelectedCluster(null);
         return;
       }
 
@@ -122,7 +105,6 @@ export function OverviewView() {
     if (dataMode === 'live' && prevMode === 'demo') {
       setOverview(null);
       setLastFetchedAt(null);
-      setSelectedCluster(null);
     }
 
     const controller = new AbortController();
@@ -132,19 +114,8 @@ export function OverviewView() {
     };
   }, [dataMode, activeTenantId, reload]);
 
-  const clusters = useMemo(
-    () => (overview ? deriveFleetClusters(overview) : []),
-    [overview],
-  );
-
   const handleLaunchWallboard = () => {
     dispatch(setWallboardActive(true));
-  };
-
-  const handleViewHosts = () => {
-    setSelectedCluster(null);
-    dispatch(setRoute('hosts'));
-    window.location.hash = '#/hosts';
   };
 
   if (loading && !overview) {
@@ -374,29 +345,6 @@ export function OverviewView() {
         />
       </div>
 
-      <Card>
-        <div {...stylex.props(overviewStyles.twinCard)}>
-          <div {...stylex.props(overviewStyles.twinHeader)}>
-            <div {...stylex.props(overviewStyles.titleGroup)}>
-              <h3 {...stylex.props(overviewStyles.sectionTitle)}>Fleet Cluster Twin</h3>
-              <p {...stylex.props(overviewStyles.subtitle)}>
-                Interactive 3D rack health across {clusters.length} fleet clusters · click a rack to
-                inspect
-              </p>
-            </div>
-            <Badge tone="neutral">{clusters.length} Clusters</Badge>
-          </div>
-          <Suspense fallback={<ChartSkeleton />}>
-            <BabylonFleetTwin
-              clusters={clusters}
-              theme={resolvedTheme}
-              selectedClusterId={selectedCluster?.id ?? null}
-              onSelectCluster={setSelectedCluster}
-            />
-          </Suspense>
-        </div>
-      </Card>
-
       <div {...stylex.props(overviewStyles.panelGrid)}>
         <Card>
           <div {...stylex.props(overviewStyles.panelBody)}>
@@ -465,70 +413,6 @@ export function OverviewView() {
           </div>
         </Card>
       </div>
-
-      <Drawer
-        open={Boolean(selectedCluster)}
-        onClose={() => setSelectedCluster(null)}
-        title={selectedCluster ? selectedCluster.name : 'Cluster Inspector'}
-        description={selectedCluster ? `Region: ${selectedCluster.region}` : undefined}
-      >
-        {selectedCluster && (
-          <div>
-            <ul {...stylex.props(overviewStyles.drawerMeta)}>
-              <li {...stylex.props(overviewStyles.metaRow)}>
-                <span {...stylex.props(overviewStyles.metaKey)}>Health</span>
-                <span {...stylex.props(overviewStyles.metaVal)}>
-                  <StatusPill
-                    tone={statusTone(selectedCluster.health)}
-                    label={selectedCluster.health}
-                  />
-                </span>
-              </li>
-              <li {...stylex.props(overviewStyles.metaRow)}>
-                <span {...stylex.props(overviewStyles.metaKey)}>Region</span>
-                <span {...stylex.props(overviewStyles.metaVal)}>{selectedCluster.region}</span>
-              </li>
-              <li {...stylex.props(overviewStyles.metaRow)}>
-                <span {...stylex.props(overviewStyles.metaKey)}>Active Hosts</span>
-                <span {...stylex.props(overviewStyles.metaVal)}>
-                  {selectedCluster.hosts.toLocaleString()} ({selectedCluster.agentHosts} agent /{' '}
-                  {selectedCluster.agentlessHosts} remote monitoring)
-                </span>
-              </li>
-              <li {...stylex.props(overviewStyles.metaRow)}>
-                <span {...stylex.props(overviewStyles.metaKey)}>Metrics / sec</span>
-                <span {...stylex.props(overviewStyles.metaVal)}>
-                  {selectedCluster.metricsPerSec.toLocaleString()}
-                </span>
-              </li>
-              <li {...stylex.props(overviewStyles.metaRow)}>
-                <span {...stylex.props(overviewStyles.metaKey)}>Open Incidents</span>
-                <span {...stylex.props(overviewStyles.metaVal)}>
-                  {selectedCluster.openIncidents}
-                </span>
-              </li>
-              <li {...stylex.props(overviewStyles.metaRow)}>
-                <span {...stylex.props(overviewStyles.metaKey)}>CPU / Memory</span>
-                <span {...stylex.props(overviewStyles.metaVal)}>
-                  {selectedCluster.cpuPct.toFixed(1)}% / {selectedCluster.memoryPct.toFixed(1)}%
-                </span>
-              </li>
-            </ul>
-            <div {...stylex.props(overviewStyles.drawerActions)}>
-              <Button type="button" variant="primary" onClick={handleViewHosts}>
-                View {t('nav.servers')}
-              </Button>
-              <Button
-                type="button"
-                variant="secondary"
-                onClick={() => setSelectedCluster(null)}
-              >
-                Close
-              </Button>
-            </div>
-          </div>
-        )}
-      </Drawer>
 
       <TechnicalDetails
         summary={t('common.showTechnicalDetails')}

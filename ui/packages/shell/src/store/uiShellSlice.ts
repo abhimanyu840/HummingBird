@@ -25,6 +25,22 @@ export type MfeRoute =
   | 'admin'
   | 'connections';
 export type WallboardIntervalSec = 15 | 30 | 60;
+export type HomeSectionId =
+  | 'needsAttention'
+  | 'recentChanges'
+  | 'fleetSummary'
+  | 'dataFreshness'
+  | 'setupChecklist';
+export type HomeSectionsConfig = Record<HomeSectionId, boolean>;
+export const WALLBOARD_ROUTE_OPTIONS = ['/home', '/service-map', '/problems', '/metrics'] as const;
+export type WallboardRoute = (typeof WALLBOARD_ROUTE_OPTIONS)[number];
+export const DEFAULT_HOME_SECTIONS: HomeSectionsConfig = {
+  needsAttention: true,
+  recentChanges: true,
+  fleetSummary: true,
+  dataFreshness: true,
+  setupChecklist: true,
+};
 export type ThemeMode = 'system' | 'dark' | 'light';
 export type ResolvedTheme = 'dark' | 'light';
 export type DataMode = 'live' | 'demo';
@@ -67,6 +83,73 @@ const REMEMBER_DEVICE_STORAGE_KEY = 'hummingbird.rememberDevice';
 const REMEMBERED_EMAIL_STORAGE_KEY = 'hummingbird.rememberedEmail';
 const WELCOME_DISMISSED_PREFIX = 'hummingbird.welcomeDismissed';
 const CHECKLIST_DISMISSED_PREFIX = 'hummingbird.checklistDismissed';
+const HOME_SECTIONS_PREFIX = 'hummingbird.homeSections';
+const WALLBOARD_ROUTES_STORAGE_KEY = 'hummingbird.wallboardRoutes';
+
+function loadStoredHomeSections(tenantId: string): HomeSectionsConfig {
+  if (typeof window === 'undefined') {
+    return { ...DEFAULT_HOME_SECTIONS };
+  }
+  try {
+    const raw = window.localStorage.getItem(`${HOME_SECTIONS_PREFIX}.${tenantId}`);
+    if (!raw) {
+      return { ...DEFAULT_HOME_SECTIONS };
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') {
+      return { ...DEFAULT_HOME_SECTIONS };
+    }
+    const record = parsed as Record<string, unknown>;
+    return {
+      needsAttention:
+        typeof record.needsAttention === 'boolean'
+          ? record.needsAttention
+          : DEFAULT_HOME_SECTIONS.needsAttention,
+      recentChanges:
+        typeof record.recentChanges === 'boolean'
+          ? record.recentChanges
+          : DEFAULT_HOME_SECTIONS.recentChanges,
+      fleetSummary:
+        typeof record.fleetSummary === 'boolean'
+          ? record.fleetSummary
+          : DEFAULT_HOME_SECTIONS.fleetSummary,
+      dataFreshness:
+        typeof record.dataFreshness === 'boolean'
+          ? record.dataFreshness
+          : DEFAULT_HOME_SECTIONS.dataFreshness,
+      setupChecklist:
+        typeof record.setupChecklist === 'boolean'
+          ? record.setupChecklist
+          : DEFAULT_HOME_SECTIONS.setupChecklist,
+    };
+  } catch {
+    return { ...DEFAULT_HOME_SECTIONS };
+  }
+}
+
+function loadStoredWallboardRoutes(): WallboardRoute[] {
+  if (typeof window === 'undefined') {
+    return [...WALLBOARD_ROUTE_OPTIONS];
+  }
+  try {
+    const raw = window.localStorage.getItem(WALLBOARD_ROUTES_STORAGE_KEY);
+    if (!raw) {
+      return [...WALLBOARD_ROUTE_OPTIONS];
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [...WALLBOARD_ROUTE_OPTIONS];
+    }
+    const valid = parsed.filter(
+      (item): item is WallboardRoute =>
+        typeof item === 'string' &&
+        (WALLBOARD_ROUTE_OPTIONS as readonly string[]).includes(item),
+    );
+    return valid.length > 0 ? valid : [...WALLBOARD_ROUTE_OPTIONS];
+  } catch {
+    return [...WALLBOARD_ROUTE_OPTIONS];
+  }
+}
 
 function loadTenantFlag(prefix: string, tenantId: string): boolean {
   if (typeof window === 'undefined') {
@@ -315,6 +398,8 @@ export interface UiShellState {
   wallboardActive: boolean;
   wallboardPaused: boolean;
   wallboardIntervalSec: WallboardIntervalSec;
+  wallboardRoutes: WallboardRoute[];
+  homeSections: HomeSectionsConfig;
   helpDrawerTopic: HelpTopicId | null;
   tourOpen: boolean;
   tourStep: number;
@@ -343,6 +428,8 @@ const initialState: UiShellState = {
   wallboardActive: false,
   wallboardPaused: false,
   wallboardIntervalSec: 30,
+  wallboardRoutes: loadStoredWallboardRoutes(),
+  homeSections: loadStoredHomeSections(initialTenantId),
   helpDrawerTopic: null,
   tourOpen: false,
   tourStep: 0,
@@ -394,6 +481,7 @@ export const uiShellSlice = createSlice({
       state.activeTenantId = nextId;
       state.welcomeDismissed = loadTenantFlag(WELCOME_DISMISSED_PREFIX, nextId);
       state.checklistDismissed = loadTenantFlag(CHECKLIST_DISMISSED_PREFIX, nextId);
+      state.homeSections = loadStoredHomeSections(nextId);
       if (DEFAULT_TENANTS.some((tenant) => tenant.id === nextId)) {
         persistStorageItem(TENANT_STORAGE_KEY, nextId);
       }
@@ -425,6 +513,34 @@ export const uiShellSlice = createSlice({
     },
     setWallboardIntervalSec(state, action: PayloadAction<WallboardIntervalSec>) {
       state.wallboardIntervalSec = action.payload;
+    },
+    toggleWallboardRoute(state, action: PayloadAction<WallboardRoute>) {
+      const target = action.payload;
+      if (state.wallboardRoutes.includes(target)) {
+        if (state.wallboardRoutes.length <= 1) {
+          return;
+        }
+        state.wallboardRoutes = state.wallboardRoutes.filter((r) => r !== target);
+      } else {
+        const nextSet = new Set([...state.wallboardRoutes, target]);
+        state.wallboardRoutes = WALLBOARD_ROUTE_OPTIONS.filter((r) => nextSet.has(r));
+      }
+      persistStorageItem(WALLBOARD_ROUTES_STORAGE_KEY, JSON.stringify(state.wallboardRoutes));
+    },
+    toggleHomeSection(state, action: PayloadAction<HomeSectionId>) {
+      const section = action.payload;
+      state.homeSections[section] = !state.homeSections[section];
+      persistStorageItem(
+        `${HOME_SECTIONS_PREFIX}.${state.activeTenantId}`,
+        JSON.stringify(state.homeSections),
+      );
+    },
+    resetHomeSections(state) {
+      state.homeSections = { ...DEFAULT_HOME_SECTIONS };
+      persistStorageItem(
+        `${HOME_SECTIONS_PREFIX}.${state.activeTenantId}`,
+        JSON.stringify(state.homeSections),
+      );
     },
     addLdapServer(state, action: PayloadAction<Omit<LdapServerConfig, 'id'> & { id?: string }>) {
       const id =
@@ -533,6 +649,9 @@ export const {
   toggleWallboardActive,
   setWallboardPaused,
   setWallboardIntervalSec,
+  toggleWallboardRoute,
+  toggleHomeSection,
+  resetHomeSections,
   addLdapServer,
   toggleLdapServer,
   removeLdapServer,

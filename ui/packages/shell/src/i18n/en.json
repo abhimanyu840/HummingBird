@@ -577,5 +577,70 @@
       "secondaryAction": "Learn more",
       "sampleAction": "Explore with sample data"
     }
+  },
+  "home": {
+    "customizeLabel": "Customize Home",
+    "resetLayout": "Reset layout",
+    "sections": {
+      "needsAttention": "Needs attention",
+      "recentChanges": "What changed recently",
+      "fleetSummary": "Fleet summary",
+      "dataFreshness": "Data freshness",
+      "setupChecklist": "Setup checklist"
+    },
+    "healthStrip": {
+      "serversTitle": "Servers & devices",
+      "problemsTitle": "Open problems",
+      "alertsTitle": "Alerts firing",
+      "dataFlowingTitle": "Data flowing",
+      "flowYes": "Yes",
+      "flowDelayed": "Delayed",
+      "flowStopped": "Stopped",
+      "flowNone": "No data"
+    },
+    "needsAttention": {
+      "title": "Needs attention",
+      "subtitle": "Highest-priority items requiring action",
+      "empty": "Nothing needs attention right now.",
+      "viewAction": "View",
+      "ackAction": "Acknowledge",
+      "acknowledging": "Acknowledging...",
+      "ackDone": "Acknowledged"
+    },
+    "recentChanges": {
+      "title": "What changed recently",
+      "subtitle": "Recent workspace configuration and operational activity",
+      "empty": "No recent changes recorded.",
+      "restricted": "Audit activity is visible to auditors and administrators."
+    },
+    "dataFreshness": {
+      "title": "Data freshness",
+      "expandLabel": "Show source breakdown",
+      "collapseLabel": "Hide source breakdown",
+      "lastIngest": "Last ingest",
+      "metricsRate": "Ingest rate",
+      "sourcesHeading": "Data sources & connectors",
+      "viewIntegrations": "Manage integrations"
+    },
+    "fleetSummary": {
+      "title": "Fleet summary",
+      "subtitle": "Live host health and collection coverage",
+      "viewServers": "Open Servers & Devices"
+    },
+    "checklist": {
+      "chipLabel": "Setup {{done}}/{{total}}",
+      "expandLabel": "Expand checklist",
+      "collapseLabel": "Collapse checklist"
+    },
+    "emptyWorkspace": {
+      "title": "Your workspace is ready for its first data",
+      "description": "Connect a server monitor, network device, or existing tool to see live health, problems, and root-cause evidence here.",
+      "primaryCta": "Add your first server",
+      "sampleCta": "Explore with sample data"
+    },
+    "wallboard": {
+      "viewsLabel": "Views",
+      "intervalLabel": "Rotation"
+    }
   }
 }
