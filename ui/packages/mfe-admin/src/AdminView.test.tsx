@@ -197,8 +197,93 @@ describe('AdminView', () => {
     fireEvent.change(screen.getByLabelText('Audience'), {
       target: { value: 'hummingbird-ui' },
     });
+    fireEvent.change(screen.getByLabelText('Email domains (comma-separated)'), {
+      target: { value: 'airgap.local, corp.example' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Add SSO Provider' }));
 
     expect(await screen.findByText('Airgap Keycloak')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/sso/providers',
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.stringContaining('"email_domains":["airgap.local","corp.example"]'),
+      }),
+    );
+    expect(screen.getByLabelText('LDAP security review notice')).toHaveTextContent('[HUMAN REVIEW]');
+  });
+
+  it('creates and copies a one-time air-gapped team invite link and lists invites', async () => {
+    const writeTextMock = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: writeTextMock },
+      configurable: true,
+    });
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/v1/resolution/candidates') {
+        return jsonResponse({ candidates: [], merge_links: [] });
+      }
+      if (url === '/api/v1/sso/providers') {
+        return jsonResponse({ providers: [] });
+      }
+      if (url === '/api/v1/auth/invites' && init?.method === 'POST') {
+        return jsonResponse(
+          {
+            id: 'inv-2',
+            email: 'new-ops@corp.local',
+            role: 'operator',
+            expires_at: '2026-12-10T00:00:00Z',
+            invite_url: '#/invite?token=secret-airgap-token-123',
+          },
+          201,
+        );
+      }
+      if (url === '/api/v1/auth/invites') {
+        return jsonResponse({
+          invites: [
+            {
+              id: 'inv-1',
+              email: 'auditor@corp.local',
+              role: 'auditor',
+              expires_at: '2099-01-01T00:00:00Z',
+              used_at: null,
+              created_at: '2026-12-05T10:00:00Z',
+            },
+          ],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderAdmin();
+    await screen.findByText('No possible duplicate servers to review.');
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Sign-in & Access' }));
+    expect(await screen.findByText('auditor@corp.local')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Invite Email'), {
+      target: { value: 'new-ops@corp.local' },
+    });
+    fireEvent.click(screen.getByLabelText('Invite Role'));
+    fireEvent.click(screen.getByRole('option', { name: 'operator' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create invite' }));
+
+    expect(await screen.findByText('#/invite?token=secret-airgap-token-123')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/auth/invites',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ email: 'new-ops@corp.local', role: 'operator' }),
+      }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
+    await waitFor(() => {
+      expect(writeTextMock).toHaveBeenCalledWith('#/invite?token=secret-airgap-token-123');
+    });
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
   });
 });

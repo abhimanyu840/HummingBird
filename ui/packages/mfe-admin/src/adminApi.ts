@@ -49,6 +49,7 @@ export interface SsoProviderConfig {
   saml_cert_pem?: string | null;
   role_claim?: string;
   tenant_claim?: string;
+  email_domains?: string[];
   enabled: boolean;
   created_at?: string;
 }
@@ -62,6 +63,33 @@ export interface CreateSsoProviderInput {
   saml_cert_pem?: string;
   role_claim?: string;
   tenant_claim?: string;
+  email_domains?: string[];
+}
+
+export type InviteRole = 'viewer' | 'operator' | 'auditor' | 'admin';
+
+export interface UserInvite {
+  id: string;
+  email: string;
+  role: InviteRole;
+  expires_at: string;
+  used_at?: string | null;
+  created_by?: string | null;
+  created_at: string;
+}
+
+export interface CreateInviteInput {
+  email: string;
+  role: InviteRole;
+  ttl_hours?: number;
+}
+
+export interface CreateInviteResponse {
+  id: string;
+  email: string;
+  role: InviteRole;
+  expires_at: string;
+  invite_url: string;
 }
 
 export async function fetchResolutionCandidates(
@@ -132,6 +160,31 @@ export async function createSsoProvider(
   token: string,
 ): Promise<SsoProviderConfig> {
   return apiFetch<SsoProviderConfig>('/api/v1/sso/providers', token, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchInvites(
+  token: string,
+  signal?: AbortSignal,
+): Promise<UserInvite[]> {
+  const payload = await apiFetch<{ invites?: UserInvite[] } | UserInvite[]>(
+    '/api/v1/auth/invites',
+    token,
+    { method: 'GET', signal },
+  );
+  if (Array.isArray(payload)) {
+    return payload;
+  }
+  return Array.isArray(payload.invites) ? payload.invites : [];
+}
+
+export async function createInvite(
+  input: CreateInviteInput,
+  token: string,
+): Promise<CreateInviteResponse> {
+  return apiFetch<CreateInviteResponse>('/api/v1/auth/invites', token, {
     method: 'POST',
     body: JSON.stringify(input),
   });

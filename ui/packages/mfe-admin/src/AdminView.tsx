@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useLocation } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
+import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import {
   Button,
   Card,
@@ -28,16 +29,21 @@ import {
   useI18n,
 } from '@hummingbird/shell';
 import {
+  createInvite,
   createSsoProvider,
   fetchAuditLogs,
+  fetchInvites,
   fetchResolutionCandidates,
   fetchSsoProviders,
   mergeEntities,
   splitEntityLink,
   type AuditLogEntry,
+  type CreateInviteResponse,
   type EntityMergeLink,
+  type InviteRole,
   type ResolutionCandidate,
   type SsoProviderConfig,
+  type UserInvite,
 } from './adminApi';
 import {
   addSsoProvider,
@@ -116,6 +122,53 @@ const DEMO_SSO_PROVIDERS: SsoProviderConfig[] = [
   },
 ];
 
+const localStyles = stylex.create({
+  sectionHeaderRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spaceSm,
+  },
+  warnBanner: {
+    marginTop: tokens.spaceSm,
+    paddingTop: tokens.spaceMd,
+    paddingRight: tokens.spaceMd,
+    paddingBottom: tokens.spaceMd,
+    paddingLeft: tokens.spaceMd,
+    borderRadius: tokens.radiusMd,
+    backgroundColor: tokens.statusWarnSoft,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: tokens.statusWarn,
+    color: tokens.textPrimary,
+    fontSize: '13px',
+  },
+  inviteLinkBox: {
+    marginTop: tokens.spaceMd,
+    paddingTop: tokens.spaceMd,
+    paddingRight: tokens.spaceMd,
+    paddingBottom: tokens.spaceMd,
+    paddingLeft: tokens.spaceMd,
+    borderRadius: tokens.radiusMd,
+    backgroundColor: tokens.bgSurfaceElevated,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: tokens.borderSubtle,
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spaceSm,
+  },
+  inviteUrlCode: {
+    fontFamily: tokens.fontMono,
+    fontSize: '12px',
+    color: tokens.accentPrimary,
+    wordBreak: 'break-all',
+  },
+});
+
 export function AdminView() {
   const { t } = useI18n();
   const location = useLocation();
@@ -139,7 +192,15 @@ export function AdminView() {
   const [issuer, setIssuer] = useState('');
   const [audience, setAudience] = useState('');
   const [jwksUrl, setJwksUrl] = useState('');
+  const [emailDomains, setEmailDomains] = useState('');
   const [submittingSso, setSubmittingSso] = useState(false);
+
+  const [invites, setInvites] = useState<UserInvite[]>([]);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<InviteRole>('viewer');
+  const [submittingInvite, setSubmittingInvite] = useState(false);
+  const [latestInvite, setLatestInvite] = useState<CreateInviteResponse | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
 
   const [ldapName, setLdapName] = useState('Corp Active Directory');
   const [ldapHost, setLdapHost] = useState('ldap.corp.local');
@@ -191,9 +252,13 @@ export function AdminView() {
             dispatch(setAuditLogs(logs));
           }
         } else {
-          const providers = await fetchSsoProviders(token, signal);
+          const [providers, inviteList] = await Promise.all([
+            fetchSsoProviders(token, signal),
+            fetchInvites(token, signal).catch(() => [] as UserInvite[]),
+          ]);
           if (!signal?.aborted && currentEpoch === epochRef.current) {
             dispatch(setSsoProviders(providers));
+            setInvites(inviteList);
           }
         }
       } catch (err) {
@@ -298,6 +363,11 @@ export function AdminView() {
       return;
     }
 
+    const parsedDomains = emailDomains
+      .split(',')
+      .map((d) => d.trim().toLowerCase())
+      .filter(Boolean);
+
     if (dataMode === 'demo') {
       dispatch(
         addSsoProvider({
@@ -307,6 +377,7 @@ export function AdminView() {
           issuer: issuer.trim(),
           audience: audience.trim(),
           jwks_url: jwksUrl.trim() || undefined,
+          email_domains: parsedDomains.length > 0 ? parsedDomains : undefined,
           enabled: true,
         }),
       );
@@ -314,6 +385,7 @@ export function AdminView() {
       setIssuer('');
       setAudience('');
       setJwksUrl('');
+      setEmailDomains('');
       return;
     }
 
@@ -326,6 +398,7 @@ export function AdminView() {
           issuer: issuer.trim(),
           audience: audience.trim(),
           jwks_url: jwksUrl.trim() || undefined,
+          email_domains: parsedDomains.length > 0 ? parsedDomains : undefined,
         },
         token,
       );
@@ -334,10 +407,84 @@ export function AdminView() {
       setIssuer('');
       setAudience('');
       setJwksUrl('');
+      setEmailDomains('');
     } catch (err) {
       dispatch(setAdminError(serializeApiError(err)));
     } finally {
       setSubmittingSso(false);
+    }
+  };
+
+  const handleCreateInvite = async (e: FormEvent) => {
+    e.preventDefault();
+    const normalizedEmail = inviteEmail.trim().toLowerCase();
+    if (!normalizedEmail || !normalizedEmail.includes('@')) {
+      dispatch(setAdminError('Enter a valid teammate email address.'));
+      return;
+    }
+    dispatch(setAdminError(null));
+    setCopiedInvite(false);
+
+    if (dataMode === 'demo') {
+      const expiresAt = new Date(Date.now() + 72 * 3600 * 1000).toISOString();
+      const created: CreateInviteResponse = {
+        id: `demo-inv-${Date.now()}`,
+        email: normalizedEmail,
+        role: inviteRole,
+        expires_at: expiresAt,
+        invite_url: `#/invite?token=demo-invite-${Date.now()}`,
+      };
+      setLatestInvite(created);
+      setInvites((prev) => [
+        {
+          id: created.id,
+          email: created.email,
+          role: created.role,
+          expires_at: created.expires_at,
+          used_at: null,
+          created_at: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+      setInviteEmail('');
+      return;
+    }
+
+    setSubmittingInvite(true);
+    try {
+      const created = await createInvite(
+        { email: normalizedEmail, role: inviteRole },
+        token,
+      );
+      setLatestInvite(created);
+      setInvites((prev) => [
+        {
+          id: created.id,
+          email: created.email,
+          role: created.role,
+          expires_at: created.expires_at,
+          used_at: null,
+          created_at: new Date().toISOString(),
+        },
+        ...prev,
+      ]);
+      setInviteEmail('');
+    } catch (err) {
+      dispatch(setAdminError(serializeApiError(err)));
+    } finally {
+      setSubmittingInvite(false);
+    }
+  };
+
+  const handleCopyInviteLink = async () => {
+    if (!latestInvite) {
+      return;
+    }
+    try {
+      await navigator.clipboard?.writeText(latestInvite.invite_url);
+      setCopiedInvite(true);
+    } catch {
+      setCopiedInvite(false);
     }
   };
 
@@ -560,6 +707,81 @@ export function AdminView() {
       ) : (
         <div role="tabpanel" aria-label="SSO Providers" {...stylex.props(adminStyles.stack)}>
           <Card>
+            <h3 {...stylex.props(adminStyles.sectionTitle)}>Invite teammate</h3>
+            <form onSubmit={(e) => void handleCreateInvite(e)} {...stylex.props(adminStyles.formGrid)}>
+              <label {...stylex.props(adminStyles.fieldLabel)}>
+                <span>Email</span>
+                <Input
+                  aria-label="Invite Email"
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="teammate@corp.local"
+                />
+              </label>
+              <label {...stylex.props(adminStyles.fieldLabel)}>
+                <span>Role</span>
+                <Select
+                  aria-label="Invite Role"
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(e.target.value as InviteRole)}
+                >
+                  <option value="viewer">viewer</option>
+                  <option value="operator">operator</option>
+                  <option value="auditor">auditor</option>
+                  <option value="admin">admin</option>
+                </Select>
+              </label>
+              <div {...stylex.props(adminStyles.actions)}>
+                <Button type="submit" variant="primary" disabled={submittingInvite}>
+                  {submittingInvite ? 'Creating...' : 'Create invite'}
+                </Button>
+              </div>
+            </form>
+            {latestInvite ? (
+              <div {...stylex.props(localStyles.inviteLinkBox)}>
+                <div>
+                  <div {...stylex.props(adminStyles.itemTitle)}>
+                    One-time air-gapped invite link for {latestInvite.email} ({latestInvite.role})
+                  </div>
+                  <code {...stylex.props(localStyles.inviteUrlCode)}>{latestInvite.invite_url}</code>
+                </div>
+                <Button type="button" variant="secondary" onClick={() => void handleCopyInviteLink()}>
+                  {copiedInvite ? 'Copied' : 'Copy invite link'}
+                </Button>
+              </div>
+            ) : null}
+          </Card>
+
+          {invites.length === 0 ? (
+            <Card>
+              <p {...stylex.props(adminStyles.itemMeta)}>No team invites created yet.</p>
+            </Card>
+          ) : (
+            invites.map((inv) => {
+              const isUsed = Boolean(inv.used_at);
+              const isExpired = !isUsed && Date.parse(inv.expires_at) <= Date.now();
+              return (
+                <Card key={inv.id}>
+                  <div {...stylex.props(adminStyles.cardRow)}>
+                    <div>
+                      <h4 {...stylex.props(adminStyles.itemTitle)}>{inv.email}</h4>
+                      <p {...stylex.props(adminStyles.itemMeta)}>expires: {inv.expires_at}</p>
+                    </div>
+                    <div {...stylex.props(adminStyles.actions)}>
+                      <StatusPill tone="neutral" label={inv.role} />
+                      <StatusPill
+                        tone={isUsed ? 'ok' : isExpired ? 'warn' : 'neutral'}
+                        label={isUsed ? 'used' : isExpired ? 'expired' : 'pending'}
+                      />
+                    </div>
+                  </div>
+                </Card>
+              );
+            })
+          )}
+
+          <Card>
             <h3 {...stylex.props(adminStyles.sectionTitle)}>Add OIDC / SAML Provider</h3>
             <form onSubmit={(e) => void handleCreateSso(e)} {...stylex.props(adminStyles.formGrid)}>
               <label {...stylex.props(adminStyles.fieldLabel)}>
@@ -609,6 +831,15 @@ export function AdminView() {
                   placeholder="https://idp.corp.local/.well-known/jwks.json"
                 />
               </label>
+              <label {...stylex.props(adminStyles.fieldLabel)}>
+                <span>Email domains (comma-separated)</span>
+                <Input
+                  aria-label="Email domains (comma-separated)"
+                  value={emailDomains}
+                  onChange={(e) => setEmailDomains(e.target.value)}
+                  placeholder="corp.local, example.com"
+                />
+              </label>
               <div {...stylex.props(adminStyles.actions)}>
                 <Button type="submit" variant="primary" disabled={submittingSso}>
                   {submittingSso ? 'Saving...' : 'Add SSO Provider'}
@@ -638,6 +869,9 @@ export function AdminView() {
                     <h4 {...stylex.props(adminStyles.itemTitle)}>{prov.name}</h4>
                     <p {...stylex.props(adminStyles.itemMeta)}>
                       issuer: {prov.issuer} · audience: {prov.audience}
+                      {prov.email_domains && prov.email_domains.length > 0
+                        ? ` · domains: ${prov.email_domains.join(', ')}`
+                        : ''}
                     </p>
                   </div>
                   <div {...stylex.props(adminStyles.actions)}>
@@ -654,9 +888,17 @@ export function AdminView() {
           )}
 
           <Card>
-            <h3 {...stylex.props(adminStyles.sectionTitle)}>
-              Configure LDAP / Active Directory Server (UI)
-            </h3>
+            <div {...stylex.props(localStyles.sectionHeaderRow)}>
+              <h3 {...stylex.props(adminStyles.sectionTitle)}>
+                Configure LDAP / Active Directory Server (UI)
+              </h3>
+              <StatusPill tone="warn" label="[HUMAN REVIEW]" />
+            </div>
+            <div role="note" aria-label="LDAP security review notice" {...stylex.props(localStyles.warnBanner)}>
+              [HUMAN REVIEW] Directory bind requires backend LDAP enablement and security sign-off
+              (LDAPS/StartTLS with certificate verification, parameterized filter escaping, and
+              Vault secret_ref credentials).
+            </div>
             <form onSubmit={handleAddLdap} {...stylex.props(adminStyles.formGrid)}>
               <label {...stylex.props(adminStyles.fieldLabel)}>
                 <span>Server Name</span>
