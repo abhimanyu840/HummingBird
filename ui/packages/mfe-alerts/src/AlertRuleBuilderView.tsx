@@ -17,7 +17,9 @@ import {
   type ToastItem,
 } from '@hummingbird/design-system';
 import {
+  openHelpDrawer,
   serializeApiError,
+  setDataMode,
   useAppDispatch,
   useAppSelector,
   useI18n,
@@ -110,6 +112,17 @@ export function AlertRuleBuilderView() {
   const pushToast = (title: string, tone: ToastItem['tone'] = 'ok') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setToasts((prev) => [...prev.slice(-2), { id, title, tone }]);
+  };
+
+  const applyHighCpuTemplate = () => {
+    setName('High CPU');
+    setMetricName('system.cpu.utilization');
+    setAggregation('avg');
+    setOperator('>');
+    setThreshold('85');
+    setWindowSeconds('300');
+    setSeverity('critical');
+    pushToast('Loaded High CPU starter template — click Save Rule to activate', 'info');
   };
 
   const loadRules = useCallback(async () => {
@@ -235,6 +248,7 @@ export function AlertRuleBuilderView() {
         description={t('pages.alertRules.description')}
         secondaryControls={<FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />}
         helpTo="/help/glossary"
+        onInContextHelpClick={() => dispatch(openHelpDrawer('alerts'))}
       />
       <div {...stylex.props(alertsStyles.kpiStrip)}>
         <KpiSparkCard
@@ -354,7 +368,28 @@ export function AlertRuleBuilderView() {
         <CardListSkeleton cards={3} label="Loading alert rules" />
       ) : rules.length === 0 ? (
         <Card>
-          <EmptyState message="No alert rules configured yet." />
+          <EmptyState
+            icon="alerts"
+            title={t('emptyStates.alerts.title')}
+            description={t('emptyStates.alerts.description')}
+            primaryAction={
+              <Button type="button" variant="primary" onClick={applyHighCpuTemplate}>
+                Create rule from template
+              </Button>
+            }
+            secondaryAction={
+              <Button type="button" onClick={() => dispatch(openHelpDrawer('alerts'))}>
+                {t('emptyStates.alerts.secondaryAction')}
+              </Button>
+            }
+            sampleAction={
+              dataMode !== 'demo' ? (
+                <Button type="button" onClick={() => dispatch(setDataMode('demo'))}>
+                  {t('emptyStates.alerts.sampleAction')}
+                </Button>
+              ) : undefined
+            }
+          />
         </Card>
       ) : (
         rules.map((rule) => (

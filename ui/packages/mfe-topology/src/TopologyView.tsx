@@ -15,8 +15,10 @@ import {
 } from '@hummingbird/design-system';
 import {
   navigateToHost,
+  openHelpDrawer,
   resolveTheme,
   serializeApiError,
+  setDataMode,
   useAppDispatch,
   useAppSelector,
   useI18n,
@@ -241,6 +243,7 @@ export function TopologyView() {
         description={`${t('pages.serviceMap.description')} · ${topology.nodes.length} entities · ${topology.edges.length} relationships · ${topology.incidents.length} active incidents`}
         secondaryControls={<FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />}
         helpTo="/help/glossary"
+        onInContextHelpClick={() => dispatch(openHelpDrawer('topology'))}
       />
 
       <Card>
@@ -338,7 +341,34 @@ export function TopologyView() {
         <CmdbDiffTab cmdbDiff={cmdbDiff} onViewHostMetrics={handleViewHostMetrics} />
       ) : topology.nodes.length === 0 ? (
         <Card>
-          <EmptyState message="No topology entities discovered yet." />
+          <EmptyState
+            icon="topology"
+            title={t('emptyStates.topology.title')}
+            description={t('emptyStates.topology.description')}
+            primaryAction={
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  window.location.hash = '#/integrations';
+                }}
+              >
+                Connect your CMDB
+              </Button>
+            }
+            secondaryAction={
+              <Button type="button" onClick={() => dispatch(openHelpDrawer('topology'))}>
+                {t('emptyStates.topology.secondaryAction')}
+              </Button>
+            }
+            sampleAction={
+              dataMode !== 'demo' ? (
+                <Button type="button" onClick={() => dispatch(setDataMode('demo'))}>
+                  {t('emptyStates.topology.sampleAction')}
+                </Button>
+              ) : undefined
+            }
+          />
         </Card>
       ) : (
         <div

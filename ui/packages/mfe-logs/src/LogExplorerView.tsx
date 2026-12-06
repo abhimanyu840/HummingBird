@@ -5,6 +5,7 @@ import {
   Card,
   DataTable,
   Drawer,
+  EmptyState,
   ErrorPanel,
   FreshnessBadge,
   Input,
@@ -17,7 +18,9 @@ import {
   type ColumnDef,
 } from '@hummingbird/design-system';
 import {
+  openHelpDrawer,
   serializeApiError,
+  setDataMode,
   setSelectedHostId,
   useAppDispatch,
   useAppSelector,
@@ -220,6 +223,7 @@ export function LogExplorerView() {
         description={t('pages.logs.description')}
         secondaryControls={<FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />}
         helpTo="/help/glossary"
+        onInContextHelpClick={() => dispatch(openHelpDrawer('logs'))}
       />
       <div {...stylex.props(logsStyles.kpiStrip)}>
         <KpiSparkCard
@@ -298,6 +302,37 @@ export function LogExplorerView() {
           onRetry={() => void runQuery()}
           context="Log Stream"
         />
+      ) : !loading && !error && entries.length === 0 && !search && !hostId ? (
+        <Card>
+          <EmptyState
+            icon="logs"
+            title={t('emptyStates.logs.title')}
+            description={t('emptyStates.logs.description')}
+            primaryAction={
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  window.location.hash = '#/integrations?wizard=add-server';
+                }}
+              >
+                {t('emptyStates.logs.primaryAction')}
+              </Button>
+            }
+            secondaryAction={
+              <Button type="button" onClick={() => dispatch(openHelpDrawer('logs'))}>
+                {t('emptyStates.logs.secondaryAction')}
+              </Button>
+            }
+            sampleAction={
+              dataMode !== 'demo' ? (
+                <Button type="button" onClick={() => dispatch(setDataMode('demo'))}>
+                  {t('emptyStates.logs.sampleAction')}
+                </Button>
+              ) : undefined
+            }
+          />
+        </Card>
       ) : (
         <DataTable
           label="Log records"

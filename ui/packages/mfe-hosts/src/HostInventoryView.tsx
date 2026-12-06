@@ -7,6 +7,7 @@ import {
   Card,
   DataTable,
   Drawer,
+  EmptyState,
   ErrorPanel,
   FreshnessBadge,
   Input,
@@ -18,7 +19,9 @@ import {
 } from '@hummingbird/design-system';
 import {
   navigateToHost,
+  openHelpDrawer,
   serializeApiError,
+  setDataMode,
   useAppDispatch,
   useAppSelector,
   useFleetSummary,
@@ -282,6 +285,7 @@ export function HostInventoryView() {
           )
         }
         helpTo="/help/glossary"
+        onInContextHelpClick={() => dispatch(openHelpDrawer('hosts'))}
       />
 
       <div {...stylex.props(hostsStyles.kpiStrip)}>
@@ -336,7 +340,36 @@ export function HostInventoryView() {
         <ErrorPanel error={error} onRetry={() => void reload()} context={t('nav.servers')} />
       ) : null}
 
-      {!error || hosts.length > 0 ? (
+      {!loading && !error && hosts.length === 0 ? (
+        <Card>
+          <EmptyState
+            icon="hosts"
+            title={t('emptyStates.servers.title')}
+            description={t('emptyStates.servers.description')}
+            primaryAction={
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  window.location.hash = '#/integrations?wizard=add-server';
+                }}
+              >
+                Add your first server
+              </Button>
+            }
+            secondaryAction={
+              <Button type="button" onClick={() => dispatch(openHelpDrawer('hosts'))}>
+                {t('emptyStates.servers.secondaryAction')}
+              </Button>
+            }
+            sampleAction={
+              <Button type="button" onClick={() => dispatch(setDataMode('demo'))}>
+                {t('emptyStates.servers.sampleAction')}
+              </Button>
+            }
+          />
+        </Card>
+      ) : !error || hosts.length > 0 ? (
         <DataTable
           label="Discovered hosts"
           columns={columns}

@@ -19,6 +19,7 @@ import {
 } from '@hummingbird/design-system';
 import {
   addLdapServer,
+  openHelpDrawer,
   removeLdapServer,
   serializeApiError,
   toggleLdapServer,
@@ -373,6 +374,7 @@ export function AdminView() {
         description={pageHeaderMeta.description}
         secondaryControls={<FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />}
         helpTo="/help/glossary"
+        onInContextHelpClick={() => dispatch(openHelpDrawer('admin'))}
       />
       <Card>
         <div {...stylex.props(adminStyles.toolbar)}>
@@ -410,7 +412,16 @@ export function AdminView() {
           </h3>
           {candidates.length === 0 ? (
             <Card>
-              <EmptyState message="No possible duplicate servers to review." />
+              <EmptyState
+                icon="admin"
+                title="No possible duplicate servers to review."
+                description="When multiple monitoring tools report the same server with partial confidence, reviewable merge candidates will appear here."
+                secondaryAction={
+                  <Button type="button" onClick={() => dispatch(openHelpDrawer('admin'))}>
+                    {t('emptyStates.admin.secondaryAction')}
+                  </Button>
+                }
+              />
             </Card>
           ) : (
             candidates.map((cand) => (
@@ -446,7 +457,16 @@ export function AdminView() {
           <h3 {...stylex.props(adminStyles.sectionTitle)}>Confirmed server matches</h3>
           {mergeLinks.length === 0 ? (
             <Card>
-              <EmptyState message="No confirmed server matches." />
+              <EmptyState
+                icon="admin"
+                title="No confirmed server matches."
+                description="Confirmed entity merges link records from Dynatrace, ServiceNow, ManageEngine, and host agents into one canonical server."
+                secondaryAction={
+                  <Button type="button" onClick={() => dispatch(openHelpDrawer('admin'))}>
+                    {t('emptyStates.admin.secondaryAction')}
+                  </Button>
+                }
+              />
             </Card>
           ) : (
             mergeLinks.map((link) => (
@@ -485,42 +505,57 @@ export function AdminView() {
         </div>
       ) : activeTab === 'audit' ? (
         <div role="tabpanel" aria-label="Audit Log" {...stylex.props(adminStyles.stack)}>
-          <DataTable<AuditLogEntry>
-            label="Immutable Audit Logs"
-            columns={
-              [
-                {
-                  accessorKey: 'actor_id',
-                  header: 'Actor',
-                  cell: ({ row }) => (
-                    <span {...stylex.props(adminStyles.monoCell)}>{row.original.actor_id}</span>
-                  ),
-                },
-                { accessorKey: 'action', header: 'Action' },
-                { accessorKey: 'resource_type', header: 'Resource Type' },
-                {
-                  accessorKey: 'resource_id',
-                  header: 'Resource ID',
-                  cell: ({ row }) => (
-                    <span {...stylex.props(adminStyles.monoCell)}>{row.original.resource_id}</span>
-                  ),
-                },
-                {
-                  accessorKey: 'created_at',
-                  header: 'Timestamp',
-                  cell: ({ row }) => (
-                    <span {...stylex.props(adminStyles.monoCell)}>{row.original.created_at}</span>
-                  ),
-                },
-              ] satisfies ColumnDef<AuditLogEntry>[]
-            }
-            queryKey={['admin-audit-logs', dataMode, auditLogs.length]}
-            fetchPage={(page) => Promise.resolve(paginateArray(auditLogs, page, 25))}
-            height={420}
-            initialSkeletonRows={8}
-            getRowId={(entry) => entry.id}
-            emptyMessage="No immutable audit log entries recorded."
-          />
+          {auditLogs.length === 0 ? (
+            <Card>
+              <EmptyState
+                icon="shield"
+                title="No immutable audit log entries recorded."
+                description={t('emptyStates.admin.description')}
+                secondaryAction={
+                  <Button type="button" onClick={() => dispatch(openHelpDrawer('admin'))}>
+                    {t('emptyStates.admin.secondaryAction')}
+                  </Button>
+                }
+              />
+            </Card>
+          ) : (
+            <DataTable<AuditLogEntry>
+              label="Immutable Audit Logs"
+              columns={
+                [
+                  {
+                    accessorKey: 'actor_id',
+                    header: 'Actor',
+                    cell: ({ row }) => (
+                      <span {...stylex.props(adminStyles.monoCell)}>{row.original.actor_id}</span>
+                    ),
+                  },
+                  { accessorKey: 'action', header: 'Action' },
+                  { accessorKey: 'resource_type', header: 'Resource Type' },
+                  {
+                    accessorKey: 'resource_id',
+                    header: 'Resource ID',
+                    cell: ({ row }) => (
+                      <span {...stylex.props(adminStyles.monoCell)}>{row.original.resource_id}</span>
+                    ),
+                  },
+                  {
+                    accessorKey: 'created_at',
+                    header: 'Timestamp',
+                    cell: ({ row }) => (
+                      <span {...stylex.props(adminStyles.monoCell)}>{row.original.created_at}</span>
+                    ),
+                  },
+                ] satisfies ColumnDef<AuditLogEntry>[]
+              }
+              queryKey={['admin-audit-logs', dataMode, auditLogs.length]}
+              fetchPage={(page) => Promise.resolve(paginateArray(auditLogs, page, 25))}
+              height={420}
+              initialSkeletonRows={8}
+              getRowId={(entry) => entry.id}
+              emptyMessage="No immutable audit log entries recorded."
+            />
+          )}
         </div>
       ) : (
         <div role="tabpanel" aria-label="SSO Providers" {...stylex.props(adminStyles.stack)}>
@@ -584,7 +619,16 @@ export function AdminView() {
 
           {ssoProviders.length === 0 ? (
             <Card>
-              <EmptyState message="No OIDC or SAML SSO providers configured." />
+              <EmptyState
+                icon="shield"
+                title="No OIDC or SAML SSO providers configured."
+                description="Add an OIDC or SAML 2.0 identity provider above so team members can sign in with single sign-on."
+                secondaryAction={
+                  <Button type="button" onClick={() => dispatch(openHelpDrawer('admin'))}>
+                    {t('emptyStates.admin.secondaryAction')}
+                  </Button>
+                }
+              />
             </Card>
           ) : (
             ssoProviders.map((prov) => (
@@ -688,7 +732,16 @@ export function AdminView() {
 
           {ldapServers.length === 0 ? (
             <Card>
-              <EmptyState message="No LDAP servers configured yet." />
+              <EmptyState
+                icon="shield"
+                title="No LDAP servers configured yet."
+                description="Connect an Active Directory or LDAP directory above to enable directory-backed authentication."
+                secondaryAction={
+                  <Button type="button" onClick={() => dispatch(openHelpDrawer('admin'))}>
+                    {t('emptyStates.admin.secondaryAction')}
+                  </Button>
+                }
+              />
             </Card>
           ) : (
             ldapServers.map((srv) => (

@@ -12,7 +12,9 @@ import {
   StatusPill,
 } from '@hummingbird/design-system';
 import {
+  openHelpDrawer,
   serializeApiError,
+  setDataMode,
   useAppDispatch,
   useAppSelector,
   useI18n,
@@ -162,6 +164,7 @@ export function IncidentListView() {
         description={t('pages.problems.description')}
         secondaryControls={<FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />}
         helpTo="/help/glossary"
+        onInContextHelpClick={() => dispatch(openHelpDrawer('problems'))}
       />
       <div {...stylex.props(incidentsStyles.kpiStrip)}>
         <KpiSparkCard
@@ -226,7 +229,34 @@ export function IncidentListView() {
         <CardListSkeleton cards={3} label="Loading incidents" />
       ) : filtered.length === 0 ? (
         <Card>
-          <EmptyState message="No incidents in this state." />
+          <EmptyState
+            icon="incidents"
+            title={t('emptyStates.problems.title')}
+            description={t('emptyStates.problems.description')}
+            primaryAction={
+              <Button
+                type="button"
+                variant="primary"
+                onClick={() => {
+                  window.location.hash = '#/alert-rules';
+                }}
+              >
+                View Alert Rules
+              </Button>
+            }
+            secondaryAction={
+              <Button type="button" onClick={() => dispatch(openHelpDrawer('problems'))}>
+                {t('emptyStates.problems.secondaryAction')}
+              </Button>
+            }
+            sampleAction={
+              dataMode !== 'demo' ? (
+                <Button type="button" onClick={() => dispatch(setDataMode('demo'))}>
+                  {t('emptyStates.problems.sampleAction')}
+                </Button>
+              ) : undefined
+            }
+          />
         </Card>
       ) : (
         filtered.map((inc) => {
