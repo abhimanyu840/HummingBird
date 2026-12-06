@@ -77,6 +77,13 @@
 - [x] **Phase 27 (U6): Metrics (replaces Performance)** (`U6-01..U6-10`) — completed 2026-12-07 (6/6 plans, verified `passed`) — Friendly metric picker, multi-target picker, time presets/compare/auto-refresh, plain aggregations & p95, ECharts thresholds/zoom/brush/markers/PNG, auto live-vs-history, chart actions, Advanced query PromQL Studio, sortable Table view, starter views
 - [x] **Phase 28 (U7): Logs** (`U7-01..U7-09`) — completed 2026-12-07 (5/5 plans, verified `passed`) — SSE live tail with backpressure/smart auto-scroll, filters/saved searches/URL hydration/match highlighting, debounced auto-run, detail drawer with surrounding context & metrics/server links, ECharts severity histogram, setup-help empty state, real ClickHouse KPIs, CSV/JSONL export & share link, server-side PII masking + `[HUMAN REVIEW]` RBAC/fail-closed audited reveal
 - [ ] **Phase 29 (U8): Alert Rules (replaces Alert Policies)** (`U8-01..U8-10`)
+  - **Plans:** 6 plans (4 waves)
+    - [ ] `29-01-PLAN.md` — Postgres migration `00011_alert_rules_u8.sql`, U8 alerts/channels/preview/firing/silences API, evaluator updates & `[HUMAN REVIEW]` SSRF/audit (Wave 1)
+    - [ ] `29-02-PLAN.md` — `mfe-alerts` dependencies, `metricCatalog` aliases, `en.json` i18n, `alertsApi.ts`, and `alertsSlice.ts` contracts (Wave 1)
+    - [ ] `29-03-PLAN.md` — 6 templates (`ruleTemplates.ts`), 7-day ECharts backtest (`RuleBacktestChart.tsx`), and F-18 `GuidedRuleBuilder.tsx` (Wave 2)
+    - [ ] `29-04-PLAN.md` — `NotificationChannelsPanel.tsx` (`[HUMAN REVIEW]`), `FiringAlertsPanel.tsx`, and `SilencesPanel.tsx` (Wave 2)
+    - [ ] `29-05-PLAN.md` — `alerts.stylex.ts` & `AlertRuleBuilderView.tsx` assembly (3 real KPIs, rule list, error guidance, `U8-08` deferred note) (Wave 3)
+    - [ ] `29-06-PLAN.md` — `AlertRuleBuilderView.test.tsx`, `e2e/alerts-u8.spec.ts`, and full backend/frontend/E2E verification (Wave 4)
 - [ ] **Phase 30 (U9): Problems (replaces Problems & RCA)** (`U9-01..U9-10`)
 - [ ] **Phase 31 (U10): Service Map (replaces Service Topology)** (`U10-01..U10-10`)
 - [ ] **Phase 32 (U11): Add Data / Integrations (replaces Integrations Hub)** (`U11-01..U11-10`)
