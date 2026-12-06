@@ -29,10 +29,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 ## Current Position
 
-Phase: 16 (Stabilize, Decide & Lock — Step 1: `STAB-01..09`) — IN PROGRESS
-Plan: Step 1 of 7 (`hummingbird-v2.3-improvement-plan-v2.md`)
-Status: Branching, split commits, `.planning/` cleanup, `CODEOWNERS`, and SAML default-off mitigation (`SEC-10a`)
-Last activity: 2026-12-06 — Risk-driven Improvement Plan v2 drafted and Step 1 initiated
+Phase: 21 (U0: Truth and Trust) — COMPLETE (`passed` 13/13 requirements, 6/6 plans; next: Phase 22 / U1)
+Plan: 6 of 6 complete (`21-01` through `21-06` + `21-VERIFICATION.md`)
+Status: Phase 21 (U0) shipped; ready for `/gsd-plan-phase 22` (U1: Product Story, Navigation & Language)
+Last activity: 2026-12-06 — Completed Phase 21 (U0) Truth and Trust across backend + all 9 UI MFEs/shell + Playwright truth E2E
 
 ## Performance Metrics
 
