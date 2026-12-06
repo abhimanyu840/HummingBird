@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS data_source_connections (
     endpoint_url    TEXT NOT NULL,
     secret_ref      TEXT NOT NULL DEFAULT '',
     tls_mode        TEXT NOT NULL DEFAULT 'require' CHECK (tls_mode IN ('disable', 'require', 'verify-full')),
-    allow_private   BOOLEAN NOT NULL DEFAULT false,
+    allow_private BOOLEAN NOT NULL DEFAULT false,
     last_status     TEXT NOT NULL DEFAULT 'unconfigured',
     last_latency_ms DOUBLE PRECISION,
     last_checked_at TIMESTAMPTZ,
