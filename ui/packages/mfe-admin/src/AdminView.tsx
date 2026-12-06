@@ -6,8 +6,9 @@ import {
   CardListSkeleton,
   DataTable,
   EmptyState,
+  ErrorPanel,
+  FreshnessBadge,
   Input,
-  KpiSparkCard,
   paginateArray,
   Select,
   StatusPill,
@@ -16,6 +17,7 @@ import {
 import {
   addLdapServer,
   removeLdapServer,
+  serializeApiError,
   toggleLdapServer,
   useAppDispatch,
   useAppSelector,
@@ -34,6 +36,7 @@ import {
 } from './adminApi';
 import {
   addSsoProvider,
+  resetAdminData,
   setActiveTab,
   setAdminError,
   setAdminLoading,
@@ -122,6 +125,7 @@ export function AdminView() {
   const ssoProviders = adminState?.ssoProviders ?? [];
   const loading = adminState?.loading ?? true;
   const error = adminState?.error ?? null;
+  const lastFetchedAt = adminState?.lastFetchedAt ?? null;
 
   const [protocol, setProtocol] = useState<'oidc' | 'saml'>('oidc');
   const [providerName, setProviderName] = useState('');
@@ -187,7 +191,7 @@ export function AdminView() {
         }
       } catch (err) {
         if (!signal?.aborted && currentEpoch === epochRef.current) {
-          dispatch(setAdminError(err instanceof Error ? err.message : 'Failed to load admin data'));
+          dispatch(setAdminError(serializeApiError(err)));
         }
       }
     },
@@ -199,9 +203,7 @@ export function AdminView() {
     prevDataModeRef.current = dataMode;
 
     if (dataMode !== 'demo' && prevMode === 'demo') {
-      dispatch(setResolutionData({ candidates: [], mergeLinks: [] }));
-      dispatch(setAuditLogs([]));
-      dispatch(setSsoProviders([]));
+      dispatch(resetAdminData());
     }
 
     const controller = new AbortController();
@@ -240,7 +242,7 @@ export function AdminView() {
       );
       await loadTabData('resolution');
     } catch (err) {
-      dispatch(setAdminError(err instanceof Error ? err.message : 'Failed to merge entities'));
+      dispatch(setAdminError(serializeApiError(err)));
     }
   };
 
@@ -257,7 +259,7 @@ export function AdminView() {
       await splitEntityLink(linkId, token);
       await loadTabData('resolution');
     } catch (err) {
-      dispatch(setAdminError(err instanceof Error ? err.message : 'Failed to split entity link'));
+      dispatch(setAdminError(serializeApiError(err)));
     }
   };
 
@@ -326,7 +328,7 @@ export function AdminView() {
       setAudience('');
       setJwksUrl('');
     } catch (err) {
-      dispatch(setAdminError(err instanceof Error ? err.message : 'Failed to create SSO provider'));
+      dispatch(setAdminError(serializeApiError(err)));
     } finally {
       setSubmittingSso(false);
     }
@@ -334,50 +336,11 @@ export function AdminView() {
 
   return (
     <div {...stylex.props(adminStyles.stack)}>
-      <section aria-label="SLA & Capacity Reports" {...stylex.props(adminStyles.kpiStrip)}>
-        <KpiSparkCard
-          label="Fleet SLA Uptime"
-          value="99.98%"
-          delta="30d Target 99.95%"
-          deltaTone="ok"
-          icon="shield"
-          sparkline={[99.95, 99.96, 99.97, 99.98, 99.98]}
-          sparklineTone="ok"
-        />
-        <KpiSparkCard
-          label="Ingestion Headroom"
-          value="68%"
-          delta="340k / 500k mps"
-          deltaTone="ok"
-          sparkline={[58, 62, 65, 67, 68]}
-          sparklineTone="ok"
-        />
-        <KpiSparkCard
-          label="Storage Retention"
-          value="30d / 7d"
-          delta="ClickHouse + Hot"
-          deltaTone="neutral"
-          sparkline={[28, 29, 30, 30, 30]}
-        />
-        <KpiSparkCard
-          label="Entity Resolution Match"
-          value="94.2%"
-          delta="CMDB + Agent"
-          deltaTone="ok"
-          sparkline={[89, 91, 92.5, 93.8, 94.2]}
-          sparklineTone="ok"
-        />
-      </section>
-
       <Card>
         <div {...stylex.props(adminStyles.toolbar)}>
           <div {...stylex.props(adminStyles.titleGroup)}>
             <h2 {...stylex.props(adminStyles.title)}>Admin & Governance</h2>
-            <StatusPill
-              tone={dataMode === 'demo' ? 'info' : 'ok'}
-              label={dataMode === 'demo' ? 'Demo Governance' : 'Live Governance'}
-              pulse={dataMode !== 'demo'}
-            />
+            <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
           </div>
           <div role="tablist" aria-label="Admin sections" {...stylex.props(adminStyles.tabRow)}>
             {TABS.map((tab) => (
@@ -396,11 +359,13 @@ export function AdminView() {
         </div>
       </Card>
 
-      {error && (
-        <div role="alert" {...stylex.props(adminStyles.errorBanner)}>
-          {error}
-        </div>
-      )}
+      {error ? (
+        <ErrorPanel
+          error={error}
+          onRetry={() => void loadTabData(activeTab)}
+          context="Admin & Governance"
+        />
+      ) : null}
 
       {loading ? (
         <CardListSkeleton cards={3} label="Loading governance controls" />

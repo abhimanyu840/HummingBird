@@ -8,7 +8,6 @@ import {
   HummingbirdLogo,
   Icon,
   PopoverMenu,
-  StatusPill,
   type CommandItem,
   type IconName,
   type PopoverMenuItem,
@@ -21,12 +20,19 @@ const SignInModal = lazy(() =>
   import('./SignInModal').then((m) => ({ default: m.SignInModal })),
 );
 import { setSignInModalOpen, signOut } from '../store/authSlice';
+import {
+  fetchSummary,
+  resetSummary,
+  useAlertSummary,
+  useProblemSummary,
+} from '../store/summarySlice';
 import { useAppDispatch, useAppSelector } from '../store/store';
 import {
   resolveTheme,
   routeFromHash,
   setActiveTenantId,
   setCommandPaletteOpen,
+  setDataMode,
   setRoute,
   setSystemTheme,
   setThemeMode,
@@ -44,7 +50,6 @@ interface NavEntry {
   label: string;
   icon: IconName;
   section: 'COMMAND' | 'RESPOND' | 'OBSERVE' | 'CONNECT & GOVERN';
-  badge?: string;
   keywords: string[];
 }
 
@@ -71,7 +76,6 @@ const NAV_ITEMS: ReadonlyArray<NavEntry> = [
     label: 'Problems & RCA',
     icon: 'incidents',
     section: 'RESPOND',
-    badge: '3',
     keywords: ['incidents', 'rca', 'root cause', 'ai'],
   },
   {
@@ -80,7 +84,6 @@ const NAV_ITEMS: ReadonlyArray<NavEntry> = [
     label: 'Alert Policies',
     icon: 'alerts',
     section: 'RESPOND',
-    badge: '12',
     keywords: ['alerts', 'rules', 'thresholds', 'slo'],
   },
   {
@@ -160,8 +163,11 @@ export function AppShell() {
   const token = useAppSelector((s) => s.auth.token);
   const authMethod = useAppSelector((s) => s.auth.authMethod);
   const userLabel = useAppSelector((s) => s.auth.userLabel);
+  const role = useAppSelector((s) => s.auth.role);
+  const email = useAppSelector((s) => s.auth.email);
   const signInModalOpen = useAppSelector((s) => s.auth.signInModalOpen);
 
+  const dataMode = useAppSelector((s) => s.uiShell.dataMode);
   const themeMode = useAppSelector((s) => s.uiShell.themeMode);
   const systemTheme = useAppSelector((s) => s.uiShell.systemTheme);
   const railCollapsed = useAppSelector((s) => s.uiShell.railCollapsed);
@@ -171,6 +177,9 @@ export function AppShell() {
   const wallboardActive = useAppSelector((s) => s.uiShell.wallboardActive);
   const wallboardPaused = useAppSelector((s) => s.uiShell.wallboardPaused);
   const wallboardIntervalSec = useAppSelector((s) => s.uiShell.wallboardIntervalSec);
+
+  const { openCount } = useProblemSummary();
+  const { firingCount } = useAlertSummary();
 
   const [queryClient] = useState(
     () =>
@@ -212,6 +221,17 @@ export function AppShell() {
   useEffect(() => {
     dispatch(setRoute(routeFromHash(location.pathname)));
   }, [dispatch, location.pathname]);
+
+  useEffect(() => {
+    if (!token && dataMode !== 'demo') {
+      dispatch(resetSummary());
+      return;
+    }
+    const promise = dispatch(fetchSummary());
+    return () => {
+      promise.abort();
+    };
+  }, [dispatch, activeTenantId, dataMode, token]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -371,35 +391,43 @@ export function AppShell() {
           {!collapsed ? (
             <p {...stylex.props(shellStyles.railSectionLabel)}>{sectionName}</p>
           ) : null}
-          {NAV_ITEMS.filter((item) => item.section === sectionName).map((item) => (
-            <NavLink
-              key={item.id}
-              to={item.path}
-              title={item.label}
-              aria-label={collapsed ? item.label : undefined}
-              onClick={onNavigate}
-              {...({
-                className: ({ isActive }: { isActive: boolean }) =>
-                  stylex.props(
-                    shellStyles.navItem,
-                    collapsed && shellStyles.navItemCollapsed,
-                    isActive && shellStyles.navItemActive,
-                  ).className,
-              })}
-            >
-              <span {...stylex.props(shellStyles.navItemLeft)}>
-                <Icon name={item.icon} size={16} />
-                {!collapsed ? (
-                  <span {...stylex.props(shellStyles.navItemLabel)}>{item.label}</span>
-                ) : null}
-              </span>
-              {!collapsed && item.badge ? (
-                <span aria-hidden="true" {...stylex.props(shellStyles.navBadge)}>
-                  {item.badge}
+          {NAV_ITEMS.filter((item) => item.section === sectionName).map((item) => {
+            const badgeCount =
+              item.id === 'incidents' ? openCount : item.id === 'alerts' ? firingCount : 0;
+            return (
+              <NavLink
+                key={item.id}
+                to={item.path}
+                title={item.label}
+                aria-label={collapsed ? item.label : undefined}
+                onClick={onNavigate}
+                {...({
+                  className: ({ isActive }: { isActive: boolean }) =>
+                    stylex.props(
+                      shellStyles.navItem,
+                      collapsed && shellStyles.navItemCollapsed,
+                      isActive && shellStyles.navItemActive,
+                    ).className,
+                })}
+              >
+                <span {...stylex.props(shellStyles.navItemLeft)}>
+                  <Icon name={item.icon} size={16} />
+                  {!collapsed ? (
+                    <span {...stylex.props(shellStyles.navItemLabel)}>{item.label}</span>
+                  ) : null}
                 </span>
-              ) : null}
-            </NavLink>
-          ))}
+                {!collapsed && badgeCount > 0 ? (
+                  <span
+                    data-testid={`nav-badge-${item.id}`}
+                    aria-label={`${badgeCount}`}
+                    {...stylex.props(shellStyles.navBadge)}
+                  >
+                    {badgeCount}
+                  </span>
+                ) : null}
+              </NavLink>
+            );
+          })}
         </div>
       ))}
     </nav>
@@ -503,11 +531,6 @@ export function AppShell() {
                     <strong>{activeTenant?.name ?? activeTenantId}</strong>
                   </div>
 
-                  <div {...stylex.props(shellStyles.railTrustPill)}>
-                    <Icon name="shield" size={14} />
-                    <span>Air-Gapped · 100% Local AI</span>
-                  </div>
-
                   <button
                     type="button"
                     onClick={() => dispatch(setSignInModalOpen(true))}
@@ -515,9 +538,15 @@ export function AppShell() {
                   >
                     <span {...stylex.props(shellStyles.avatar)}>{userInitials(userLabel)}</span>
                     <span {...stylex.props(shellStyles.userTextWrap)}>
-                      <span {...stylex.props(shellStyles.userName)}>{userLabel}</span>
+                      <span {...stylex.props(shellStyles.userName)}>
+                        {token ? `Signed in as ${userLabel}` : userLabel}
+                      </span>
                       <span {...stylex.props(shellStyles.userSub)}>
-                        {token ? 'Sign in / Switch workspace' : 'Signed out · Sign in'}
+                        {token
+                          ? tenants.length > 1
+                            ? 'Sign out / Switch workspace'
+                            : 'Sign out'
+                          : 'Signed out · Sign in'}
                       </span>
                     </span>
                   </button>
@@ -618,10 +647,11 @@ export function AppShell() {
                     <span {...stylex.props(shellStyles.popoverTriggerContent)}>
                       <Icon name="user" size={14} />
                       <span>{userLabel}</span>
-                      <StatusPill
-                        tone={token ? 'ok' : 'warn'}
-                        label={token ? authMethod.toUpperCase() : 'Signed out'}
-                      />
+                      {token && role ? (
+                        <span {...stylex.props(shellStyles.userMenuRole)}>{role}</span>
+                      ) : !token ? (
+                        <span {...stylex.props(shellStyles.userMenuRole)}>Signed out</span>
+                      ) : null}
                     </span>
                   }
                   header={
@@ -631,8 +661,15 @@ export function AppShell() {
                       </span>
                       <div {...stylex.props(shellStyles.userMenuMeta)}>
                         <span {...stylex.props(shellStyles.userMenuName)}>{userLabel}</span>
+                        {email ? (
+                          <span {...stylex.props(shellStyles.userMenuRole)}>{email}</span>
+                        ) : null}
                         <span {...stylex.props(shellStyles.userMenuRole)}>
-                          {token ? `${authMethod.toUpperCase()} · Admin` : 'Signed out'}
+                          {token
+                            ? authMethod === 'token'
+                              ? `Signed in with API token · ${role}`
+                              : `${authMethod.toUpperCase()} · ${role}`
+                            : 'Signed out'}
                         </span>
                       </div>
                     </div>
@@ -653,6 +690,26 @@ export function AppShell() {
                 />
               </div>
             </header>
+
+            {dataMode === 'demo' ? (
+              <div
+                data-testid="demo-data-banner"
+                role="status"
+                {...stylex.props(shellStyles.demoBanner)}
+              >
+                <span {...stylex.props(shellStyles.demoBannerText)}>
+                  <Icon name="shield" size={14} />
+                  <span>DEMO DATA — Simulated environment, not your live workspace</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => dispatch(setDataMode('live'))}
+                  {...stylex.props(shellStyles.demoBannerBtn)}
+                >
+                  Switch to Live mode
+                </button>
+              </div>
+            ) : null}
 
             <main {...stylex.props(shellStyles.main)}>
               <AppRouter />

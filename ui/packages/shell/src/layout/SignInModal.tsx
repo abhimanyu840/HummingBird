@@ -421,7 +421,13 @@ export function SignInModal() {
           </span>
           <StatusPill
             tone={currentToken ? 'ok' : 'warn'}
-            label={currentToken ? currentMethod.toUpperCase() : 'UNAUTHENTICATED'}
+            label={
+              currentToken
+                ? currentMethod === 'token'
+                  ? 'Signed in with API token'
+                  : currentMethod.toUpperCase()
+                : 'UNAUTHENTICATED'
+            }
           />
         </div>
 

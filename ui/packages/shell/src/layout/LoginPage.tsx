@@ -7,7 +7,6 @@ import {
   Icon,
   Input,
   Select,
-  StatusPill,
 } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import { DEFAULT_DEV_TOKEN, setAuthSession, setSignInModalOpen } from '../store/authSlice';
@@ -667,8 +666,8 @@ export function LoginPage() {
                 <Icon name="hosts" size={18} />
               </span>
               <div>
-                <div {...stylex.props(styles.statValue)}>10,000+</div>
-                <div {...stylex.props(styles.statLabel)}>Hosts</div>
+                <div {...stylex.props(styles.statLabel)}>Unified telemetry</div>
+                <div {...stylex.props(styles.statLabel)}>Host &amp; agentless</div>
               </div>
             </div>
 
@@ -677,8 +676,8 @@ export function LoginPage() {
                 <Icon name="metrics" size={18} />
               </span>
               <div>
-                <div {...stylex.props(styles.statValue)}>500k</div>
-                <div {...stylex.props(styles.statLabel)}>Metrics/sec</div>
+                <div {...stylex.props(styles.statLabel)}>Deterministic RCA</div>
+                <div {...stylex.props(styles.statLabel)}>Topology-first</div>
               </div>
             </div>
 
@@ -687,8 +686,8 @@ export function LoginPage() {
                 <Icon name="shield" size={18} />
               </span>
               <div>
-                <div {...stylex.props(styles.statValue)}>100%</div>
-                <div {...stylex.props(styles.statLabel)}>Air-gapped ready</div>
+                <div {...stylex.props(styles.statLabel)}>Self-hosted</div>
+                <div {...stylex.props(styles.statLabel)}>On-prem deployment</div>
               </div>
             </div>
           </div>
@@ -743,16 +742,6 @@ export function LoginPage() {
             </text>
             <circle cx="280" cy="146" r="3.5" fill="#10B981" />
           </svg>
-        </div>
-
-        <div {...stylex.props(styles.trustBar)}>
-          <StatusPill tone="ok" label="All systems operational" pulse />
-          <span {...stylex.props(styles.trustDivider)}>|</span>
-          <span>LOCAL TELEMETRY</span>
-          <span {...stylex.props(styles.trustDivider)}>|</span>
-          <span>PII MASKING ENABLED</span>
-          <span {...stylex.props(styles.trustDivider)}>|</span>
-          <span>PRIVATE AI ENGINE</span>
         </div>
       </section>
 

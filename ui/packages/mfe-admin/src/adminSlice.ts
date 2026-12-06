@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit';
-import { rootReducer } from '@hummingbird/shell';
+import { rootReducer, type SerializedApiError } from '@hummingbird/shell';
 import type {
   AuditLogEntry,
   EntityMergeLink,
@@ -16,7 +16,8 @@ export interface AdminState {
   auditLogs: AuditLogEntry[];
   ssoProviders: SsoProviderConfig[];
   loading: boolean;
-  error: string | null;
+  error: SerializedApiError | string | null;
+  lastFetchedAt: number | null;
 }
 
 const initialState: AdminState = {
@@ -27,6 +28,7 @@ const initialState: AdminState = {
   ssoProviders: [],
   loading: true,
   error: null,
+  lastFetchedAt: null,
 };
 
 export const adminSlice = createSlice({
@@ -47,23 +49,34 @@ export const adminSlice = createSlice({
       state.mergeLinks = action.payload.mergeLinks;
       state.loading = false;
       state.error = null;
+      state.lastFetchedAt = Date.now();
     },
     setAuditLogs(state, action: PayloadAction<AuditLogEntry[]>) {
       state.auditLogs = action.payload;
       state.loading = false;
       state.error = null;
+      state.lastFetchedAt = Date.now();
     },
     setSsoProviders(state, action: PayloadAction<SsoProviderConfig[]>) {
       state.ssoProviders = action.payload;
       state.loading = false;
       state.error = null;
+      state.lastFetchedAt = Date.now();
     },
     addSsoProvider(state, action: PayloadAction<SsoProviderConfig>) {
       state.ssoProviders.unshift(action.payload);
     },
-    setAdminError(state, action: PayloadAction<string | null>) {
+    setAdminError(state, action: PayloadAction<SerializedApiError | string | null>) {
       state.error = action.payload;
       state.loading = false;
+    },
+    resetAdminData(state) {
+      state.candidates = [];
+      state.mergeLinks = [];
+      state.auditLogs = [];
+      state.ssoProviders = [];
+      state.error = null;
+      state.lastFetchedAt = null;
     },
   },
 });
@@ -81,4 +94,5 @@ export const {
   setSsoProviders,
   addSsoProvider,
   setAdminError,
+  resetAdminData,
 } = adminSlice.actions;
