@@ -11,6 +11,7 @@ import {
   type ToastItem,
 } from '@hummingbird/design-system';
 import {
+  openHelpDrawer,
   serializeApiError,
   useAppDispatch,
   useAppSelector,
@@ -38,6 +39,8 @@ import {
 } from './connectionsSlice';
 import { connectionsStyles } from './connections.stylex';
 import { createDemoConnectionsDataset } from './demoFixtures';
+import { AddServerWizard } from './components/AddServerWizard';
+import { RemoteMonitorWizard } from './components/RemoteMonitorWizard';
 import { AiEngineTab } from './tabs/AiEngineTab';
 import { AgentOnboardingTab } from './tabs/AgentOnboardingTab';
 import { ConnectorsTab } from './tabs/ConnectorsTab';
@@ -77,8 +80,31 @@ export function ConnectionsHubView() {
   const lastFetchedAt = useAppSelector((s) => s.connections?.lastFetchedAt ?? null);
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [addServerOpen, setAddServerOpen] = useState(false);
+  const [remoteMonitorOpen, setRemoteMonitorOpen] = useState(false);
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
+
+  useEffect(() => {
+    const syncWizardFromUrl = () => {
+      if (typeof window === 'undefined') return;
+      const hash = window.location.hash || '';
+      const qIndex = hash.indexOf('?');
+      const hashParams = qIndex >= 0 ? new URLSearchParams(hash.slice(qIndex)) : null;
+      const searchParams = window.location.search
+        ? new URLSearchParams(window.location.search)
+        : null;
+      const wizard = hashParams?.get('wizard') ?? searchParams?.get('wizard');
+      if (wizard === 'add-server') {
+        setAddServerOpen(true);
+      } else if (wizard === 'remote') {
+        setRemoteMonitorOpen(true);
+      }
+    };
+    syncWizardFromUrl();
+    window.addEventListener('hashchange', syncWizardFromUrl);
+    return () => window.removeEventListener('hashchange', syncWizardFromUrl);
+  }, []);
 
   const notify = useCallback((toast: Omit<ToastItem, 'id'>) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -201,13 +227,24 @@ export function ConnectionsHubView() {
       <PageHeader
         title={t('nav.integrations')}
         description={t('pages.integrations.description')}
+        onInContextHelpClick={() => dispatch(openHelpDrawer('connections'))}
+        primaryAction={
+          <Button type="button" variant="primary" onClick={() => setAddServerOpen(true)}>
+            Add a server
+          </Button>
+        }
         secondaryControls={
-          dataMode === 'live' ? (
-            <FreshnessBadge
-              updatedAt={lastFetchedAt}
-              hasError={Boolean(error) || partialErrors.length > 0}
-            />
-          ) : null
+          <>
+            <Button type="button" variant="secondary" onClick={() => setRemoteMonitorOpen(true)}>
+              Monitor without installing
+            </Button>
+            {dataMode === 'live' ? (
+              <FreshnessBadge
+                updatedAt={lastFetchedAt}
+                hasError={Boolean(error) || partialErrors.length > 0}
+              />
+            ) : null}
+          </>
         }
         helpTo="/help/glossary"
       />
@@ -259,14 +296,31 @@ export function ConnectionsHubView() {
       ) : activeTab === 'databases' ? (
         <DatabasesTab onNotify={notify} />
       ) : activeTab === 'connectors' ? (
-        <ConnectorsTab onNotify={notify} />
+        <ConnectorsTab
+          onNotify={notify}
+          onOpenRemoteMonitor={() => setRemoteMonitorOpen(true)}
+        />
       ) : activeTab === 'telemetry' ? (
         <UniversalTelemetryTab onNotify={notify} />
       ) : activeTab === 'agents' ? (
-        <AgentOnboardingTab onNotify={notify} />
+        <AgentOnboardingTab
+          onNotify={notify}
+          onOpenAddServer={() => setAddServerOpen(true)}
+        />
       ) : activeTab === 'ai' ? (
         <AiEngineTab onNotify={notify} />
       ) : null}
+
+      <AddServerWizard
+        open={addServerOpen}
+        onClose={() => setAddServerOpen(false)}
+        onEnrolled={() => void reload()}
+      />
+      <RemoteMonitorWizard
+        open={remoteMonitorOpen}
+        onClose={() => setRemoteMonitorOpen(false)}
+        onSaved={() => void reload()}
+      />
 
       <ToastRegion toasts={toasts} onDismiss={dismissToast} />
     </div>

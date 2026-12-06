@@ -1,4 +1,10 @@
 export { ConnectionsHubView } from './ConnectionsHubView';
+export { AddServerWizard, type AddServerWizardProps } from './components/AddServerWizard';
+export {
+  RemoteMonitorWizard,
+  type RemoteMonitorWizardProps,
+  type RemoteSourceType,
+} from './components/RemoteMonitorWizard';
 export {
   connectionsSlice,
   injectedConnectionsReducer,

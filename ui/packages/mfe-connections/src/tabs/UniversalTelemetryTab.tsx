@@ -14,7 +14,7 @@ import {
   type ColumnDef,
   type ToastItem,
 } from '@hummingbird/design-system';
-import { ApiError, useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import { ApiError, openHelpDrawer, useAppDispatch, useAppSelector } from '@hummingbird/shell';
 import {
   deletePollTarget,
   deleteProfile,
@@ -1152,7 +1152,20 @@ export function UniversalTelemetryTab({ onNotify }: UniversalTelemetryTabProps) 
                 />
               </div>
             ) : (
-              <EmptyState message="Click Run Dry-Run Test to preview extracted metrics and label budget." />
+              <EmptyState
+                icon="metrics"
+                title="No dry-run preview yet"
+                description="Click Run Dry-Run Test to preview extracted metrics and label budget before saving."
+                secondaryAction={
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => dispatch(openHelpDrawer('connections'))}
+                  >
+                    Learn more
+                  </Button>
+                }
+              />
             )}
           </div>
         </Card>

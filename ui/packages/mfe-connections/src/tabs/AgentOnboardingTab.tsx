@@ -5,6 +5,7 @@ import {
   Button,
   Card,
   DataTable,
+  EmptyState,
   Input,
   KpiSparkCard,
   paginateArray,
@@ -14,7 +15,7 @@ import {
   type StatusPillTone,
   type ToastItem,
 } from '@hummingbird/design-system';
-import { useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import { openHelpDrawer, useAppDispatch, useAppSelector } from '@hummingbird/shell';
 import {
   createEnrollmentToken,
   revokeEnrollmentToken,
@@ -49,6 +50,7 @@ const OS_TABS: ReadonlyArray<{ id: OsTarget; label: string }> = [
 
 export interface AgentOnboardingTabProps {
   onNotify: (toast: Omit<ToastItem, 'id'>) => void;
+  onOpenAddServer?: () => void;
 }
 
 function getTokenStatus(tok: EnrollmentTokenRecord): {
@@ -88,7 +90,7 @@ function buildDemoInstallCommands(tokenValue: string): Record<OsTarget, string> 
   };
 }
 
-export function AgentOnboardingTab({ onNotify }: AgentOnboardingTabProps) {
+export function AgentOnboardingTab({ onNotify, onOpenAddServer }: AgentOnboardingTabProps) {
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
@@ -430,65 +432,89 @@ export function AgentOnboardingTab({ onNotify }: AgentOnboardingTabProps) {
             />
           </div>
 
-          <DataTable<EnrolledAgent>
-            label="Enrolled Agents"
-            columns={
-              [
-                {
-                  accessorKey: 'host_id',
-                  header: 'Host ID',
-                  cell: ({ row }) => (
-                    <span {...stylex.props(connectionsStyles.monoCell)}>
-                      {row.original.host_id}
-                    </span>
-                  ),
-                },
-                {
-                  id: 'hostname',
-                  header: 'Hostname',
-                  accessorFn: (a) => a.hostname ?? '—',
-                },
-                {
-                  id: 'os_target',
-                  header: 'OS',
-                  accessorFn: (a) => a.os_target ?? '—',
-                  cell: ({ row }) => (
-                    <span {...stylex.props(connectionsStyles.monoCell)}>
-                      {row.original.os_target ?? '—'}
-                    </span>
-                  ),
-                },
-                {
-                  id: 'agent_version',
-                  header: 'Version',
-                  accessorFn: (a) => a.agent_version ?? '—',
-                  cell: ({ row }) => (
-                    <span {...stylex.props(connectionsStyles.monoCell)}>
-                      {row.original.agent_version ?? '—'}
-                    </span>
-                  ),
-                },
-                {
-                  id: 'status',
-                  header: 'Status',
-                  accessorFn: (a) => a.status ?? 'enrolled',
-                  cell: ({ row }) => (
-                    <StatusPill
-                      tone={row.original.status === 'online' ? 'ok' : 'neutral'}
-                      label={row.original.status ?? 'enrolled'}
-                    />
-                  ),
-                },
-              ] satisfies ColumnDef<EnrolledAgent>[]
-            }
-            queryKey={['connections-enrolled-agents', filteredAgents.length]}
-            fetchPage={(page) => Promise.resolve(paginateArray(filteredAgents, page, 25))}
-            initialPage={paginateArray(filteredAgents, 0, 25)}
-            height={300}
-            initialSkeletonRows={8}
-            getRowId={(agent) => agent.id ?? agent.host_id}
-            emptyMessage="No enrolled agents match the current filter."
-          />
+          {enrolledAgents.length === 0 && !search.trim() ? (
+            <EmptyState
+              icon="hosts"
+              title="No servers connected yet"
+              description="Install the lightweight Hummingbird agent on a Linux or Windows server to start streaming metrics and logs in under a minute."
+              primaryAction={
+                onOpenAddServer ? (
+                  <Button type="button" variant="primary" onClick={onOpenAddServer}>
+                    Add a server
+                  </Button>
+                ) : undefined
+              }
+              secondaryAction={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => dispatch(openHelpDrawer('connections'))}
+                >
+                  Learn more
+                </Button>
+              }
+            />
+          ) : (
+            <DataTable<EnrolledAgent>
+              label="Enrolled Agents"
+              columns={
+                [
+                  {
+                    accessorKey: 'host_id',
+                    header: 'Host ID',
+                    cell: ({ row }) => (
+                      <span {...stylex.props(connectionsStyles.monoCell)}>
+                        {row.original.host_id}
+                      </span>
+                    ),
+                  },
+                  {
+                    id: 'hostname',
+                    header: 'Hostname',
+                    accessorFn: (a) => a.hostname ?? '—',
+                  },
+                  {
+                    id: 'os_target',
+                    header: 'OS',
+                    accessorFn: (a) => a.os_target ?? '—',
+                    cell: ({ row }) => (
+                      <span {...stylex.props(connectionsStyles.monoCell)}>
+                        {row.original.os_target ?? '—'}
+                      </span>
+                    ),
+                  },
+                  {
+                    id: 'agent_version',
+                    header: 'Version',
+                    accessorFn: (a) => a.agent_version ?? '—',
+                    cell: ({ row }) => (
+                      <span {...stylex.props(connectionsStyles.monoCell)}>
+                        {row.original.agent_version ?? '—'}
+                      </span>
+                    ),
+                  },
+                  {
+                    id: 'status',
+                    header: 'Status',
+                    accessorFn: (a) => a.status ?? 'enrolled',
+                    cell: ({ row }) => (
+                      <StatusPill
+                        tone={row.original.status === 'online' ? 'ok' : 'neutral'}
+                        label={row.original.status ?? 'enrolled'}
+                      />
+                    ),
+                  },
+                ] satisfies ColumnDef<EnrolledAgent>[]
+              }
+              queryKey={['connections-enrolled-agents', filteredAgents.length]}
+              fetchPage={(page) => Promise.resolve(paginateArray(filteredAgents, page, 25))}
+              initialPage={paginateArray(filteredAgents, 0, 25)}
+              height={300}
+              initialSkeletonRows={8}
+              getRowId={(agent) => agent.id ?? agent.host_id}
+              emptyMessage="No enrolled agents match the current filter."
+            />
+          )}
 
           <DataTable<EnrollmentTokenRecord>
             label="Enrollment Tokens"

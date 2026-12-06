@@ -4,6 +4,7 @@ import {
   Button,
   DataTable,
   Drawer,
+  EmptyState,
   Input,
   paginateArray,
   Select,
@@ -13,7 +14,7 @@ import {
   type StatusPillTone,
   type ToastItem,
 } from '@hummingbird/design-system';
-import { useAppDispatch, useAppSelector, useI18n } from '@hummingbird/shell';
+import { openHelpDrawer, useAppDispatch, useAppSelector, useI18n } from '@hummingbird/shell';
 import {
   createSource,
   deleteSource,
@@ -275,8 +276,29 @@ export function DatabasesTab({ onNotify }: DatabasesTabProps) {
         </div>
       ) : null}
 
-      <DataTable<DataSourceConnection>
-        label="Databases and Storage Sources"
+      {sources.length === 0 ? (
+        <EmptyState
+          icon="admin"
+          title="No databases or storage sources configured"
+          description="Register ClickHouse, PostgreSQL, Valkey, or SeaweedFS connections using Vault or environment secret references."
+          primaryAction={
+            <Button type="button" variant="primary" onClick={openAdd}>
+              Add Data Source
+            </Button>
+          }
+          secondaryAction={
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => dispatch(openHelpDrawer('connections'))}
+            >
+              Learn more
+            </Button>
+          }
+        />
+      ) : (
+        <DataTable<DataSourceConnection>
+          label="Databases and Storage Sources"
         columns={
           [
             { accessorKey: 'name', header: 'Name' },
@@ -377,6 +399,7 @@ export function DatabasesTab({ onNotify }: DatabasesTabProps) {
         getRowId={(src) => src.id}
         emptyMessage="No databases or storage sources configured yet."
       />
+      )}
 
       {drawerOpen ? (
         <Drawer

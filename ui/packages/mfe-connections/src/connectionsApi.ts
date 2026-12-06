@@ -94,6 +94,27 @@ export interface ConnectorSyncResult {
   detail?: string;
 }
 
+export interface ConnectorTestRequest {
+  kind: ConnectorKind;
+  base_url: string;
+  secret_ref: string;
+  allow_private: boolean;
+}
+
+export interface ConnectorTestResult {
+  status: 'healthy' | 'unreachable';
+  latency_ms: number | null;
+  checked_at: string;
+  resolved_ip?: string | null;
+  error: string | null;
+}
+
+export interface HostPollItem {
+  host_id: string;
+  hostname?: string | null;
+  last_seen?: string | null;
+}
+
 export interface EnrollmentTokenRecord {
   id: string;
   os_target: OsTarget;
@@ -395,6 +416,33 @@ export async function syncConnector(
     token,
     { method: 'POST', signal },
   );
+}
+
+export async function testConnectorConnection(
+  token: string,
+  body: ConnectorTestRequest,
+  signal?: AbortSignal,
+): Promise<ConnectorTestResult> {
+  return apiFetch<ConnectorTestResult>('/api/v1/connections/connectors/test', token, {
+    method: 'POST',
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
+export async function fetchHostsCountOrList(
+  token: string,
+  signal?: AbortSignal,
+): Promise<HostPollItem[]> {
+  const payload = await apiFetch<{ hosts?: HostPollItem[] } | HostPollItem[]>(
+    '/api/v1/hosts?limit=50',
+    token,
+    { method: 'GET', signal },
+  );
+  if (Array.isArray(payload)) {
+    return payload;
+  }
+  return Array.isArray(payload.hosts) ? payload.hosts : [];
 }
 
 export async function fetchProfiles(

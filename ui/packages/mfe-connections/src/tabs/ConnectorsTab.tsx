@@ -4,6 +4,7 @@ import {
   Button,
   DataTable,
   Drawer,
+  EmptyState,
   Input,
   paginateArray,
   Select,
@@ -12,7 +13,7 @@ import {
   type StatusPillTone,
   type ToastItem,
 } from '@hummingbird/design-system';
-import { useAppDispatch, useAppSelector, useI18n } from '@hummingbird/shell';
+import { openHelpDrawer, useAppDispatch, useAppSelector, useI18n } from '@hummingbird/shell';
 import {
   createConnector,
   deleteConnector,
@@ -43,6 +44,7 @@ const CONNECTOR_KINDS: ReadonlyArray<{ value: ConnectorKind; label: string }> = 
 
 export interface ConnectorsTabProps {
   onNotify: (toast: Omit<ToastItem, 'id'>) => void;
+  onOpenRemoteMonitor?: () => void;
 }
 
 function statusTone(status: string): StatusPillTone {
@@ -53,7 +55,7 @@ function statusTone(status: string): StatusPillTone {
   return 'neutral';
 }
 
-export function ConnectorsTab({ onNotify }: ConnectorsTabProps) {
+export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabProps) {
   const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
@@ -289,8 +291,33 @@ export function ConnectorsTab({ onNotify }: ConnectorsTabProps) {
         </div>
       ) : null}
 
-      <DataTable<ConnectorConfig>
-        label="Enterprise Connectors and Collectors"
+      {connectors.length === 0 ? (
+        <EmptyState
+          icon="topology"
+          title="No external tools or remote collectors yet"
+          description="Connect ServiceNow, Dynatrace, ManageEngine, or monitor devices agentlessly via SNMP, WinRM, SSH, or Redfish."
+          primaryAction={
+            <Button
+              type="button"
+              variant="primary"
+              onClick={onOpenRemoteMonitor ?? openAdd}
+            >
+              Monitor without installing
+            </Button>
+          }
+          secondaryAction={
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => dispatch(openHelpDrawer('connections'))}
+            >
+              Learn more
+            </Button>
+          }
+        />
+      ) : (
+        <DataTable<ConnectorConfig>
+          label="Enterprise Connectors and Collectors"
         columns={
           [
             { accessorKey: 'name', header: 'Name' },
@@ -394,6 +421,7 @@ export function ConnectorsTab({ onNotify }: ConnectorsTabProps) {
         getRowId={(conn) => conn.id}
         emptyMessage="No enterprise connectors or collectors configured yet."
       />
+      )}
 
       {drawerOpen ? (
         <Drawer
