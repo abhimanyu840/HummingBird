@@ -29,7 +29,6 @@ export function buildCytoscapeStyle(theme: ResolvedTheme): StylesheetJson {
     {
       selector: 'node',
       style: {
-        label: 'data(label)',
         color: textColor,
         'background-color': defaultNodeBg,
         'border-color': borderDefault,
@@ -39,6 +38,12 @@ export function buildCytoscapeStyle(theme: ResolvedTheme): StylesheetJson {
         'text-margin-y': 6,
         width: 32,
         height: 32,
+      },
+    },
+    {
+      selector: 'node[label]',
+      style: {
+        label: 'data(label)',
       },
     },
     {
@@ -69,7 +74,6 @@ export function buildCytoscapeStyle(theme: ResolvedTheme): StylesheetJson {
     {
       selector: 'edge',
       style: {
-        label: 'data(label)',
         width: 2,
         'line-color': edgeColor,
         'target-arrow-color': edgeColor,
@@ -78,6 +82,12 @@ export function buildCytoscapeStyle(theme: ResolvedTheme): StylesheetJson {
         'font-size': 9,
         color: edgeLabelColor,
         'text-rotation': 'autorotate',
+      },
+    },
+    {
+      selector: 'edge[label]',
+      style: {
+        label: 'data(label)',
       },
     },
     {
@@ -118,7 +128,7 @@ export function TopologyGraph({
       ...nodes.map((node) => ({
         data: {
           id: node.id,
-          label: node.label,
+          label: node.label || (node as { name?: string }).name || node.id,
           entity_type: node.entity_type,
           severity: node.severity ?? 'ok',
         },

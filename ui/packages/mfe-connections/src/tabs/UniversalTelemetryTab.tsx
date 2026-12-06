@@ -4,12 +4,14 @@ import {
   Badge,
   Button,
   Card,
+  DataTable,
   Drawer,
   EmptyState,
   Input,
+  paginateArray,
   Select,
   StatusPill,
-  TableRegion,
+  type ColumnDef,
   type ToastItem,
 } from '@hummingbird/design-system';
 import { ApiError, useAppDispatch, useAppSelector } from '@hummingbird/shell';
@@ -1098,38 +1100,56 @@ export function UniversalTelemetryTab({ onNotify }: UniversalTelemetryTabProps) 
                     ))}
                   </div>
                 ) : null}
-                {testResult.samples.length === 0 ? (
-                  <EmptyState message="Dry-Run produced 0 samples for this payload." />
-                ) : (
-                  <TableRegion label="Dry-Run Extracted Samples">
-                    <thead>
-                      <tr>
-                        <th {...stylex.props(connectionsStyles.th)}>Metric</th>
-                        <th {...stylex.props(connectionsStyles.th)}>Kind</th>
-                        <th {...stylex.props(connectionsStyles.th)}>Value</th>
-                        <th {...stylex.props(connectionsStyles.th)}>Labels</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {testResult.samples.map((s, idx) => (
-                        <tr key={`sample-${idx}`}>
-                          <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                            {s.metric_name}
-                          </td>
-                          <td {...stylex.props(connectionsStyles.td)}>{s.kind}</td>
-                          <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                            {s.value} {s.unit}
-                          </td>
-                          <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                            {Object.entries(s.labels)
+                <DataTable
+                  label="Dry-Run Extracted Samples"
+                  columns={
+                    [
+                      {
+                        accessorKey: 'metric_name',
+                        header: 'Metric',
+                        cell: ({ row }) => (
+                          <span {...stylex.props(connectionsStyles.monoCell)}>
+                            {row.original.metric_name}
+                          </span>
+                        ),
+                      },
+                      { accessorKey: 'kind', header: 'Kind' },
+                      {
+                        id: 'value',
+                        header: 'Value',
+                        accessorFn: (s) => `${s.value} ${s.unit}`,
+                        cell: ({ row }) => (
+                          <span {...stylex.props(connectionsStyles.monoCell)}>
+                            {row.original.value} {row.original.unit}
+                          </span>
+                        ),
+                      },
+                      {
+                        id: 'labels',
+                        header: 'Labels',
+                        accessorFn: (s) =>
+                          Object.entries(s.labels)
+                            .map(([k, v]) => `${k}=${v}`)
+                            .join(', '),
+                        cell: ({ row }) => (
+                          <span {...stylex.props(connectionsStyles.monoCell)}>
+                            {Object.entries(row.original.labels)
                               .map(([k, v]) => `${k}=${v}`)
                               .join(', ')}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </TableRegion>
-                )}
+                          </span>
+                        ),
+                      },
+                    ] satisfies ColumnDef<(typeof testResult.samples)[number]>[]
+                  }
+                  queryKey={['ut-dryrun-samples', testResult.samples.length]}
+                  fetchPage={(page) =>
+                    Promise.resolve(paginateArray(testResult.samples, page, 25))
+                  }
+                  initialPage={paginateArray(testResult.samples, 0, 25)}
+                  height={280}
+                  initialSkeletonRows={8}
+                  emptyMessage="Dry-Run produced 0 samples for this payload."
+                />
               </div>
             ) : (
               <EmptyState message="Click Run Dry-Run Test to preview extracted metrics and label budget." />
@@ -1158,60 +1178,87 @@ export function UniversalTelemetryTab({ onNotify }: UniversalTelemetryTabProps) 
             </div>
           </div>
 
-          {visibleTargets.length === 0 ? (
-            <EmptyState message="No poll targets configured for the selected profile." />
-          ) : (
-            <TableRegion label="Poll Targets">
-              <thead>
-                <tr>
-                  <th {...stylex.props(connectionsStyles.th)}>Site / Target</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Endpoint</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Interval</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Network</th>
-                  <th {...stylex.props(connectionsStyles.th)}>State</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visibleTargets.map((t) => (
-                  <tr key={t.id}>
-                    <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                      {t.site_id} / {t.target_id}
-                    </td>
-                    <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                      {t.base_url}
-                      {t.endpoint_path}
-                    </td>
-                    <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                      {t.interval_sec}s
-                    </td>
-                    <td {...stylex.props(connectionsStyles.td)}>
-                      <StatusPill
-                        tone={t.allow_private ? 'warn' : 'ok'}
-                        label={t.allow_private ? 'Private Allowed' : 'Public Only'}
-                      />
-                    </td>
-                    <td {...stylex.props(connectionsStyles.td)}>
-                      <StatusPill
-                        tone={t.enabled ? 'ok' : 'neutral'}
-                        label={t.enabled ? 'Enabled' : 'Disabled'}
-                      />
-                    </td>
-                    <td {...stylex.props(connectionsStyles.td)}>
-                      <Button
-                        type="button"
-                        variant="danger"
-                        disabled={busyAction !== null}
-                        onClick={() => void handleDeleteTarget(t)}
-                      >
-                        Delete
-                      </Button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableRegion>
-          )}
+          <DataTable
+            label="Poll Targets"
+            columns={
+              [
+                {
+                  id: 'site_target',
+                  header: 'Site / Target',
+                  accessorFn: (t) => `${t.site_id} / ${t.target_id}`,
+                  cell: ({ row }) => (
+                    <span {...stylex.props(connectionsStyles.monoCell)}>
+                      {row.original.site_id} / {row.original.target_id}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'endpoint',
+                  header: 'Endpoint',
+                  accessorFn: (t) => `${t.base_url}${t.endpoint_path}`,
+                  cell: ({ row }) => (
+                    <span {...stylex.props(connectionsStyles.monoCell)}>
+                      {row.original.base_url}
+                      {row.original.endpoint_path}
+                    </span>
+                  ),
+                },
+                {
+                  accessorKey: 'interval_sec',
+                  header: 'Interval',
+                  cell: ({ row }) => (
+                    <span {...stylex.props(connectionsStyles.monoCell)}>
+                      {row.original.interval_sec}s
+                    </span>
+                  ),
+                },
+                {
+                  id: 'network',
+                  header: 'Network',
+                  accessorFn: (t) => (t.allow_private ? 'Private Allowed' : 'Public Only'),
+                  cell: ({ row }) => (
+                    <StatusPill
+                      tone={row.original.allow_private ? 'warn' : 'ok'}
+                      label={row.original.allow_private ? 'Private Allowed' : 'Public Only'}
+                    />
+                  ),
+                },
+                {
+                  id: 'state',
+                  header: 'State',
+                  accessorFn: (t) => (t.enabled ? 'Enabled' : 'Disabled'),
+                  cell: ({ row }) => (
+                    <StatusPill
+                      tone={row.original.enabled ? 'ok' : 'neutral'}
+                      label={row.original.enabled ? 'Enabled' : 'Disabled'}
+                    />
+                  ),
+                },
+                {
+                  id: 'actions',
+                  header: 'Actions',
+                  enableSorting: false,
+                  cell: ({ row }) => (
+                    <Button
+                      type="button"
+                      variant="danger"
+                      disabled={busyAction !== null}
+                      onClick={() => void handleDeleteTarget(row.original)}
+                    >
+                      Delete
+                    </Button>
+                  ),
+                },
+              ] satisfies ColumnDef<(typeof visibleTargets)[number]>[]
+            }
+            queryKey={['ut-poll-targets', visibleTargets.length, busyAction ?? '']}
+            fetchPage={(page) => Promise.resolve(paginateArray(visibleTargets, page, 25))}
+            initialPage={paginateArray(visibleTargets, 0, 25)}
+            height={320}
+            initialSkeletonRows={8}
+            getRowId={(t) => t.id}
+            emptyMessage="No poll targets configured for the selected profile."
+          />
         </div>
       </Card>
 
@@ -1258,47 +1305,57 @@ export function UniversalTelemetryTab({ onNotify }: UniversalTelemetryTabProps) 
             </p>
           ) : null}
 
-          {jsonEndpoints.length === 0 ? (
-            <EmptyState message="No JSON push endpoints registered." />
-          ) : (
-            <TableRegion label="JSON Push Endpoints">
-              <thead>
-                <tr>
-                  <th {...stylex.props(connectionsStyles.th)}>Slug</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Bound Profile</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Gateway Ingest Path</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {jsonEndpoints.map((ep) => {
-                  const boundName =
-                    profiles.find((p) => p.id === ep.profile_id)?.name ?? 'Generic';
-                  const ingestPath = `/api/v1/ingest/json/${ep.slug}`;
-                  return (
-                    <tr key={ep.id}>
-                      <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                        {ep.slug}
-                      </td>
-                      <td {...stylex.props(connectionsStyles.td)}>{boundName}</td>
-                      <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                        {ingestPath}
-                      </td>
-                      <td {...stylex.props(connectionsStyles.td)}>
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          onClick={() => void handleCopyIngestUrl(ep.slug)}
-                        >
-                          Copy URL
-                        </Button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </TableRegion>
-          )}
+          <DataTable
+            label="JSON Push Endpoints"
+            columns={
+              [
+                {
+                  accessorKey: 'slug',
+                  header: 'Slug',
+                  cell: ({ row }) => (
+                    <span {...stylex.props(connectionsStyles.monoCell)}>{row.original.slug}</span>
+                  ),
+                },
+                {
+                  id: 'bound_profile',
+                  header: 'Bound Profile',
+                  accessorFn: (ep) =>
+                    profiles.find((p) => p.id === ep.profile_id)?.name ?? 'Generic',
+                },
+                {
+                  id: 'ingest_path',
+                  header: 'Gateway Ingest Path',
+                  accessorFn: (ep) => `/api/v1/ingest/json/${ep.slug}`,
+                  cell: ({ row }) => (
+                    <span {...stylex.props(connectionsStyles.monoCell)}>
+                      {`/api/v1/ingest/json/${row.original.slug}`}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'actions',
+                  header: 'Actions',
+                  enableSorting: false,
+                  cell: ({ row }) => (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => void handleCopyIngestUrl(row.original.slug)}
+                    >
+                      Copy URL
+                    </Button>
+                  ),
+                },
+              ] satisfies ColumnDef<(typeof jsonEndpoints)[number]>[]
+            }
+            queryKey={['ut-json-endpoints', jsonEndpoints.length, profiles.length]}
+            fetchPage={(page) => Promise.resolve(paginateArray(jsonEndpoints, page, 25))}
+            initialPage={paginateArray(jsonEndpoints, 0, 25)}
+            height={300}
+            initialSkeletonRows={8}
+            getRowId={(ep) => ep.id}
+            emptyMessage="No JSON push endpoints registered."
+          />
         </div>
       </Card>
 

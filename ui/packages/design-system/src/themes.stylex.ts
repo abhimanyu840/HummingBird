@@ -2,16 +2,16 @@ import * as stylex from '@stylexjs/stylex';
 import { tokens } from './tokens.stylex';
 
 export const darkTheme = stylex.createTheme(tokens, {
-  bgCanvas: '#121417',
-  bgSurface: '#181B20',
-  bgSurfaceElevated: '#1E2228',
-  bgSurfaceHover: '#262B33',
-  bgInput: '#0F1114',
-  bgSkeletonBase: '#1E2228',
-  bgSkeletonHighlight: '#2A2F38',
+  bgCanvas: '#050505',
+  bgSurface: '#0A0A0A',
+  bgSurfaceElevated: '#111111',
+  bgSurfaceHover: '#1A1A1E',
+  bgInput: '#08080A',
+  bgSkeletonBase: '#111111',
+  bgSkeletonHighlight: '#1C1C20',
 
-  borderSubtle: '#2A2F38',
-  borderStrong: '#3A414D',
+  borderSubtle: 'rgba(255, 255, 255, 0.08)',
+  borderStrong: 'rgba(255, 255, 255, 0.14)',
 
   textPrimary: '#F3F5F7',
   textSecondary: '#B8C0CC',
@@ -28,12 +28,12 @@ export const darkTheme = stylex.createTheme(tokens, {
   statusOkSoft: 'rgba(16, 185, 129, 0.14)',
   statusWarn: '#F59E0B',
   statusWarnSoft: 'rgba(245, 158, 11, 0.15)',
-  statusCrit: '#EF4444',
+  statusCrit: '#F87171',
   statusCritSoft: 'rgba(239, 68, 68, 0.15)',
 
-  chartGrid: '#242933',
-  chartAxis: '#64748B',
-  chartTooltipBg: '#1E2228',
+  chartGrid: 'rgba(255, 255, 255, 0.07)',
+  chartAxis: '#737B8C',
+  chartTooltipBg: '#111111',
 });
 
 export const lightTheme = stylex.createTheme(tokens, {
@@ -53,17 +53,17 @@ export const lightTheme = stylex.createTheme(tokens, {
   textMuted: '#5E6778',
   textOnAccent: '#FFFFFF',
 
-  accentPrimary: '#0F766E',
-  accentPrimaryHover: '#115E59',
+  accentPrimary: '#0B5E57',
+  accentPrimaryHover: '#094C46',
   accentSoft: 'rgba(15, 118, 110, 0.10)',
-  accentSecondary: '#2563EB',
+  accentSecondary: '#1D4ED8',
   accentSecondarySoft: 'rgba(37, 99, 235, 0.10)',
 
-  statusOk: '#047857',
+  statusOk: '#065F46',
   statusOkSoft: 'rgba(4, 120, 87, 0.12)',
-  statusWarn: '#B45309',
+  statusWarn: '#92400E',
   statusWarnSoft: 'rgba(180, 83, 9, 0.12)',
-  statusCrit: '#DC2626',
+  statusCrit: '#B91C1C',
   statusCritSoft: 'rgba(220, 38, 38, 0.12)',
 
   chartGrid: '#E2E6ED',

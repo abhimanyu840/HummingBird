@@ -1,16 +1,16 @@
 import * as stylex from '@stylexjs/stylex';
 
 export const tokens = stylex.defineVars({
-  bgCanvas: '#121417',
-  bgSurface: '#181B20',
-  bgSurfaceElevated: '#1E2228',
-  bgSurfaceHover: '#262B33',
-  bgInput: '#0F1114',
-  bgSkeletonBase: '#1E2228',
-  bgSkeletonHighlight: '#2A2F38',
+  bgCanvas: '#050505',
+  bgSurface: '#0A0A0A',
+  bgSurfaceElevated: '#111111',
+  bgSurfaceHover: '#1A1A1E',
+  bgInput: '#08080A',
+  bgSkeletonBase: '#111111',
+  bgSkeletonHighlight: '#1C1C20',
 
-  borderSubtle: '#2A2F38',
-  borderStrong: '#3A414D',
+  borderSubtle: 'rgba(255, 255, 255, 0.08)',
+  borderStrong: 'rgba(255, 255, 255, 0.14)',
 
   textPrimary: '#F3F5F7',
   textSecondary: '#B8C0CC',
@@ -27,7 +27,7 @@ export const tokens = stylex.defineVars({
   statusOkSoft: 'rgba(16, 185, 129, 0.14)',
   statusWarn: '#F59E0B',
   statusWarnSoft: 'rgba(245, 158, 11, 0.15)',
-  statusCrit: '#EF4444',
+  statusCrit: '#F87171',
   statusCritSoft: 'rgba(239, 68, 68, 0.15)',
 
   chartGrid: '#242933',

@@ -214,7 +214,7 @@ export function BabylonFleetTwin({
       const width = canvas2d.width;
       const height = canvas2d.height;
       ctx.clearRect(0, 0, width, height);
-      ctx.fillStyle = theme === 'dark' ? '#181B20' : '#FFFFFF';
+      ctx.fillStyle = theme === 'dark' ? '#0A0A0A' : '#FFFFFF';
       ctx.fillRect(0, 0, width, height);
 
       const barGap = 14;

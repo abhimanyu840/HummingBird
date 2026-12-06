@@ -14,6 +14,12 @@ export {
   TableRegion,
   EmptyState,
 } from './primitives/Controls';
+export {
+  Dropdown,
+  type DropdownOption,
+  type DropdownProps,
+  type DropdownChangeEvent,
+} from './primitives/Dropdown';
 export { Icon, type IconName, type IconProps } from './primitives/Icon';
 export { HummingbirdLogo, type HummingbirdLogoProps } from './primitives/HummingbirdLogo';
 export { Sparkline, type SparklineProps, type SparklineTone } from './primitives/Sparkline';
@@ -41,3 +47,10 @@ export {
   type VirtualTableColumn,
   type VirtualTableProps,
 } from './primitives/VirtualTable';
+export {
+  DataTable,
+  paginateArray,
+  type DataTablePage,
+  type DataTableProps,
+} from './primitives/DataTable';
+export type { ColumnDef } from '@tanstack/react-table';

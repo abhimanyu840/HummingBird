@@ -3,15 +3,14 @@ import * as stylex from '@stylexjs/stylex';
 import {
   Button,
   Card,
+  DataTable,
   Drawer,
-  EmptyState,
   Input,
   KpiSparkCard,
+  paginateArray,
   Select,
   StatusPill,
-  TableSkeleton,
-  VirtualTable,
-  type VirtualTableColumn,
+  type ColumnDef,
 } from '@hummingbird/design-system';
 import { setSelectedHostId, useAppDispatch, useAppSelector } from '@hummingbird/shell';
 import { fetchLogs, type LogEntry, type LogSeverity } from './logsApi';
@@ -158,26 +157,30 @@ export function LogExplorerView() {
     };
   }, [entries]);
 
-  const columns = useMemo<VirtualTableColumn<LogEntry>[]>(
+  const columns = useMemo<ColumnDef<LogEntry>[]>(
     () => [
       {
-        key: 'timestamp',
+        accessorKey: 'timestamp',
         header: 'Timestamp',
-        width: '210px',
-        render: (entry) => <span {...stylex.props(logsStyles.mono)}>{entry.timestamp}</span>,
+        size: 210,
+        cell: ({ row }) => (
+          <span {...stylex.props(logsStyles.mono)}>{row.original.timestamp}</span>
+        ),
       },
       {
-        key: 'host_id',
+        accessorKey: 'host_id',
         header: 'Host',
-        width: '170px',
-        render: (entry) => <span {...stylex.props(logsStyles.mono)}>{entry.host_id}</span>,
+        size: 170,
+        cell: ({ row }) => (
+          <span {...stylex.props(logsStyles.mono)}>{row.original.host_id}</span>
+        ),
       },
       {
-        key: 'severity',
+        accessorKey: 'severity',
         header: 'Severity',
-        width: '120px',
-        render: (entry) => {
-          const sev = entry.severity.toUpperCase();
+        size: 120,
+        cell: ({ row }) => {
+          const sev = row.original.severity.toUpperCase();
           return (
             <StatusPill
               tone={severityToTone(sev)}
@@ -188,9 +191,11 @@ export function LogExplorerView() {
         },
       },
       {
-        key: 'body',
+        accessorKey: 'body',
         header: 'Message',
-        render: (entry) => <span {...stylex.props(logsStyles.bodyCell)}>{entry.body}</span>,
+        cell: ({ row }) => (
+          <span {...stylex.props(logsStyles.bodyCell)}>{row.original.body}</span>
+        ),
       },
     ],
     [],
@@ -274,30 +279,45 @@ export function LogExplorerView() {
         </form>
       </Card>
 
-      {error && (
-        <div role="alert" {...stylex.props(logsStyles.errorBanner)}>
-          {error}
-        </div>
-      )}
-
-      {loading ? (
-        <TableSkeleton rows={6} label="Loading logs" />
-      ) : entries.length === 0 ? (
-        <Card>
-          <EmptyState message="No log records matched the current query." />
-        </Card>
-      ) : (
-        <VirtualTable
-          label="Log records"
-          rows={entries}
-          columns={columns}
-          rowHeight={44}
-          height={520}
-          overscan={8}
-          getRowKey={(entry, idx) => `${entry.timestamp}-${entry.host_id}-${idx}`}
-          onRowActivate={(entry) => setSelectedEntry(entry)}
-        />
-      )}
+      <DataTable
+        label="Log records"
+        columns={columns}
+        queryKey={['logs-table', dataMode, hostId, severity, search, entries.length]}
+        fetchPage={(page) => Promise.resolve(paginateArray(entries, page, 50))}
+        initialPage={!loading ? paginateArray(entries, 0, 50) : undefined}
+        enabled={!loading}
+        isLoading={loading}
+        isError={Boolean(error)}
+        errorMessage={error ?? undefined}
+        onRetry={() => {
+          if (dataMode === 'live') {
+            dispatch(setLogsError(null));
+            dispatch(setLogsLoading(true));
+            void fetchLogs(
+              {
+                host_id: hostId || undefined,
+                severity: severity === 'ALL' ? undefined : severity,
+                search: search || undefined,
+                limit: 150,
+              },
+              token,
+            )
+              .then((rows) => dispatch(setLogs(rows)))
+              .catch((err: unknown) =>
+                dispatch(setLogsError(err instanceof Error ? err.message : 'Failed to load logs')),
+              )
+              .finally(() => dispatch(setLogsLoading(false)));
+          }
+        }}
+        height={520}
+        rowHeight={44}
+        virtualize={true}
+        initialSkeletonRows={8}
+        nextPageSkeletonRows={4}
+        getRowId={(entry, idx) => `${entry.timestamp}-${entry.host_id}-${idx}`}
+        onRowActivate={(entry) => setSelectedEntry(entry)}
+        emptyMessage="No log records matched the current query."
+      />
 
       <Drawer
         open={Boolean(selectedEntry)}

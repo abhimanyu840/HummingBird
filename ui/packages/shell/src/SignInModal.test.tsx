@@ -123,7 +123,7 @@ describe('SignInModal Workspace Authentication', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /OIDC SSO/i }));
     const providerSelect = await screen.findByLabelText('OIDC Identity Provider');
-    expect(providerSelect).toHaveValue('okta-enterprise');
+    expect(providerSelect).toHaveTextContent(/Okta Enterprise/);
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue with OIDC' }));
 
@@ -161,27 +161,13 @@ describe('SignInModal Workspace Authentication', () => {
     });
   });
 
-  it('activates MNC Pitch Demo mode and allows Sign Out to clear auth.token', async () => {
+  it('omits MNC Demo tab and allows Sign Out to clear auth.token', async () => {
     const { store } = renderShell();
 
     fireEvent.click(screen.getByRole('button', { name: /Local Admin/i }));
     await screen.findByRole('dialog', { name: 'Workspace Authentication' });
 
-    fireEvent.click(screen.getByRole('tab', { name: /MNC Demo/i }));
-    fireEvent.click(screen.getByRole('button', { name: 'Enter MNC Pitch Demo' }));
-
-    expect(store.getState().auth.authMethod).toBe('demo');
-    expect(store.getState().auth.userLabel).toBe('Executive Demo');
-    expect(store.getState().uiShell.dataMode).toBe('demo');
-    expect(window.localStorage.getItem('hummingbird.dataMode')).toBe('demo');
-
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog', { name: 'Workspace Authentication' })).not.toBeInTheDocument();
-    });
-
-    // Reopen SignInModal from rail user button and click Sign Out
-    fireEvent.click(screen.getByRole('button', { name: /Executive Demo/i }));
-    await screen.findByRole('dialog', { name: 'Workspace Authentication' });
+    expect(screen.queryByRole('tab', { name: /MNC Demo/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Sign Out' }));
     expect(store.getState().auth.token).toBe('');

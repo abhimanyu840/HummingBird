@@ -4,14 +4,22 @@ import {
   Button,
   Card,
   CardListSkeleton,
+  DataTable,
   EmptyState,
   Input,
   KpiSparkCard,
+  paginateArray,
   Select,
   StatusPill,
-  TableRegion,
+  type ColumnDef,
 } from '@hummingbird/design-system';
-import { useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import {
+  addLdapServer,
+  removeLdapServer,
+  toggleLdapServer,
+  useAppDispatch,
+  useAppSelector,
+} from '@hummingbird/shell';
 import {
   createSsoProvider,
   fetchAuditLogs,
@@ -107,6 +115,7 @@ export function AdminView() {
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
   const adminState = useAppSelector((s) => s.admin);
   const activeTab = adminState?.activeTab ?? 'resolution';
+  const ldapServers = useAppSelector((s) => s.uiShell.ldapServers);
   const candidates = adminState?.candidates ?? [];
   const mergeLinks = adminState?.mergeLinks ?? [];
   const auditLogs = adminState?.auditLogs ?? [];
@@ -120,6 +129,14 @@ export function AdminView() {
   const [audience, setAudience] = useState('');
   const [jwksUrl, setJwksUrl] = useState('');
   const [submittingSso, setSubmittingSso] = useState(false);
+
+  const [ldapName, setLdapName] = useState('Corp Active Directory');
+  const [ldapHost, setLdapHost] = useState('ldap.corp.local');
+  const [ldapPort, setLdapPort] = useState('636');
+  const [ldapBaseDn, setLdapBaseDn] = useState('dc=corp,dc=local');
+  const [ldapBindDn, setLdapBindDn] = useState('cn=readonly,dc=corp,dc=local');
+  const [ldapUserFilter, setLdapUserFilter] = useState('(uid={{username}})');
+  const [ldapUseTls, setLdapUseTls] = useState(true);
 
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
@@ -242,6 +259,28 @@ export function AdminView() {
     } catch (err) {
       dispatch(setAdminError(err instanceof Error ? err.message : 'Failed to split entity link'));
     }
+  };
+
+  const handleAddLdap = (e: FormEvent) => {
+    e.preventDefault();
+    const portNum = Number.parseInt(ldapPort, 10);
+    if (!ldapName.trim() || !ldapHost.trim() || !ldapBaseDn.trim() || Number.isNaN(portNum)) {
+      dispatch(setAdminError('Enter valid LDAP server name, host, port, and Base DN.'));
+      return;
+    }
+    dispatch(setAdminError(null));
+    dispatch(
+      addLdapServer({
+        name: ldapName.trim(),
+        host: ldapHost.trim(),
+        port: portNum,
+        useTls: ldapUseTls,
+        baseDn: ldapBaseDn.trim(),
+        bindDn: ldapBindDn.trim(),
+        userFilter: ldapUserFilter.trim() || '(uid={{username}})',
+        enabled: true,
+      }),
+    );
   };
 
   const handleCreateSso = async (e: FormEvent) => {
@@ -447,40 +486,42 @@ export function AdminView() {
         </div>
       ) : activeTab === 'audit' ? (
         <div role="tabpanel" aria-label="Audit Logs" {...stylex.props(adminStyles.stack)}>
-          {auditLogs.length === 0 ? (
-            <Card>
-              <EmptyState message="No immutable audit log entries recorded." />
-            </Card>
-          ) : (
-            <TableRegion label="Immutable Audit Logs">
-              <thead>
-                <tr>
-                  <th {...stylex.props(adminStyles.th)}>Actor</th>
-                  <th {...stylex.props(adminStyles.th)}>Action</th>
-                  <th {...stylex.props(adminStyles.th)}>Resource Type</th>
-                  <th {...stylex.props(adminStyles.th)}>Resource ID</th>
-                  <th {...stylex.props(adminStyles.th)}>Timestamp</th>
-                </tr>
-              </thead>
-              <tbody>
-                {auditLogs.map((entry) => (
-                  <tr key={entry.id}>
-                    <td {...stylex.props(adminStyles.td, adminStyles.monoCell)}>
-                      {entry.actor_id}
-                    </td>
-                    <td {...stylex.props(adminStyles.td)}>{entry.action}</td>
-                    <td {...stylex.props(adminStyles.td)}>{entry.resource_type}</td>
-                    <td {...stylex.props(adminStyles.td, adminStyles.monoCell)}>
-                      {entry.resource_id}
-                    </td>
-                    <td {...stylex.props(adminStyles.td, adminStyles.monoCell)}>
-                      {entry.created_at}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableRegion>
-          )}
+          <DataTable<AuditLogEntry>
+            label="Immutable Audit Logs"
+            columns={
+              [
+                {
+                  accessorKey: 'actor_id',
+                  header: 'Actor',
+                  cell: ({ row }) => (
+                    <span {...stylex.props(adminStyles.monoCell)}>{row.original.actor_id}</span>
+                  ),
+                },
+                { accessorKey: 'action', header: 'Action' },
+                { accessorKey: 'resource_type', header: 'Resource Type' },
+                {
+                  accessorKey: 'resource_id',
+                  header: 'Resource ID',
+                  cell: ({ row }) => (
+                    <span {...stylex.props(adminStyles.monoCell)}>{row.original.resource_id}</span>
+                  ),
+                },
+                {
+                  accessorKey: 'created_at',
+                  header: 'Timestamp',
+                  cell: ({ row }) => (
+                    <span {...stylex.props(adminStyles.monoCell)}>{row.original.created_at}</span>
+                  ),
+                },
+              ] satisfies ColumnDef<AuditLogEntry>[]
+            }
+            queryKey={['admin-audit-logs', dataMode, auditLogs.length]}
+            fetchPage={(page) => Promise.resolve(paginateArray(auditLogs, page, 25))}
+            height={420}
+            initialSkeletonRows={8}
+            getRowId={(entry) => entry.id}
+            emptyMessage="No immutable audit log entries recorded."
+          />
         </div>
       ) : (
         <div role="tabpanel" aria-label="SSO Providers" {...stylex.props(adminStyles.stack)}>
@@ -563,6 +604,123 @@ export function AdminView() {
                       label={prov.enabled ? 'enabled' : 'disabled'}
                       pulse={prov.enabled}
                     />
+                  </div>
+                </div>
+              </Card>
+            ))
+          )}
+
+          <Card>
+            <h3 {...stylex.props(adminStyles.sectionTitle)}>
+              Configure LDAP / Active Directory Server (UI)
+            </h3>
+            <form onSubmit={handleAddLdap} {...stylex.props(adminStyles.formGrid)}>
+              <label {...stylex.props(adminStyles.fieldLabel)}>
+                <span>Server Name</span>
+                <Input
+                  aria-label="Admin LDAP Server Name"
+                  value={ldapName}
+                  onChange={(e) => setLdapName(e.target.value)}
+                  placeholder="Corp Active Directory"
+                />
+              </label>
+              <label {...stylex.props(adminStyles.fieldLabel)}>
+                <span>Host</span>
+                <Input
+                  aria-label="Admin LDAP Host"
+                  value={ldapHost}
+                  onChange={(e) => setLdapHost(e.target.value)}
+                  placeholder="ldap.corp.local"
+                />
+              </label>
+              <label {...stylex.props(adminStyles.fieldLabel)}>
+                <span>Port</span>
+                <Input
+                  aria-label="Admin LDAP Port"
+                  value={ldapPort}
+                  onChange={(e) => setLdapPort(e.target.value)}
+                  placeholder="636"
+                />
+              </label>
+              <label {...stylex.props(adminStyles.fieldLabel)}>
+                <span>Base DN</span>
+                <Input
+                  aria-label="Admin LDAP Base DN"
+                  value={ldapBaseDn}
+                  onChange={(e) => setLdapBaseDn(e.target.value)}
+                  placeholder="dc=corp,dc=local"
+                />
+              </label>
+              <label {...stylex.props(adminStyles.fieldLabel)}>
+                <span>Bind DN</span>
+                <Input
+                  aria-label="Admin LDAP Bind DN"
+                  value={ldapBindDn}
+                  onChange={(e) => setLdapBindDn(e.target.value)}
+                  placeholder="cn=readonly,dc=corp,dc=local"
+                />
+              </label>
+              <label {...stylex.props(adminStyles.fieldLabel)}>
+                <span>User Filter</span>
+                <Input
+                  aria-label="Admin LDAP User Filter"
+                  value={ldapUserFilter}
+                  onChange={(e) => setLdapUserFilter(e.target.value)}
+                  placeholder="(uid={{username}})"
+                />
+              </label>
+              <label {...stylex.props(adminStyles.fieldLabel)}>
+                <span>TLS</span>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => setLdapUseTls((prev) => !prev)}
+                >
+                  {ldapUseTls ? 'LDAPS (TLS)' : 'Plain LDAP'}
+                </Button>
+              </label>
+              <div {...stylex.props(adminStyles.actions)}>
+                <Button type="submit" variant="primary">
+                  Add LDAP Server
+                </Button>
+              </div>
+            </form>
+          </Card>
+
+          {ldapServers.length === 0 ? (
+            <Card>
+              <EmptyState message="No LDAP servers configured yet." />
+            </Card>
+          ) : (
+            ldapServers.map((srv) => (
+              <Card key={srv.id}>
+                <div {...stylex.props(adminStyles.cardRow)}>
+                  <div>
+                    <h4 {...stylex.props(adminStyles.itemTitle)}>{srv.name}</h4>
+                    <p {...stylex.props(adminStyles.itemMeta)}>
+                      {srv.useTls ? 'ldaps' : 'ldap'}://{srv.host}:{srv.port} · baseDn: {srv.baseDn}
+                    </p>
+                  </div>
+                  <div {...stylex.props(adminStyles.actions)}>
+                    <StatusPill
+                      tone={srv.enabled ? 'ok' : 'warn'}
+                      label={srv.enabled ? 'enabled' : 'disabled'}
+                      pulse={srv.enabled}
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => dispatch(toggleLdapServer(srv.id))}
+                    >
+                      {srv.enabled ? 'Disable' : 'Enable'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="danger"
+                      onClick={() => dispatch(removeLdapServer(srv.id))}
+                    >
+                      Remove
+                    </Button>
                   </div>
                 </div>
               </Card>

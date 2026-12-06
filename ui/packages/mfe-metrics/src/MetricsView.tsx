@@ -4,10 +4,12 @@ import {
   Button,
   Card,
   ChartSkeleton,
+  DataTable,
   Input,
+  paginateArray,
   Select,
   StatusPill,
-  TableRegion,
+  type ColumnDef,
 } from '@hummingbird/design-system';
 import {
   resolveTheme,
@@ -312,6 +314,7 @@ export function MetricsView() {
         dispatch(setSeriesList(seriesRes.value));
       }
     });
+
     return () => controller.abort();
   }, [dataMode, studioOpen, labels.length, metricName, token, dispatch]);
 
@@ -387,6 +390,50 @@ export function MetricsView() {
         : streamStatus === 'connecting'
           ? 'warn'
           : 'crit';
+
+  const instantColumns = useMemo<ColumnDef<(typeof instantSamples)[number]>[]>(
+    () => [
+      {
+        id: 'series',
+        header: 'Series',
+        accessorFn: (sample) => formatMetricLabels(sample.metric),
+        cell: ({ row }) => (
+          <span {...stylex.props(metricsStyles.monoCell)}>
+            {formatMetricLabels(row.original.metric)}
+          </span>
+        ),
+      },
+      {
+        id: 'host',
+        header: 'Host',
+        accessorFn: (sample) => sample.metric.host_id ?? '—',
+        cell: ({ row }) => (
+          <span {...stylex.props(metricsStyles.monoCell)}>
+            {row.original.metric.host_id ?? '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'value',
+        header: 'Value',
+        accessorFn: (sample) => sample.value[1],
+        cell: ({ row }) => (
+          <span {...stylex.props(metricsStyles.monoCell)}>{row.original.value[1]}</span>
+        ),
+      },
+      {
+        id: 'timestamp',
+        header: 'Timestamp',
+        accessorFn: (sample) => sample.value[0],
+        cell: ({ row }) => (
+          <span {...stylex.props(metricsStyles.mutedMono)}>
+            {new Date(row.original.value[0] * 1000).toISOString()}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
 
   return (
     <div {...stylex.props(metricsStyles.stack)}>
@@ -539,32 +586,16 @@ export function MetricsView() {
             <h2 {...stylex.props(metricsStyles.chartTitle)}>Instant Vector ({promqlExpr})</h2>
             <span {...stylex.props(metricsStyles.pointCount)}>{instantSamples.length} series</span>
           </div>
-          <TableRegion label="Instant PromQL Results">
-            <thead>
-              <tr>
-                <th>Series</th>
-                <th>Host</th>
-                <th>Value</th>
-                <th>Timestamp</th>
-              </tr>
-            </thead>
-            <tbody>
-              {instantSamples.map((sample, idx) => (
-                <tr key={`${sample.metric.host_id ?? 'series'}-${idx}`}>
-                  <td {...stylex.props(metricsStyles.monoCell)}>
-                    {formatMetricLabels(sample.metric)}
-                  </td>
-                  <td {...stylex.props(metricsStyles.monoCell)}>
-                    {sample.metric.host_id ?? '—'}
-                  </td>
-                  <td {...stylex.props(metricsStyles.monoCell)}>{sample.value[1]}</td>
-                  <td {...stylex.props(metricsStyles.mutedMono)}>
-                    {new Date(sample.value[0] * 1000).toISOString()}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </TableRegion>
+          <DataTable
+            label="Instant PromQL Results"
+            columns={instantColumns}
+            queryKey={['metrics-instant', promqlExpr, instantSamples.length]}
+            fetchPage={(page) => Promise.resolve(paginateArray(instantSamples, page, 25))}
+            initialPage={paginateArray(instantSamples, 0, 25)}
+            height={380}
+            initialSkeletonRows={8}
+            emptyMessage="No instant vector samples returned."
+          />
         </Card>
       )}
 

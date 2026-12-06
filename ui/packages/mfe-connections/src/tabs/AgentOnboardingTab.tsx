@@ -4,12 +4,13 @@ import {
   Badge,
   Button,
   Card,
-  EmptyState,
+  DataTable,
   Input,
   KpiSparkCard,
+  paginateArray,
   Select,
   StatusPill,
-  TableRegion,
+  type ColumnDef,
   type StatusPillTone,
   type ToastItem,
 } from '@hummingbird/design-system';
@@ -429,98 +430,144 @@ export function AgentOnboardingTab({ onNotify }: AgentOnboardingTabProps) {
             />
           </div>
 
-          {filteredAgents.length === 0 ? (
-            <EmptyState message="No enrolled agents match the current filter." />
-          ) : (
-            <TableRegion label="Enrolled Agents">
-              <thead>
-                <tr>
-                  <th {...stylex.props(connectionsStyles.th)}>Host ID</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Hostname</th>
-                  <th {...stylex.props(connectionsStyles.th)}>OS</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Version</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredAgents.map((agent) => (
-                  <tr key={agent.id ?? agent.host_id}>
-                    <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                      {agent.host_id}
-                    </td>
-                    <td {...stylex.props(connectionsStyles.td)}>{agent.hostname ?? '—'}</td>
-                    <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                      {agent.os_target ?? '—'}
-                    </td>
-                    <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                      {agent.agent_version ?? '—'}
-                    </td>
-                    <td {...stylex.props(connectionsStyles.td)}>
-                      <StatusPill
-                        tone={agent.status === 'online' ? 'ok' : 'neutral'}
-                        label={agent.status ?? 'enrolled'}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </TableRegion>
-          )}
+          <DataTable<EnrolledAgent>
+            label="Enrolled Agents"
+            columns={
+              [
+                {
+                  accessorKey: 'host_id',
+                  header: 'Host ID',
+                  cell: ({ row }) => (
+                    <span {...stylex.props(connectionsStyles.monoCell)}>
+                      {row.original.host_id}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'hostname',
+                  header: 'Hostname',
+                  accessorFn: (a) => a.hostname ?? '—',
+                },
+                {
+                  id: 'os_target',
+                  header: 'OS',
+                  accessorFn: (a) => a.os_target ?? '—',
+                  cell: ({ row }) => (
+                    <span {...stylex.props(connectionsStyles.monoCell)}>
+                      {row.original.os_target ?? '—'}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'agent_version',
+                  header: 'Version',
+                  accessorFn: (a) => a.agent_version ?? '—',
+                  cell: ({ row }) => (
+                    <span {...stylex.props(connectionsStyles.monoCell)}>
+                      {row.original.agent_version ?? '—'}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'status',
+                  header: 'Status',
+                  accessorFn: (a) => a.status ?? 'enrolled',
+                  cell: ({ row }) => (
+                    <StatusPill
+                      tone={row.original.status === 'online' ? 'ok' : 'neutral'}
+                      label={row.original.status ?? 'enrolled'}
+                    />
+                  ),
+                },
+              ] satisfies ColumnDef<EnrolledAgent>[]
+            }
+            queryKey={['connections-enrolled-agents', filteredAgents.length]}
+            fetchPage={(page) => Promise.resolve(paginateArray(filteredAgents, page, 25))}
+            initialPage={paginateArray(filteredAgents, 0, 25)}
+            height={300}
+            initialSkeletonRows={8}
+            getRowId={(agent) => agent.id ?? agent.host_id}
+            emptyMessage="No enrolled agents match the current filter."
+          />
 
-          {filteredTokens.length === 0 ? (
-            <EmptyState message="No enrollment tokens match the current filter." />
-          ) : (
-            <TableRegion label="Enrollment Tokens">
-              <thead>
-                <tr>
-                  <th {...stylex.props(connectionsStyles.th)}>Token ID</th>
-                  <th {...stylex.props(connectionsStyles.th)}>OS Target</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Status</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Bound Host</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Expires</th>
-                  <th {...stylex.props(connectionsStyles.th)}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredTokens.map((tok) => {
-                  const status = getTokenStatus(tok);
-                  return (
-                    <tr key={tok.id}>
-                      <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                        {tok.id}
-                      </td>
-                      <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                        {tok.os_target}
-                      </td>
-                      <td {...stylex.props(connectionsStyles.td)}>
-                        <StatusPill tone={status.tone} label={status.label} />
-                      </td>
-                      <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                        {tok.bound_host_id ?? '—'}
-                      </td>
-                      <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
-                        {tok.expires_at}
-                      </td>
-                      <td {...stylex.props(connectionsStyles.td)}>
-                        {status.label === 'Active' ? (
-                          <Button
-                            type="button"
-                            variant="danger"
-                            disabled={revokingId === tok.id}
-                            onClick={() => void handleRevoke(tok)}
-                          >
-                            {revokingId === tok.id ? 'Revoking...' : 'Revoke'}
-                          </Button>
-                        ) : (
-                          <span {...stylex.props(connectionsStyles.fieldHint)}>—</span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </TableRegion>
-          )}
+          <DataTable<EnrollmentTokenRecord>
+            label="Enrollment Tokens"
+            columns={
+              [
+                {
+                  accessorKey: 'id',
+                  header: 'Token ID',
+                  cell: ({ row }) => (
+                    <span {...stylex.props(connectionsStyles.monoCell)}>{row.original.id}</span>
+                  ),
+                },
+                {
+                  accessorKey: 'os_target',
+                  header: 'OS Target',
+                  cell: ({ row }) => (
+                    <span {...stylex.props(connectionsStyles.monoCell)}>
+                      {row.original.os_target}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'status',
+                  header: 'Status',
+                  accessorFn: (t) => getTokenStatus(t).label,
+                  cell: ({ row }) => {
+                    const status = getTokenStatus(row.original);
+                    return <StatusPill tone={status.tone} label={status.label} />;
+                  },
+                },
+                {
+                  id: 'bound_host_id',
+                  header: 'Bound Host',
+                  accessorFn: (t) => t.bound_host_id ?? '—',
+                  cell: ({ row }) => (
+                    <span {...stylex.props(connectionsStyles.monoCell)}>
+                      {row.original.bound_host_id ?? '—'}
+                    </span>
+                  ),
+                },
+                {
+                  accessorKey: 'expires_at',
+                  header: 'Expires',
+                  cell: ({ row }) => (
+                    <span {...stylex.props(connectionsStyles.monoCell)}>
+                      {row.original.expires_at}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'actions',
+                  header: 'Actions',
+                  enableSorting: false,
+                  cell: ({ row }) => {
+                    const status = getTokenStatus(row.original);
+                    return status.label === 'Active' ? (
+                      <Button
+                        type="button"
+                        variant="danger"
+                        disabled={revokingId === row.original.id}
+                        onClick={() => void handleRevoke(row.original)}
+                      >
+                        {revokingId === row.original.id ? 'Revoking...' : 'Revoke'}
+                      </Button>
+                    ) : (
+                      <span {...stylex.props(connectionsStyles.fieldHint)}>—</span>
+                    );
+                  },
+                },
+              ] satisfies ColumnDef<EnrollmentTokenRecord>[]
+            }
+            queryKey={['connections-enrollment-tokens', filteredTokens.length, revokingId ?? '']}
+            fetchPage={(page) => Promise.resolve(paginateArray(filteredTokens, page, 25))}
+            initialPage={paginateArray(filteredTokens, 0, 25)}
+            height={300}
+            initialSkeletonRows={8}
+            getRowId={(tok) => tok.id}
+            emptyMessage="No enrollment tokens match the current filter."
+          />
         </div>
       </Card>
     </div>

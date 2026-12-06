@@ -4,8 +4,12 @@ import {
   CardListSkeleton,
   ChartSkeleton,
   TableSkeleton,
+  ViewSkeleton,
 } from '@hummingbird/design-system';
-import { LoginPage } from '../layout/LoginPage';
+
+const LoginPage = lazy(() =>
+  import('../layout/LoginPage').then((m) => ({ default: m.LoginPage })),
+);
 
 const MetricsView = lazy(() =>
   import('@hummingbird/mfe-metrics').then((m) => ({ default: m.MetricsView })),
@@ -94,7 +98,14 @@ export function AppRouter() {
           </Suspense>
         }
       />
-      <Route path="/login" element={<LoginPage />} />
+      <Route
+        path="/login"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <LoginPage />
+          </Suspense>
+        }
+      />
       <Route
         path="/overview"
         element={

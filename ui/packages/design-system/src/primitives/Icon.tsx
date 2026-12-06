@@ -16,6 +16,7 @@ export type IconName =
   | 'monitor'
   | 'chevronLeft'
   | 'chevronRight'
+  | 'chevronDown'
   | 'menu'
   | 'close'
   | 'check'
@@ -141,6 +142,8 @@ function renderIconPath(name: IconName): ReactNode {
       return <path d="M15 18l-6-6 6-6" />;
     case 'chevronRight':
       return <path d="M9 18l6-6-6-6" />;
+    case 'chevronDown':
+      return <path d="M6 9l6 6 6-6" />;
     case 'menu':
       return (
         <>
