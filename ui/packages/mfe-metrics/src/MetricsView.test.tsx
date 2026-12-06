@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { Provider } from 'react-redux';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAppStore, setDataMode } from '@hummingbird/shell';
+import { createAppStore, setDataMode, setSelectedHostId } from '@hummingbird/shell';
 import * as metricsApi from './metricsApi';
 import { MetricsView } from './MetricsView';
 
@@ -10,6 +10,9 @@ const mockChartInstance = {
   setOption: vi.fn(),
   resize: vi.fn(),
   dispose: vi.fn(),
+  on: vi.fn(),
+  off: vi.fn(),
+  getDataURL: vi.fn(() => 'data:image/png;base64,AA=='),
 };
 
 vi.mock('echarts', () => ({
@@ -108,6 +111,7 @@ describe('MetricsView Visual Builder, PromQL Studio, Instant Table & Demo/Live p
 
     const store = createAppStore();
     store.dispatch(setDataMode('demo'));
+    store.dispatch(setSelectedHostId(''));
 
     render(
       <Provider store={store}>
@@ -115,18 +119,22 @@ describe('MetricsView Visual Builder, PromQL Studio, Instant Table & Demo/Live p
       </Provider>,
     );
 
-    expect(screen.getByLabelText('Metric')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Metric' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Targets' })).toBeInTheDocument();
     expect(screen.getByLabelText('Aggregation')).toBeInTheDocument();
-    expect(screen.getByLabelText('Host')).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Time window' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'Stream source' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'PromQL Studio' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Stream source' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Advanced query' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Table' })).toBeInTheDocument();
     expect(screen.getByTestId('metric-chart')).toBeInTheDocument();
+    expect(screen.queryByText('dev-host-01')).not.toBeInTheDocument();
 
-    // Switch to Instant Table view
-    fireEvent.click(screen.getByRole('button', { name: 'Instant Table' }));
-    expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(screen.getByText('dev-host-01')).toBeInTheDocument();
+    // Switch to Table view
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    const table = screen.getByRole('table');
+    expect(table).toBeInTheDocument();
+    expect(screen.queryByText('dev-host-01')).not.toBeInTheDocument();
+    expect(within(table).getAllByText(/prod-core-01/).length).toBeGreaterThan(0);
 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -137,6 +145,7 @@ describe('MetricsView Visual Builder, PromQL Studio, Instant Table & Demo/Live p
 
     const store = createAppStore();
     store.dispatch(setDataMode('demo'));
+    store.dispatch(setSelectedHostId(''));
 
     render(
       <Provider store={store}>
@@ -144,7 +153,7 @@ describe('MetricsView Visual Builder, PromQL Studio, Instant Table & Demo/Live p
       </Provider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'PromQL Studio' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced query' }));
 
     const dialog = document.querySelector('dialog') as HTMLDialogElement;
     expect(dialog).toBeInTheDocument();
@@ -224,6 +233,7 @@ describe('MetricsView Visual Builder, PromQL Studio, Instant Table & Demo/Live p
 
     const store = createAppStore();
     store.dispatch(setDataMode('demo'));
+    store.dispatch(setSelectedHostId(''));
 
     render(
       <Provider store={store}>
