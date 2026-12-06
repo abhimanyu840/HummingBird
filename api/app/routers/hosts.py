@@ -30,12 +30,14 @@ class HostsListResponse(BaseModel):
 @router.get("", response_model=HostsListResponse)
 async def list_hosts(
     window: Literal["15m", "1h", "6h", "24h"] = "1h",
+    include_simulated: bool = False,
     auth: AuthContext = Depends(require_permission("hosts:read")),  # noqa: B008
     storage: TelemetryStorage = Depends(get_telemetry_storage),  # noqa: B008
 ) -> HostsListResponse:
     hosts = await storage.query_hosts(
         tenant_id=auth.tenant_id,
         window_minutes=_WINDOW_MINUTES[window],
+        include_simulated=include_simulated,
     )
     return HostsListResponse(
         tenant_id=str(auth.tenant_id),

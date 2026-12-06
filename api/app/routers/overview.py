@@ -28,10 +28,25 @@ WHERE tenant_id = %(tenant_id)s
 """
 
 _CH_ACTIVE_HOSTS_SQL = """
-SELECT uniqExact(host_id)
-FROM metrics_series FINAL
-WHERE tenant_id = %(tenant_id)s
-  AND updated_at >= now64(3) - INTERVAL 1 HOUR
+SELECT
+    count() AS active_hosts,
+    countIf(last_seen >= now64(3) - INTERVAL 2 MINUTE) AS online_hosts,
+    countIf(
+        last_seen < now64(3) - INTERVAL 2 MINUTE
+        AND last_seen >= now64(3) - INTERVAL 15 MINUTE
+    ) AS stale_hosts,
+    countIf(last_seen < now64(3) - INTERVAL 15 MINUTE) AS offline_hosts
+FROM (
+    SELECT
+        host_id,
+        max(updated_at) AS last_seen
+    FROM metrics_series FINAL
+    WHERE tenant_id = %(tenant_id)s
+      AND updated_at >= now64(3) - INTERVAL 1 HOUR
+      AND labels['source'] NOT IN ('load-test', 'simulated')
+      AND host_id NOT LIKE 'load-host-%'
+    GROUP BY host_id
+)
 """
 
 
@@ -70,11 +85,15 @@ class AgentFootprintSummary(BaseModel):
 class OverviewResponse(BaseModel):
     tenant_id: str
     active_hosts: int = 0
+    online_hosts: int = 0
+    stale_hosts: int = 0
+    offline_hosts: int = 0
     agent_hosts: int = 0
     agentless_hosts: int = 0
     metrics_per_sec: float = 0.0
     open_incidents: int = 0
     alerts_total: int = 0
+    firing_rules: int = 0
     noise_reduction_ratio: float = 0.0
     data_sources: list[DataSourceHealthItem] = Field(default_factory=list)
     connectors: list[ConnectorHealthItem] = Field(default_factory=list)
@@ -134,6 +153,8 @@ class PostgresClickHouseOverviewStore:
                         FROM entities
                         WHERE entity_type = 'host'
                           AND last_seen_at >= now() - interval '1 hour'
+                          AND COALESCE(attributes->>'source', '') NOT IN ('load-test', 'simulated')
+                          AND external_id NOT LIKE 'load-host-%'
                         """
                     )
                     host_row = cur.fetchone() or (0, 0)
@@ -148,6 +169,17 @@ class PostgresClickHouseOverviewStore:
 
                     cur.execute("SELECT count(*) FROM incident_alerts")
                     alerts_total = int((cur.fetchone() or (0,))[0] or 0)
+
+                    cur.execute(
+                        """
+                        SELECT count(DISTINCT ia.rule_id)
+                        FROM incident_alerts ia
+                        JOIN incidents i ON i.id = ia.incident_id
+                        WHERE i.status IN ('open', 'acknowledged')
+                          AND ia.rule_id IS NOT NULL
+                        """
+                    )
+                    firing_rules = int((cur.fetchone() or (0,))[0] or 0)
 
                     cur.execute(
                         """
@@ -235,13 +267,14 @@ class PostgresClickHouseOverviewStore:
             "agentless_hosts": agentless_hosts,
             "open_incidents": open_incidents,
             "alerts_total": alerts_total,
+            "firing_rules": firing_rules,
             "enrolled_agents": enrolled_agents,
             "data_sources": data_sources,
             "connectors": connectors,
             "ai_engine": ai_engine,
         }
 
-    def _query_clickhouse_sync(self, tenant_id: UUID) -> tuple[float, int]:
+    def _query_clickhouse_sync(self, tenant_id: UUID) -> tuple[float, int, int, int, int]:
         client = clickhouse_connect.get_client(
             host=self._settings.ch_host,
             port=self._settings.ch_port,
@@ -256,8 +289,14 @@ class PostgresClickHouseOverviewStore:
             mps_rows = client.query(_CH_METRICS_PER_SEC_SQL, parameters=params).result_rows
             hosts_rows = client.query(_CH_ACTIVE_HOSTS_SQL, parameters=params).result_rows
             mps = float(mps_rows[0][0]) if mps_rows and mps_rows[0][0] is not None else 0.0
-            ch_hosts = int(hosts_rows[0][0]) if hosts_rows and hosts_rows[0][0] is not None else 0
-            return round(mps, 2), ch_hosts
+            if hosts_rows and hosts_rows[0]:
+                ch_hosts = int(hosts_rows[0][0] or 0)
+                online_hosts = int(hosts_rows[0][1] or 0)
+                stale_hosts = int(hosts_rows[0][2] or 0)
+                offline_hosts = int(hosts_rows[0][3] or 0)
+            else:
+                ch_hosts = online_hosts = stale_hosts = offline_hosts = 0
+            return round(mps, 2), ch_hosts, online_hosts, stale_hosts, offline_hosts
         finally:
             client.close()
 
@@ -267,14 +306,24 @@ class PostgresClickHouseOverviewStore:
         ch_degraded = False
         metrics_per_sec = 0.0
         ch_active_hosts = 0
+        online_hosts = 0
+        stale_hosts = 0
+        offline_hosts = 0
         try:
-            metrics_per_sec, ch_active_hosts = await asyncio.to_thread(
-                self._query_clickhouse_sync, tenant_id
-            )
+            (
+                metrics_per_sec,
+                ch_active_hosts,
+                online_hosts,
+                stale_hosts,
+                offline_hosts,
+            ) = await asyncio.to_thread(self._query_clickhouse_sync, tenant_id)
         except Exception:
             ch_degraded = True
             metrics_per_sec = 0.0
             ch_active_hosts = 0
+            online_hosts = 0
+            stale_hosts = 0
+            offline_hosts = 0
 
         data_sources: list[DataSourceHealthItem] = list(pg["data_sources"])
         if ch_degraded:
@@ -312,11 +361,15 @@ class PostgresClickHouseOverviewStore:
         return OverviewResponse(
             tenant_id=str(tenant_id),
             active_hosts=active_hosts,
+            online_hosts=online_hosts,
+            stale_hosts=stale_hosts,
+            offline_hosts=offline_hosts,
             agent_hosts=agent_hosts,
             agentless_hosts=agentless_hosts,
             metrics_per_sec=metrics_per_sec,
             open_incidents=open_incidents,
             alerts_total=alerts_total,
+            firing_rules=int(pg.get("firing_rules", 0)),
             noise_reduction_ratio=noise_reduction,
             data_sources=data_sources,
             connectors=pg["connectors"],

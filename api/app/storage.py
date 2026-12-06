@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from datetime import UTC, datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 import clickhouse_connect
@@ -86,12 +86,26 @@ _QUERY_HOSTS_SQL = """
 SELECT
     host_id,
     max(updated_at) AS last_seen,
-    countDistinct(series_id) AS series_count
+    countDistinct(series_id) AS series_count,
+    any(labels['source']) AS raw_source
 FROM metrics_series FINAL
 WHERE tenant_id = %(tenant_id)s
   AND updated_at >= %(since)s
 GROUP BY host_id
 ORDER BY host_id ASC
+"""
+
+_QUERY_HOST_MPS_SQL = """
+SELECT
+    m.host_id,
+    count() / 60.0 AS mps
+FROM metrics_samples AS s
+INNER JOIN metrics_series AS m FINAL
+    ON s.tenant_id = m.tenant_id AND s.series_id = m.series_id
+WHERE s.tenant_id = %(tenant_id)s
+  AND m.tenant_id = %(tenant_id)s
+  AND s.timestamp >= now64(3) - INTERVAL 60 SECOND
+GROUP BY m.host_id
 """
 
 
@@ -112,10 +126,29 @@ class LogEntry(BaseModel):
     attributes: dict[str, str]
 
 
+HostStatus = Literal["online", "stale", "offline"]
+
+
+def _compute_host_status(last_seen: datetime, now: datetime | None = None) -> HostStatus:
+    ref = now or datetime.now(UTC)
+    if ref.tzinfo is None:
+        ref = ref.replace(tzinfo=UTC)
+    seen = last_seen.replace(tzinfo=UTC) if last_seen.tzinfo is None else last_seen
+    age = ref - seen
+    if age <= timedelta(minutes=2):
+        return "online"
+    if age <= timedelta(minutes=15):
+        return "stale"
+    return "offline"
+
+
 class HostSummary(BaseModel):
     host_id: str
     last_seen: datetime
     series_count: int
+    status: HostStatus = "offline"
+    metrics_per_sec: float = 0.0
+    source: str = "agent"
 
 
 class TelemetryStorage(Protocol):
@@ -149,6 +182,7 @@ class TelemetryStorage(Protocol):
         self,
         tenant_id: UUID,
         window_minutes: int,
+        include_simulated: bool = False,
     ) -> list[HostSummary]: ...
 
 
@@ -342,6 +376,7 @@ class ClickHouseTelemetryStorage:
         self,
         tenant_id: UUID,
         window_minutes: int,
+        include_simulated: bool = False,
     ) -> list[HostSummary]:
         since_ts = datetime.now(UTC) - timedelta(minutes=window_minutes)
         params: dict[str, Any] = {
@@ -349,15 +384,31 @@ class ClickHouseTelemetryStorage:
             "since": since_ts,
         }
         rows = await asyncio.to_thread(self._execute_raw_sync, _QUERY_HOSTS_SQL, params)
+        mps_rows = await asyncio.to_thread(
+            self._execute_raw_sync, _QUERY_HOST_MPS_SQL, {"tenant_id": str(tenant_id)}
+        )
+        mps_by_host: dict[str, float] = {
+            str(h_id): float(mps or 0.0) for h_id, mps in mps_rows
+        }
+        now = datetime.now(UTC)
         hosts: list[HostSummary] = []
-        for h_id, last_seen, series_count in rows:
+        for h_id, last_seen, series_count, raw_source in rows:
+            host_id_str = str(h_id)
+            src = str(raw_source or "").strip()
+            if not src:
+                src = "load-test" if host_id_str.startswith("load-host-") else "agent"
+            if not include_simulated and src in ("load-test", "simulated"):
+                continue
             if isinstance(last_seen, datetime) and last_seen.tzinfo is None:
                 last_seen = last_seen.replace(tzinfo=UTC)
             hosts.append(
                 HostSummary(
-                    host_id=str(h_id),
+                    host_id=host_id_str,
                     last_seen=last_seen,
                     series_count=int(series_count),
+                    status=_compute_host_status(last_seen, now=now),
+                    metrics_per_sec=round(mps_by_host.get(host_id_str, 0.0), 2),
+                    source=src,
                 )
             )
         return hosts

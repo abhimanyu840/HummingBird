@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import socket
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -28,7 +28,13 @@ from app.routers.alerts import (
     get_alert_store,
 )
 from app.ssrf import SSRFValidationError, validate_webhook_url
-from app.storage import HostSummary, LogEntry, MetricPoint, get_telemetry_storage
+from app.storage import (
+    HostSummary,
+    LogEntry,
+    MetricPoint,
+    _compute_host_status,
+    get_telemetry_storage,
+)
 
 TENANT_A = UUID("00000000-0000-0000-0000-000000000001")
 TENANT_SPOOF = UUID("99999999-9999-9999-9999-999999999999")
@@ -91,15 +97,30 @@ class FakeTelemetryStorage:
         self,
         tenant_id: UUID,
         window_minutes: int,
+        include_simulated: bool = False,
     ) -> list[HostSummary]:
         self.host_calls.append((tenant_id, window_minutes))
-        return [
+        items = [
             HostSummary(
                 host_id="host-01",
                 last_seen=datetime(2026, 12, 5, 11, 5, 0, tzinfo=UTC),
                 series_count=4,
-            )
+                status="online",
+                metrics_per_sec=12.5,
+                source="agent",
+            ),
+            HostSummary(
+                host_id="load-host-01",
+                last_seen=datetime(2026, 12, 5, 11, 5, 0, tzinfo=UTC),
+                series_count=2,
+                status="online",
+                metrics_per_sec=50.0,
+                source="load-test",
+            ),
         ]
+        if include_simulated:
+            return items
+        return [h for h in items if h.source not in ("load-test", "simulated")]
 
 
 class FakeAlertStore:
@@ -520,3 +541,37 @@ async def test_evaluator_sets_rls_deduplicates_and_dispatches_ssrf_safe_webhooks
     # ClickHouse query used parameterized tenant_id and metric_name
     assert ch_client.queries[0][1]["tenant_id"] == str(TENANT_A)
     assert ch_client.queries[0][1]["metric_name"] == "system.cpu.utilization"
+
+
+def test_compute_host_status_thresholds() -> None:
+    now = datetime(2026, 12, 6, 12, 0, 0, tzinfo=UTC)
+    assert _compute_host_status(now - timedelta(seconds=30), now=now) == "online"
+    assert _compute_host_status(now - timedelta(minutes=2), now=now) == "online"
+    assert _compute_host_status(now - timedelta(minutes=2, seconds=1), now=now) == "stale"
+    assert _compute_host_status(now - timedelta(minutes=15), now=now) == "stale"
+    assert _compute_host_status(now - timedelta(minutes=15, seconds=1), now=now) == "offline"
+    assert _compute_host_status(datetime(2026, 12, 6, 11, 59, 0), now=now) == "online"
+
+
+def test_hosts_endpoint_filters_simulated_and_serializes_status_and_mps() -> None:
+    client, _, _ = _make_client()
+
+    default_resp = client.get("/api/v1/hosts", params={"window": "1h"}, headers=_auth_headers())
+    assert default_resp.status_code == 200
+    default_hosts = default_resp.json()["hosts"]
+    assert len(default_hosts) == 1
+    assert default_hosts[0]["host_id"] == "host-01"
+    assert default_hosts[0]["status"] == "online"
+    assert default_hosts[0]["metrics_per_sec"] == 12.5
+    assert default_hosts[0]["source"] == "agent"
+
+    sim_resp = client.get(
+        "/api/v1/hosts",
+        params={"window": "1h", "include_simulated": "true"},
+        headers=_auth_headers(),
+    )
+    assert sim_resp.status_code == 200
+    sim_hosts = sim_resp.json()["hosts"]
+    assert [h["host_id"] for h in sim_hosts] == ["host-01", "load-host-01"]
+    assert sim_hosts[1]["source"] == "load-test"
+    assert sim_hosts[1]["metrics_per_sec"] == 50.0

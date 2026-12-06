@@ -916,12 +916,20 @@ def test_concurrent_agent_enroll_single_use_race() -> None:
 
 
 def test_overview_empty_and_populated_shapes() -> None:
+    unauth_client, _, _ = _make_client("viewer")
+    assert unauth_client.get("/api/v1/overview").status_code == 401
+
     empty_client, _, _ = _make_client("viewer")
     headers = {"Authorization": "Bearer valid-token"}
     resp = empty_client.get("/api/v1/overview", headers=headers)
     assert resp.status_code == 200
     data = resp.json()
     assert data["active_hosts"] == 0
+    assert data["online_hosts"] == 0
+    assert data["stale_hosts"] == 0
+    assert data["offline_hosts"] == 0
+    assert data["firing_rules"] == 0
+    assert data["open_incidents"] == 0
     assert data["metrics_per_sec"] == 0.0
     assert data["ai_engine"]["status"] == "unconfigured"
     assert data["agent_footprint"]["max_binary_mb"] == 7.0
@@ -930,11 +938,15 @@ def test_overview_empty_and_populated_shapes() -> None:
     populated = OverviewResponse(
         tenant_id=str(TENANT_A),
         active_hosts=12,
+        online_hosts=9,
+        stale_hosts=2,
+        offline_hosts=1,
         agent_hosts=8,
         agentless_hosts=4,
         metrics_per_sec=420.5,
         open_incidents=2,
         alerts_total=20,
+        firing_rules=3,
         noise_reduction_ratio=0.9,
         data_sources=[
             DataSourceHealthItem(
@@ -969,6 +981,13 @@ def test_overview_empty_and_populated_shapes() -> None:
     assert pop_json["noise_reduction_ratio"] == 0.9
     assert pop_json["agent_hosts"] == 8
     assert pop_json["agentless_hosts"] == 4
+    assert pop_json["online_hosts"] == 9
+    assert pop_json["stale_hosts"] == 2
+    assert pop_json["offline_hosts"] == 1
+    assert pop_json["firing_rules"] == 3
+    assert pop_json["open_incidents"] == 2
+    assert pop_json["active_hosts"] == 12
+    assert pop_json["metrics_per_sec"] == 420.5
 
 
 def test_concurrent_overview_clickhouse_degraded() -> None:
