@@ -1,0 +1,433 @@
+import { useState, type FormEvent } from 'react';
+import * as stylex from '@stylexjs/stylex';
+import {
+  Button,
+  Card,
+  Drawer,
+  EmptyState,
+  Input,
+  Select,
+  StatusPill,
+  TableRegion,
+  type StatusPillTone,
+  type ToastItem,
+} from '@hummingbird/design-system';
+import { useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import {
+  createSource,
+  deleteSource,
+  testSource,
+  updateSource,
+  type DataSourceConnection,
+  type DataSourceKind,
+  type TlsMode,
+} from '../connectionsApi';
+import { setSources } from '../connectionsSlice';
+import { connectionsStyles } from '../connections.stylex';
+import { validateEndpointUrl, validateSecretRef } from '../validation';
+import { AllowPrivateField } from '../components/AllowPrivateField';
+import { SecretRefField } from '../components/SecretRefField';
+
+const DATA_SOURCE_SCHEMES = [
+  'http',
+  'https',
+  'postgresql',
+  'postgres',
+  'redis',
+  'rediss',
+  'clickhouse',
+  'tcp',
+] as const;
+
+export interface DatabasesTabProps {
+  onNotify: (toast: Omit<ToastItem, 'id'>) => void;
+}
+
+function statusTone(status: string): StatusPillTone {
+  const s = status.toLowerCase();
+  if (s === 'healthy' || s === 'ok') return 'ok';
+  if (s === 'degraded' || s === 'warn') return 'warn';
+  if (s === 'error' || s === 'failed' || s === 'critical') return 'crit';
+  return 'neutral';
+}
+
+export function DatabasesTab({ onNotify }: DatabasesTabProps) {
+  const dispatch = useAppDispatch();
+  const token = useAppSelector((s) => s.auth.token);
+  const dataMode = useAppSelector((s) => s.uiShell.dataMode);
+  const sources = useAppSelector((s) => s.connections?.sources ?? []);
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [editing, setEditing] = useState<DataSourceConnection | null>(null);
+  const [kind, setKind] = useState<DataSourceKind>('clickhouse');
+  const [name, setName] = useState('');
+  const [endpointUrl, setEndpointUrl] = useState('');
+  const [tlsMode, setTlsMode] = useState<TlsMode>('verify-full');
+  const [secretRef, setSecretRef] = useState('');
+  const [allowPrivate, setAllowPrivate] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [probingId, setProbingId] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  const openAdd = () => {
+    setEditing(null);
+    setKind('clickhouse');
+    setName('');
+    setEndpointUrl('');
+    setTlsMode('verify-full');
+    setSecretRef('');
+    setAllowPrivate(false);
+    setFormError(null);
+    setDrawerOpen(true);
+  };
+
+  const openEdit = (src: DataSourceConnection) => {
+    setEditing(src);
+    setKind(src.kind);
+    setName(src.name);
+    setEndpointUrl(src.endpoint_url);
+    setTlsMode(src.tls_mode);
+    setSecretRef(src.secret_ref ?? '');
+    setAllowPrivate(Boolean(src.allow_private));
+    setFormError(null);
+    setDrawerOpen(true);
+  };
+
+  const closeDrawer = () => {
+    if (!saving) {
+      setDrawerOpen(false);
+    }
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setActionError(null);
+
+    if (!name.trim()) {
+      setFormError('Data source name is required');
+      return;
+    }
+    const urlErr = validateEndpointUrl(endpointUrl, { allowedSchemes: DATA_SOURCE_SCHEMES });
+    if (urlErr) {
+      setFormError(urlErr);
+      return;
+    }
+    const secErr = validateSecretRef(secretRef);
+    if (secErr) {
+      setFormError(secErr);
+      return;
+    }
+
+    const payload = {
+      kind,
+      name: name.trim(),
+      endpoint_url: endpointUrl.trim(),
+      tls_mode: tlsMode,
+      secret_ref: secretRef.trim(),
+      allow_private: allowPrivate,
+    };
+
+    if (dataMode === 'demo') {
+      if (editing) {
+        const next = sources.map((item) =>
+          item.id === editing.id
+            ? {
+                ...item,
+                ...payload,
+                has_secret: payload.secret_ref !== '',
+              }
+            : item,
+        );
+        dispatch(setSources(next));
+        onNotify({ title: 'Data source updated (Demo)', description: payload.name, tone: 'ok' });
+      } else {
+        const created: DataSourceConnection = {
+          id: `demo-src-${Date.now()}`,
+          tenant_id: 'default',
+          ...payload,
+          has_secret: payload.secret_ref !== '',
+          last_status: 'unconfigured',
+          last_latency_ms: null,
+          last_checked_at: null,
+        };
+        dispatch(setSources([...sources, created]));
+        onNotify({ title: 'Data source added (Demo)', description: payload.name, tone: 'ok' });
+      }
+      setDrawerOpen(false);
+      return;
+    }
+
+    setSaving(true);
+    try {
+      if (editing) {
+        const updated = await updateSource(editing.id, payload, token);
+        dispatch(setSources(sources.map((item) => (item.id === editing.id ? updated : item))));
+        onNotify({ title: 'Data source updated', description: updated.name, tone: 'ok' });
+      } else {
+        const created = await createSource(payload, token);
+        dispatch(setSources([...sources, created]));
+        onNotify({ title: 'Data source created', description: created.name, tone: 'ok' });
+      }
+      setDrawerOpen(false);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Failed to save data source');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTest = async (src: DataSourceConnection) => {
+    setActionError(null);
+    setProbingId(src.id);
+
+    if (dataMode === 'demo') {
+      const simulatedLatency = 3.4;
+      const now = new Date().toISOString();
+      dispatch(
+        setSources(
+          sources.map((item) =>
+            item.id === src.id
+              ? {
+                  ...item,
+                  last_status: 'healthy',
+                  last_latency_ms: simulatedLatency,
+                  last_checked_at: now,
+                }
+              : item,
+          ),
+        ),
+      );
+      setProbingId(null);
+      onNotify({
+        title: `Probe healthy (Demo): ${src.name}`,
+        description: `Latency ${simulatedLatency} ms`,
+        tone: 'ok',
+      });
+      return;
+    }
+
+    try {
+      const res = await testSource(src.id, token);
+      dispatch(
+        setSources(
+          sources.map((item) =>
+            item.id === src.id
+              ? {
+                  ...item,
+                  last_status: res.status,
+                  last_latency_ms: res.latency_ms,
+                  last_checked_at: res.checked_at ?? item.last_checked_at,
+                }
+              : item,
+          ),
+        ),
+      );
+      onNotify({
+        title: `Probe ${res.status}: ${src.name}`,
+        description:
+          res.latency_ms != null ? `Latency ${res.latency_ms} ms` : res.detail ?? 'Completed',
+        tone: statusTone(res.status) === 'ok' ? 'ok' : 'warn',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Connection probe failed';
+      setActionError(msg);
+      onNotify({ title: 'Probe failed', description: msg, tone: 'crit' });
+    } finally {
+      setProbingId(null);
+    }
+  };
+
+  const handleDelete = async (src: DataSourceConnection) => {
+    setActionError(null);
+    if (dataMode === 'demo') {
+      dispatch(setSources(sources.filter((item) => item.id !== src.id)));
+      onNotify({ title: 'Data source removed (Demo)', description: src.name, tone: 'info' });
+      return;
+    }
+
+    try {
+      await deleteSource(src.id, token);
+      dispatch(setSources(sources.filter((item) => item.id !== src.id)));
+      onNotify({ title: 'Data source deleted', description: src.name, tone: 'info' });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to delete data source');
+    }
+  };
+
+  return (
+    <div role="tabpanel" aria-label="Databases & Storage" {...stylex.props(connectionsStyles.stack)}>
+      <div {...stylex.props(connectionsStyles.toolbar)}>
+        <h3 {...stylex.props(connectionsStyles.sectionTitle)}>Databases &amp; Storage</h3>
+        <Button type="button" variant="primary" onClick={openAdd}>
+          Add Data Source
+        </Button>
+      </div>
+
+      {actionError ? (
+        <div role="alert" {...stylex.props(connectionsStyles.errorBanner)}>
+          {actionError}
+        </div>
+      ) : null}
+
+      {sources.length === 0 ? (
+        <Card>
+          <EmptyState message="No databases or storage sources configured yet." />
+        </Card>
+      ) : (
+        <TableRegion label="Databases and Storage Sources">
+          <thead>
+            <tr>
+              <th {...stylex.props(connectionsStyles.th)}>Name</th>
+              <th {...stylex.props(connectionsStyles.th)}>Kind</th>
+              <th {...stylex.props(connectionsStyles.th)}>Endpoint URL</th>
+              <th {...stylex.props(connectionsStyles.th)}>TLS Mode</th>
+              <th {...stylex.props(connectionsStyles.th)}>Secret</th>
+              <th {...stylex.props(connectionsStyles.th)}>Status</th>
+              <th {...stylex.props(connectionsStyles.th)}>Latency</th>
+              <th {...stylex.props(connectionsStyles.th)}>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sources.map((src) => (
+              <tr key={src.id}>
+                <td {...stylex.props(connectionsStyles.td)}>{src.name}</td>
+                <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
+                  {src.kind}
+                </td>
+                <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
+                  {src.endpoint_url}
+                </td>
+                <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
+                  {src.tls_mode}
+                </td>
+                <td {...stylex.props(connectionsStyles.td)}>
+                  <StatusPill
+                    tone={src.has_secret ? 'ok' : 'neutral'}
+                    label={src.has_secret ? 'Secret Ref Set' : 'No Secret'}
+                  />
+                </td>
+                <td {...stylex.props(connectionsStyles.td)}>
+                  <StatusPill tone={statusTone(src.last_status)} label={src.last_status} />
+                </td>
+                <td {...stylex.props(connectionsStyles.td, connectionsStyles.monoCell)}>
+                  {src.last_latency_ms != null ? `${src.last_latency_ms} ms` : '—'}
+                </td>
+                <td {...stylex.props(connectionsStyles.td)}>
+                  <div {...stylex.props(connectionsStyles.actions)}>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      disabled={probingId === src.id}
+                      onClick={() => void handleTest(src)}
+                    >
+                      {probingId === src.id ? 'Testing...' : 'Test'}
+                    </Button>
+                    <Button type="button" variant="secondary" onClick={() => openEdit(src)}>
+                      Edit
+                    </Button>
+                    <Button type="button" variant="danger" onClick={() => void handleDelete(src)}>
+                      Delete
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </TableRegion>
+      )}
+
+      {drawerOpen ? (
+        <Drawer
+          open={true}
+          onClose={closeDrawer}
+          side="right"
+          title={editing ? 'Edit Data Source' : 'Add Data Source'}
+          description="Configure a tenant-scoped database or object storage connection."
+          footer={
+            <>
+              <Button type="button" variant="secondary" disabled={saving} onClick={closeDrawer}>
+                Cancel
+              </Button>
+              <Button type="submit" form="data-source-form" variant="primary" disabled={saving}>
+                {saving ? 'Saving...' : 'Save Data Source'}
+              </Button>
+            </>
+          }
+        >
+          <form
+            id="data-source-form"
+            onSubmit={(e) => void handleSubmit(e)}
+            {...stylex.props(connectionsStyles.formStack)}
+          >
+            {formError ? (
+              <div role="alert" {...stylex.props(connectionsStyles.errorBanner)}>
+                {formError}
+              </div>
+            ) : null}
+
+            <label {...stylex.props(connectionsStyles.fieldLabel)}>
+              <span>Kind</span>
+              <Select
+                aria-label="Data Source Kind"
+                value={kind}
+                disabled={saving}
+                onChange={(e) => setKind(e.target.value as DataSourceKind)}
+              >
+                <option value="clickhouse">ClickHouse</option>
+                <option value="postgres">PostgreSQL + pgvector</option>
+                <option value="valkey">Valkey</option>
+                <option value="seaweedfs">SeaweedFS</option>
+              </Select>
+            </label>
+
+            <label {...stylex.props(connectionsStyles.fieldLabel)}>
+              <span>Name</span>
+              <Input
+                aria-label="Data Source Name"
+                value={name}
+                disabled={saving}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="ClickHouse Primary TSDB"
+              />
+            </label>
+
+            <label {...stylex.props(connectionsStyles.fieldLabel)}>
+              <span>Endpoint URL</span>
+              <Input
+                aria-label="Data Source Endpoint URL"
+                value={endpointUrl}
+                disabled={saving}
+                onChange={(e) => setEndpointUrl(e.target.value)}
+                placeholder="https://clickhouse-prod.internal:8443"
+              />
+            </label>
+
+            <label {...stylex.props(connectionsStyles.fieldLabel)}>
+              <span>TLS Mode</span>
+              <Select
+                aria-label="TLS Mode"
+                value={tlsMode}
+                disabled={saving}
+                onChange={(e) => setTlsMode(e.target.value as TlsMode)}
+              >
+                <option value="verify-full">verify-full</option>
+                <option value="require">require</option>
+                <option value="disable">disable</option>
+              </Select>
+            </label>
+
+            <SecretRefField value={secretRef} onChange={setSecretRef} disabled={saving} />
+
+            <AllowPrivateField
+              checked={allowPrivate}
+              onChange={setAllowPrivate}
+              disabled={saving}
+            />
+          </form>
+        </Drawer>
+      ) : null}
+    </div>
+  );
+}
