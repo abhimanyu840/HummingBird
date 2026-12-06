@@ -29,10 +29,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 ## Current Position
 
-Phase: 22 (U1: Product Story, Navigation and Language) — COMPLETE (`passed` 8/8 requirements, 5/5 plans; next: Phase 23 / U2)
-Plan: 5 of 5 complete (`22-01` through `22-05` + `22-VERIFICATION.md`)
-Status: Phase 22 (U1) shipped; ready for `/gsd-plan-phase 23` (U2: First-Run Experience and Onboarding)
-Last activity: 2026-12-06 — Completed Phase 22 (U1) Product Story, Navigation and Language across design-system, shell, and all 9 MFEs
+Phase: 23 (U2: First-Run Experience and Onboarding) — COMPLETE (`passed` 9/9 requirements, 6/6 plans; next: Phase 24 / U3)
+Plan: 6 of 6 complete (`23-01` through `23-06` + `23-VERIFICATION.md`)
+Status: Phase 23 (U2) shipped; ready for `/gsd-plan-phase 24` (U3: Login and Access)
+Last activity: 2026-12-06 — Completed Phase 23 (U2) First-Run Experience and Onboarding across backend probe, design-system, shell, and all MFEs
 
 ## Performance Metrics
 
