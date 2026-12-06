@@ -1080,7 +1080,21 @@ class PostgresAlertStore:
     async def update_incident_status(
         self, tenant_id: UUID, incident_id: UUID, new_status: IncidentStatus
     ) -> Incident | None:
+        # [HUMAN REVIEW] Record incident_status_history inside tenant-scoped RLS transaction
         def _q(cur: psycopg.Cursor[Any]) -> Incident | None:
+            cur.execute(
+                """
+                SELECT status
+                FROM incidents
+                WHERE id = %s
+                """,
+                (str(incident_id),),
+            )
+            prev_row = cur.fetchone()
+            if prev_row is None:
+                return None
+            prev_status = str(prev_row[0])
+
             cur.execute(
                 """
                 UPDATE incidents
@@ -1097,12 +1111,33 @@ class PostgresAlertStore:
                     updated_at = now()
                 WHERE id = %s
                 RETURNING id, tenant_id, title, status, severity, host_id,
-                          summary, rule_id, created_at, resolved_at
+                          summary, rule_id, created_at, resolved_at,
+                          owner, muted_until, mute_reason, is_simulated
                 """,
                 (new_status, new_status, new_status, new_status, str(incident_id)),
             )
             row = cur.fetchone()
-            return _row_to_incident(row) if row else None
+            if row is None:
+                return None
+
+            cur.execute(
+                """
+                INSERT INTO incident_status_history
+                    (tenant_id, incident_id, actor_id, actor_name,
+                     event_type, from_status, to_status, detail)
+                VALUES (%s, %s, %s, %s, 'status_change', %s, %s, %s::jsonb)
+                """,
+                (
+                    str(tenant_id),
+                    str(incident_id),
+                    None,
+                    "system",
+                    prev_status,
+                    new_status,
+                    json.dumps({"source": "alerts_api"}),
+                ),
+            )
+            return _row_to_incident(row)
 
         return await self._exec(tenant_id, _q)
 
