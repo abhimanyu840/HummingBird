@@ -1,585 +1,251 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
+import { Button, HummingbirdLogo, Icon, Input } from '@hummingbird/design-system';
 import {
-  Button,
-  HummingbirdLogo,
-  Icon,
-  Input,
-  Select,
-} from '@hummingbird/design-system';
-import { tokens } from '@hummingbird/design-system/tokens.stylex';
-import { DEFAULT_DEV_TOKEN, setAuthSession, setSignInModalOpen } from '../store/authSlice';
-import { useAppDispatch, useAppSelector } from '../store/store';
+  classifyAuthError,
+  discoverSsoByEmail,
+  type AuthErrorCode,
+  type AuthErrorGuidance,
+  type SsoDiscoveredProvider,
+} from '../api/authApi';
+import { ApiError } from '../api/client';
 import { BRAND_CONFIG } from '../config/brand';
 import { useI18n } from '../i18n';
+import { DEFAULT_DEV_TOKEN, setAuthSession, setSignInModalOpen } from '../store/authSlice';
+import { useAppDispatch, useAppSelector } from '../store/store';
 import {
-  addLdapServer,
   resolveTheme,
   setActiveTenantId,
+  setRememberDevice,
+  setRememberedEmail,
   setThemeMode,
 } from '../store/uiShellSlice';
+import { styles } from './LoginPage.stylex';
 
-type LoginTab = 'oidc' | 'saml' | 'ldap' | 'token';
-
-const styles = stylex.create({
-  page: {
-    minHeight: '100vh',
-    display: 'grid',
-    gridTemplateColumns: 'minmax(0, 1.05fr) minmax(0, 0.95fr)',
-    backgroundColor: tokens.bgCanvas,
-    color: tokens.textPrimary,
-    fontFamily: tokens.fontSans,
-    '@media (max-width: 960px)': {
-      gridTemplateColumns: 'minmax(0, 1fr)',
-    },
-  },
-  hero: {
-    position: 'relative',
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'space-between',
-    gap: tokens.spaceLg,
-    paddingBlock: '36px',
-    paddingInline: '44px',
-    backgroundColor: '#050505',
-    color: '#F3F5F7',
-    borderRightWidth: '1px',
-    borderRightStyle: 'solid',
-    borderRightColor: tokens.borderSubtle,
-    overflow: 'hidden',
-    '@media (max-width: 960px)': {
-      paddingBlock: '24px',
-      paddingInline: '24px',
-      borderRightWidth: 0,
-      borderBottomWidth: '1px',
-      borderBottomStyle: 'solid',
-      borderBottomColor: tokens.borderSubtle,
-    },
-  },
-  heroBrand: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '12px',
-  },
-  heroWordmark: {
-    fontSize: '21px',
-    fontWeight: 700,
-    letterSpacing: '-0.02em',
-    color: '#F3F5F7',
-  },
-  heroCopy: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '14px',
-    maxWidth: '520px',
-  },
-  heroTitle: {
-    marginTop: 0,
-    marginRight: 0,
-    marginBottom: 0,
-    marginLeft: 0,
-    fontSize: '38px',
-    lineHeight: 1.12,
-    fontWeight: 700,
-    letterSpacing: '-0.03em',
-    color: '#F3F5F7',
-  },
-  heroHighlight: {
-    color: '#14B8A6',
-  },
-  heroSubtitle: {
-    marginTop: 0,
-    marginRight: 0,
-    marginBottom: 0,
-    marginLeft: 0,
-    fontSize: '15px',
-    lineHeight: 1.5,
-    color: '#B8C0CC',
-  },
-  statGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
-    gap: tokens.spaceMd,
-    paddingBlock: '8px',
-  },
-  statCard: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '10px',
-    paddingRight: '10px',
-    borderRightWidth: '1px',
-    borderRightStyle: 'solid',
-    borderRightColor: 'rgba(139, 148, 163, 0.24)',
-  },
-  statCardLast: {
-    borderRightWidth: 0,
-  },
-  statIcon: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: '#14B8A6',
-    flexShrink: 0,
-  },
-  statValue: {
-    fontSize: '18px',
-    fontWeight: 700,
-    fontFamily: tokens.fontMono,
-    fontVariantNumeric: 'tabular-nums',
-    color: '#F3F5F7',
-  },
-  statLabel: {
-    fontSize: '12px',
-    color: '#8B94A3',
-  },
-  diagramBox: {
-    width: '100%',
-    maxWidth: '520px',
-    borderRadius: tokens.radiusMd,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'rgba(42, 47, 56, 0.9)',
-    backgroundColor: 'rgba(18, 20, 23, 0.7)',
-    paddingBlock: '12px',
-    paddingInline: '12px',
-  },
-  trustBar: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: '12px',
-    paddingBlock: '10px',
-    paddingInline: '14px',
-    borderRadius: tokens.radiusMd,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'rgba(42, 47, 56, 0.9)',
-    backgroundColor: 'rgba(18, 20, 23, 0.85)',
-    fontSize: '11px',
-    fontFamily: tokens.fontMono,
-    color: '#8B94A3',
-  },
-  trustDivider: {
-    color: '#3A414D',
-  },
-  authColumn: {
-    display: 'flex',
-    flexDirection: 'column',
-    justifyContent: 'space-between',
-    paddingBlock: '28px',
-    paddingInline: '48px',
-    backgroundColor: tokens.bgSurface,
-    '@media (max-width: 960px)': {
-      paddingBlock: '24px',
-      paddingInline: '24px',
-    },
-  },
-  authTopRow: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: '12px',
-    fontSize: '12px',
-    color: tokens.textMuted,
-  },
-  themeToggleBtn: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: '30px',
-    height: '30px',
-    borderRadius: tokens.radiusSm,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: tokens.borderSubtle,
-    backgroundColor: tokens.bgSurfaceElevated,
-    color: tokens.textSecondary,
-    cursor: 'pointer',
-    ':hover': {
-      color: tokens.textPrimary,
-      backgroundColor: tokens.bgSurfaceHover,
-    },
-  },
-  authBox: {
-    width: '100%',
-    maxWidth: '420px',
-    marginTop: 'auto',
-    marginRight: 'auto',
-    marginBottom: 'auto',
-    marginLeft: 'auto',
-    display: 'flex',
-    flexDirection: 'column',
-    gap: tokens.spaceMd,
-  },
-  authTitle: {
-    marginTop: 0,
-    marginRight: 0,
-    marginBottom: 0,
-    marginLeft: 0,
-    fontSize: '28px',
-    fontWeight: 700,
-    letterSpacing: '-0.02em',
-    color: tokens.textPrimary,
-  },
-  authSubtitle: {
-    marginTop: 0,
-    marginRight: 0,
-    marginBottom: 0,
-    marginLeft: 0,
-    fontSize: '14px',
-    color: tokens.textSecondary,
-  },
-  segmentedTabs: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-    gap: '4px',
-    paddingTop: '4px',
-    paddingRight: '4px',
-    paddingBottom: '4px',
-    paddingLeft: '4px',
-    borderRadius: tokens.radiusSm,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: tokens.borderSubtle,
-    backgroundColor: tokens.bgInput,
-  },
-  segmentedTab: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: '6px',
-    paddingBlock: '8px',
-    paddingInline: '8px',
-    borderRadius: '4px',
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: 'transparent',
-    backgroundColor: 'transparent',
-    color: tokens.textMuted,
-    fontSize: '12px',
-    fontWeight: 600,
-    fontFamily: tokens.fontSans,
-    cursor: 'pointer',
-    ':hover': {
-      color: tokens.textPrimary,
-      backgroundColor: tokens.bgSurfaceHover,
-    },
-  },
-  segmentedTabActive: {
-    backgroundColor: tokens.accentSoft,
-    borderColor: tokens.accentPrimary,
-    color: tokens.accentPrimary,
-  },
-  form: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: tokens.spaceMd,
-  },
-  fieldWrap: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '6px',
-  },
-  ldapHeaderRow: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: '8px',
-    flexWrap: 'wrap',
-  },
-  ldapSetupCard: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: '10px',
-    paddingBlock: '12px',
-    paddingInline: '12px',
-    borderRadius: tokens.radiusSm,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: tokens.borderSubtle,
-    backgroundColor: tokens.bgSurfaceElevated,
-  },
-  ldapSetupGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-    gap: '8px',
-    '@media (max-width: 600px)': {
-      gridTemplateColumns: 'minmax(0, 1fr)',
-    },
-  },
-  ldapCheckboxRow: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '6px',
-    fontSize: '12px',
-    color: tokens.textSecondary,
-    cursor: 'pointer',
-  },
-  fieldLabel: {
-    fontSize: '12px',
-    fontWeight: 600,
-    color: tokens.textSecondary,
-  },
-  primaryCta: {
-    width: '100%',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: '8px',
-    paddingBlock: '10px',
-    paddingInline: '16px',
-    borderRadius: tokens.radiusSm,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: tokens.accentPrimary,
-    backgroundColor: tokens.accentPrimary,
-    color: tokens.textOnAccent,
-    fontSize: '14px',
-    fontWeight: 600,
-    fontFamily: tokens.fontSans,
-    cursor: 'pointer',
-    transitionProperty: 'background-color, transform, box-shadow',
-    transitionDuration: '150ms',
-    transitionTimingFunction: 'ease-out',
-    ':hover': {
-      backgroundColor: tokens.accentPrimaryHover,
-      transform: 'translateY(-1px)',
-      boxShadow: '0 8px 20px rgba(20, 184, 166, 0.25)',
-    },
-    ':active': {
-      transform: 'scale(0.985)',
-    },
-  },
-  orRow: {
-    display: 'flex',
-    alignItems: 'center',
-    gap: '12px',
-    fontSize: '11px',
-    fontWeight: 600,
-    color: tokens.textMuted,
-  },
-  orLine: {
-    flexGrow: 1,
-    height: '1px',
-    backgroundColor: tokens.borderSubtle,
-  },
-  secondaryBtn: {
-    width: '100%',
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: '8px',
-    paddingBlock: '9px',
-    paddingInline: '14px',
-    borderRadius: tokens.radiusSm,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: tokens.borderStrong,
-    backgroundColor: tokens.bgSurfaceElevated,
-    color: tokens.textPrimary,
-    fontSize: '13px',
-    fontWeight: 600,
-    fontFamily: tokens.fontSans,
-    cursor: 'pointer',
-    ':hover': {
-      backgroundColor: tokens.bgSurfaceHover,
-    },
-  },
-  rememberRow: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: tokens.spaceSm,
-    fontSize: '12px',
-    color: tokens.textSecondary,
-  },
-  checkboxLabel: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    gap: '6px',
-    cursor: 'pointer',
-  },
-  linkAction: {
-    borderWidth: 0,
-    borderStyle: 'none',
-    borderColor: 'transparent',
-    backgroundColor: 'transparent',
-    paddingBlock: 0,
-    paddingInline: 0,
-    color: tokens.accentSecondary,
-    fontSize: '12px',
-    fontWeight: 600,
-    fontFamily: tokens.fontSans,
-    cursor: 'pointer',
-  },
-  demoCard: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: tokens.spaceMd,
-    paddingBlock: '12px',
-    paddingInline: '14px',
-    borderRadius: tokens.radiusMd,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: tokens.accentSecondary,
-    backgroundColor: tokens.accentSecondarySoft,
-  },
-  demoTitle: {
-    fontSize: '13px',
-    fontWeight: 600,
-    color: tokens.textPrimary,
-  },
-  demoSub: {
-    fontSize: '12px',
-    color: tokens.textMuted,
-  },
-  errorText: {
-    paddingBlock: '8px',
-    paddingInline: '12px',
-    borderRadius: tokens.radiusSm,
-    borderWidth: '1px',
-    borderStyle: 'solid',
-    borderColor: tokens.statusCrit,
-    backgroundColor: tokens.statusCritSoft,
-    color: tokens.statusCrit,
-    fontSize: '12px',
-  },
-  authFooter: {
-    display: 'flex',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: '12px',
-    fontSize: '12px',
-    color: tokens.textMuted,
-  },
-});
+type AdvancedMode = 'token' | 'saml';
 
 export function LoginPage() {
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
-  const { t } = useI18n();
+  const { t, dictionary } = useI18n();
   const baseId = useId();
+
   const currentToken = useAppSelector((s) => s.auth.token);
+  const sessionExpiredReason = useAppSelector((s) => s.auth.sessionExpiredReason);
   const themeMode = useAppSelector((s) => s.uiShell.themeMode);
   const systemTheme = useAppSelector((s) => s.uiShell.systemTheme);
-  const ldapServers = useAppSelector((s) => s.uiShell.ldapServers);
+  const storedRememberDevice = useAppSelector((s) => s.uiShell.rememberDevice);
+  const storedRememberedEmail = useAppSelector((s) => s.uiShell.rememberedEmail);
   const resolved = resolveTheme(themeMode, systemTheme);
 
-  const [tab, setTab] = useState<LoginTab>('oidc');
-  const [workEmail, setWorkEmail] = useState('');
-  const [samlPayload, setSamlPayload] = useState('');
+  const [workEmail, setWorkEmail] = useState(() =>
+    storedRememberDevice ? storedRememberedEmail : '',
+  );
+  const [rememberDevice, setRememberDeviceLocal] = useState(storedRememberDevice);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [advancedMode, setAdvancedMode] = useState<AdvancedMode>('token');
   const [tokenInput, setTokenInput] = useState('');
-  const [selectedLdapId, setSelectedLdapId] = useState<string>(() => ldapServers[0]?.id ?? '');
-  const [ldapUsername, setLdapUsername] = useState('');
-  const [ldapPassword, setLdapPassword] = useState('');
-  const [ldapSetupOpen, setLdapSetupOpen] = useState(() => ldapServers.length === 0);
-  const [ldapName, setLdapName] = useState('Corp Active Directory');
-  const [ldapHost, setLdapHost] = useState('ldap.corp.local');
-  const [ldapPort, setLdapPort] = useState('636');
-  const [ldapUseTls, setLdapUseTls] = useState(true);
-  const [ldapBaseDn, setLdapBaseDn] = useState('dc=corp,dc=local');
-  const [ldapBindDn, setLdapBindDn] = useState('cn=readonly,dc=corp,dc=local');
-  const [ldapUserFilter, setLdapUserFilter] = useState('(uid={{username}})');
-  const [rememberDevice, setRememberDevice] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [samlPayload, setSamlPayload] = useState('');
+  const [discoveredProviders, setDiscoveredProviders] = useState<SsoDiscoveredProvider[]>([]);
+  const [ssoNotice, setSsoNotice] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<AuthErrorGuidance | null>(null);
+  const [discovering, setDiscovering] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const activeLdapServer =
-    ldapServers.find((s) => s.id === selectedLdapId) ?? ldapServers[0] ?? null;
+  const errorId = `${baseId}-auth-error`;
+  const emailInputId = `${baseId}-work-email`;
+  const tokenInputId = `${baseId}-api-token`;
+  const samlInputId = `${baseId}-saml-assertion`;
+  const advancedPanelId = `${baseId}-advanced-panel`;
+  const rememberId = `${baseId}-remember-device`;
+  const rememberTooltipId = `${baseId}-remember-tooltip`;
 
-  const handleSaveLdapServer = () => {
-    setErrorMessage(null);
-    const name = ldapName.trim();
-    const host = ldapHost.trim();
-    const baseDn = ldapBaseDn.trim();
-    const portNum = Number.parseInt(ldapPort, 10);
-    if (!name || !host || !baseDn || Number.isNaN(portNum) || portNum < 1 || portNum > 65535) {
-      setErrorMessage('Enter a valid LDAP server name, host, port (1-65535), and Base DN.');
-      return;
+  const buildLocalizedError = (
+    code: AuthErrorCode,
+    overrideMessage?: string,
+  ): AuthErrorGuidance => {
+    switch (code) {
+      case 'wrong_credentials':
+        return {
+          code,
+          title: t('login.errors.wrongCredentials.title'),
+          message: overrideMessage ?? t('login.errors.wrongCredentials.message'),
+          nextStep: t('login.errors.wrongCredentials.nextStep'),
+        };
+      case 'locked_account':
+        return {
+          code,
+          title: t('login.errors.lockedAccount.title'),
+          message: overrideMessage ?? t('login.errors.lockedAccount.message'),
+          nextStep: t('login.errors.lockedAccount.nextStep'),
+        };
+      case 'sso_failed':
+        return {
+          code,
+          title: t('login.errors.ssoFailed.title'),
+          message: overrideMessage ?? t('login.errors.ssoFailed.message'),
+          nextStep: t('login.errors.ssoFailed.nextStep'),
+        };
+      case 'expired_session':
+        return {
+          code,
+          title: t('login.errors.expiredSession.title'),
+          message: overrideMessage ?? t('login.errors.expiredSession.message'),
+          nextStep: t('login.errors.expiredSession.nextStep'),
+        };
+      case 'no_permission':
+        return {
+          code,
+          title: t('login.errors.noPermission.title'),
+          message: overrideMessage ?? t('login.errors.noPermission.message'),
+          nextStep: t('login.errors.noPermission.nextStep'),
+        };
+      default:
+        return {
+          code: 'unknown',
+          title: 'Sign-in could not be completed',
+          message: overrideMessage ?? 'An unexpected authentication error occurred.',
+          nextStep: 'Try again or use another sign-in method under Advanced.',
+        };
     }
-    const id = `ldap-${Date.now().toString(36)}`;
-    dispatch(
-      addLdapServer({
-        id,
-        name,
-        host,
-        port: portNum,
-        useTls: ldapUseTls,
-        baseDn,
-        bindDn: ldapBindDn.trim(),
-        userFilter: ldapUserFilter.trim() || '(uid={{username}})',
-        enabled: true,
-      }),
-    );
-    setSelectedLdapId(id);
-    setLdapSetupOpen(false);
   };
 
-  const handleSubmit = async (e: FormEvent) => {
+  useEffect(() => {
+    if (sessionExpiredReason && !errorState) {
+      setErrorState(buildLocalizedError('expired_session', sessionExpiredReason));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionExpiredReason]);
+
+  const persistEmailPreference = (email: string, remember: boolean) => {
+    dispatch(setRememberDevice(remember));
+    if (remember && email.trim()) {
+      dispatch(setRememberedEmail(email.trim()));
+    }
+  };
+
+  const handleRememberToggle = (checked: boolean) => {
+    setRememberDeviceLocal(checked);
+    persistEmailPreference(workEmail, checked);
+  };
+
+  const completeSsoSignIn = (provider: SsoDiscoveredProvider, email: string, tenantId?: string) => {
+    const cleanEmail = email.trim();
+    persistEmailPreference(cleanEmail, rememberDevice);
+    if (tenantId && tenantId.trim()) {
+      dispatch(setActiveTenantId(tenantId.trim()));
+    }
+    dispatch(
+      setAuthSession({
+        token: currentToken || DEFAULT_DEV_TOKEN,
+        authMethod: provider.protocol === 'saml' ? 'saml' : 'oidc',
+        userLabel: cleanEmail || `${provider.name} User`,
+        email: cleanEmail,
+      }),
+    );
+    navigate('/metrics');
+  };
+
+  const runEmailSsoDiscovery = async (email: string) => {
+    const trimmed = email.trim();
+    if (!trimmed || !trimmed.includes('@')) {
+      setErrorState(
+        buildLocalizedError(
+          'wrong_credentials',
+          'Enter a valid work email address (for example, you@company.com).',
+        ),
+      );
+      document.getElementById(emailInputId)?.focus();
+      return;
+    }
+
+    setErrorState(null);
+    setSsoNotice(null);
+    setDiscovering(true);
+    persistEmailPreference(trimmed, rememberDevice);
+
+    try {
+      const discovery = await discoverSsoByEmail(trimmed);
+      if (discovery.sso_configured && discovery.providers.length > 0) {
+        const domain = trimmed.split('@')[1] ?? '';
+        setDiscoveredProviders(discovery.providers);
+        setSsoNotice(t('login.ssoFound', { domain }));
+        if (discovery.tenant_id) {
+          dispatch(setActiveTenantId(discovery.tenant_id));
+        }
+      } else {
+        setDiscoveredProviders([]);
+        setSsoNotice(discovery.message?.trim() || t('login.ssoNotConfigured'));
+      }
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 403 || err.status === 423 || err.status === 429)) {
+        const classified = classifyAuthError(err, { flow: 'sso' });
+        setErrorState(buildLocalizedError(classified.code, classified.message));
+      } else {
+        setDiscoveredProviders([]);
+        setSsoNotice(t('login.ssoNotConfigured'));
+      }
+    } finally {
+      setDiscovering(false);
+    }
+  };
+
+  const handleCompanySsoClick = async () => {
+    setErrorState(null);
+    if (discoveredProviders.length > 0) {
+      completeSsoSignIn(discoveredProviders[0], workEmail);
+      return;
+    }
+    if (workEmail.trim()) {
+      await runEmailSsoDiscovery(workEmail);
+      return;
+    }
+    setSsoNotice('Enter your work email below to locate your company SSO provider.');
+    document.getElementById(emailInputId)?.focus();
+  };
+
+  const handleEmailSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    setErrorMessage(null);
+    await runEmailSsoDiscovery(workEmail);
+  };
 
-    if (tab === 'oidc') {
-      const label = workEmail.trim() || 'Enterprise SSO User';
-      dispatch(
-        setAuthSession({
-          token: currentToken || DEFAULT_DEV_TOKEN,
-          authMethod: 'oidc',
-          userLabel: label,
-        }),
+  const handleTokenSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setErrorState(null);
+    const trimmed = tokenInput.trim();
+    if (!trimmed) {
+      setErrorState(
+        buildLocalizedError(
+          'wrong_credentials',
+          'Enter an API bearer token to sign in.',
+        ),
       );
-      navigate('/metrics');
       return;
     }
+    persistEmailPreference(workEmail, rememberDevice);
+    dispatch(
+      setAuthSession({
+        token: trimmed,
+        authMethod: 'token',
+        userLabel: 'API Token User',
+        email: workEmail.trim(),
+      }),
+    );
+    navigate('/metrics');
+  };
 
-    if (tab === 'token') {
-      const trimmed = tokenInput.trim();
-      if (!trimmed) {
-        setErrorMessage('Enter an API bearer token to sign in.');
-        return;
-      }
-      dispatch(
-        setAuthSession({
-          token: trimmed,
-          authMethod: 'token',
-          userLabel: 'API Token User',
-        }),
-      );
-      navigate('/metrics');
-      return;
-    }
-
-    if (tab === 'ldap') {
-      if (!activeLdapServer) {
-        setErrorMessage('Configure and save an LDAP server first.');
-        setLdapSetupOpen(true);
-        return;
-      }
-      if (!activeLdapServer.enabled) {
-        setErrorMessage(`LDAP server "${activeLdapServer.name}" is disabled.`);
-        return;
-      }
-      const user = ldapUsername.trim();
-      if (!user || !ldapPassword) {
-        setErrorMessage('Enter both LDAP username and password.');
-        return;
-      }
-      dispatch(
-        setAuthSession({
-          token: currentToken || DEFAULT_DEV_TOKEN,
-          authMethod: 'ldap',
-          userLabel: `${user} (${activeLdapServer.name})`,
-        }),
-      );
-      navigate('/metrics');
-      return;
-    }
-
+  const handleSamlSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setErrorState(null);
     const assertion = samlPayload.trim();
     if (!assertion) {
-      setErrorMessage('Paste a Base64-encoded SAML 2.0 assertion response.');
+      setErrorState(
+        buildLocalizedError(
+          'sso_failed',
+          'Paste a Base64-encoded SAML 2.0 assertion response.',
+        ),
+      );
       return;
     }
 
@@ -595,7 +261,20 @@ export function LoginPage() {
       });
 
       if (!res.ok) {
-        setErrorMessage(`SAML authentication failed (HTTP ${res.status}).`);
+        let detail = `SAML authentication failed (HTTP ${res.status}).`;
+        try {
+          const errBody = (await res.json()) as { detail?: unknown };
+          if (typeof errBody.detail === 'string' && errBody.detail.trim()) {
+            detail = errBody.detail.trim();
+          }
+        } catch {
+          // ignore non-JSON error body
+        }
+        const classified = classifyAuthError(
+          new ApiError(res.status, detail, { detail }),
+          { flow: 'sso' },
+        );
+        setErrorState(buildLocalizedError(classified.code, classified.message));
         return;
       }
 
@@ -607,7 +286,7 @@ export function LoginPage() {
       };
 
       if (data.authenticated !== true) {
-        setErrorMessage('SAML assertion was not authenticated.');
+        setErrorState(buildLocalizedError('sso_failed'));
         return;
       }
 
@@ -615,19 +294,23 @@ export function LoginPage() {
       const methodLabel =
         typeof data.auth_method === 'string' && data.auth_method ? data.auth_method : 'saml';
 
+      persistEmailPreference(workEmail, rememberDevice);
       dispatch(
         setAuthSession({
           token: currentToken || DEFAULT_DEV_TOKEN,
           authMethod: 'saml',
           userLabel: `${role} (${methodLabel})`,
+          role,
+          email: workEmail.trim(),
         }),
       );
       if (typeof data.tenant_id === 'string' && data.tenant_id.trim()) {
         dispatch(setActiveTenantId(data.tenant_id));
       }
       navigate('/metrics');
-    } catch {
-      setErrorMessage('Unable to reach SAML exchange endpoint.');
+    } catch (err) {
+      const classified = classifyAuthError(err, { flow: 'sso' });
+      setErrorState(buildLocalizedError(classified.code, classified.message));
     } finally {
       setSubmitting(false);
     }
@@ -636,119 +319,113 @@ export function LoginPage() {
   return (
     <div data-testid="login-page" {...stylex.props(styles.page)}>
       <section aria-label="Hummingbird platform highlights" {...stylex.props(styles.hero)}>
-        <div className="hb-login-aurora" aria-hidden="true">
-          <div className="hb-login-aurora-1" />
-          <div className="hb-login-aurora-2" />
-        </div>
-
-        <div
-          {...stylex.props(styles.heroBrand)}
-          className={`hb-stagger-1 ${stylex.props(styles.heroBrand).className ?? ''}`}
-        >
-          <span className="hb-logo-float">
-            <HummingbirdLogo size={36} />
-          </span>
+        <div {...stylex.props(styles.heroBrand)}>
+          <HummingbirdLogo size={36} />
           <span {...stylex.props(styles.heroWordmark)}>hummingbird</span>
         </div>
 
-        <div
-          {...stylex.props(styles.heroCopy)}
-          className={`hb-stagger-2 ${stylex.props(styles.heroCopy).className ?? ''}`}
-        >
+        <div {...stylex.props(styles.heroCopy)}>
           <h1 {...stylex.props(styles.heroTitle)}>
             Clarity across your entire{' '}
             <span {...stylex.props(styles.heroHighlight)}>infrastructure.</span>
           </h1>
-          <p {...stylex.props(styles.heroSubtitle)}>
-            {BRAND_CONFIG.tagline}
-          </p>
+          <p {...stylex.props(styles.heroSubtitle)}>{BRAND_CONFIG.tagline}</p>
 
-          <div {...stylex.props(styles.statGrid)}>
-            <div {...stylex.props(styles.statCard)}>
-              <span {...stylex.props(styles.statIcon)}>
-                <Icon name="hosts" size={18} />
-              </span>
-              <div>
-                <div {...stylex.props(styles.statLabel)}>Unified telemetry</div>
-                <div {...stylex.props(styles.statLabel)}>{t('login.unifiedTelemetrySub')}</div>
-              </div>
-            </div>
-
-            <div {...stylex.props(styles.statCard)}>
-              <span {...stylex.props(styles.statIcon)}>
-                <Icon name="metrics" size={18} />
-              </span>
-              <div>
-                <div {...stylex.props(styles.statLabel)}>{t('login.rcaTitle')}</div>
-                <div {...stylex.props(styles.statLabel)}>{t('login.rcaSub')}</div>
-              </div>
-            </div>
-
-            <div {...stylex.props(styles.statCard, styles.statCardLast)}>
-              <span {...stylex.props(styles.statIcon)}>
-                <Icon name="shield" size={18} />
-              </span>
-              <div>
-                <div {...stylex.props(styles.statLabel)}>Self-hosted</div>
-                <div {...stylex.props(styles.statLabel)}>On-prem deployment</div>
-              </div>
-            </div>
-          </div>
+          <ul {...stylex.props(styles.promisesList)}>
+            {dictionary.login.promises.map((promise, idx) => (
+              <li key={promise.title} {...stylex.props(styles.promiseItem)}>
+                <span {...stylex.props(styles.promiseIcon)} aria-hidden="true">
+                  <Icon
+                    name={idx === 0 ? 'hosts' : idx === 1 ? 'metrics' : 'shield'}
+                    size={16}
+                  />
+                </span>
+                <div>
+                  <div {...stylex.props(styles.promiseTitle)}>{promise.title}</div>
+                  <div {...stylex.props(styles.promiseDesc)}>{promise.description}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
         </div>
 
-        <div
-          {...stylex.props(styles.diagramBox)}
-          className={`hb-stagger-3 ${stylex.props(styles.diagramBox).className ?? ''}`}
-        >
+        <div {...stylex.props(styles.previewBox)}>
           <svg
-            viewBox="0 0 480 176"
+            viewBox="0 0 480 184"
             width="100%"
-            height="176"
+            height="184"
             role="img"
-            aria-label="Hummingbird local telemetry topology diagram"
+            aria-label="Offline preview of Hummingbird workspace showing fleet health, active problems, and service map"
           >
-            <g stroke="#2A3442" strokeWidth="1.2">
-              <line x1="240" y1="30" x2="96" y2="88" />
-              <line x1="240" y1="30" x2="384" y2="88" />
-              <line x1="96" y1="88" x2="240" y2="146" />
-              <line x1="384" y1="88" x2="240" y2="146" />
-            </g>
-            <g className="hb-svg-pulse" stroke="#14B8A6" strokeOpacity="0.65" strokeWidth="1.4">
-              <line x1="240" y1="44" x2="240" y2="132" />
-              <line x1="142" y1="88" x2="338" y2="88" />
-            </g>
-            <circle cx="240" cy="88" r="26" fill="#0A0A0A" stroke="#14B8A6" strokeWidth="1.6" />
-            <path d="M228 80l12 8-4 4-8-12z" fill="#2DD4BF" />
-            <path d="M236 92l8-6 8-3-4 9-12 8z" fill="#14B8A6" />
-
-            <rect x="182" y="14" width="116" height="28" rx="14" fill="#111111" stroke="#303846" />
-            <text x="234" y="32" fill="#F3F5F7" fontSize="11" textAnchor="middle" fontFamily="monospace">
-              api-gateway
+            <rect x="0" y="0" width="480" height="184" rx="8" fill="#0B0E14" />
+            <rect x="0" y="0" width="480" height="28" rx="8" fill="#121722" />
+            <text x="14" y="18" fill="#F3F5F7" fontSize="10" fontWeight="700" fontFamily="sans-serif">
+              Hummingbird · Home
             </text>
-            <circle cx="284" cy="28" r="3.5" fill="#10B981" />
-
-            <rect x="34" y="74" width="108" height="28" rx="14" fill="#111111" stroke="#303846" />
-            <text x="82" y="92" fill="#F3F5F7" fontSize="11" textAnchor="middle" fontFamily="monospace">
-              database
+            <rect x="424" y="7" width="42" height="14" rx="7" fill="rgba(16, 185, 129, 0.18)" />
+            <text x="445" y="17" fill="#34D399" fontSize="8" textAnchor="middle" fontFamily="sans-serif">
+              Live
             </text>
-            <circle cx="128" cy="88" r="3.5" fill="#10B981" />
 
-            <rect x="338" y="74" width="108" height="28" rx="14" fill="#111111" stroke="#303846" />
-            <text x="386" y="92" fill="#F3F5F7" fontSize="11" textAnchor="middle" fontFamily="monospace">
-              storage
+            <rect x="12" y="38" width="144" height="44" rx="6" fill="#131924" stroke="#242E3F" />
+            <text x="22" y="53" fill="#94A3B8" fontSize="8" fontFamily="sans-serif">
+              Servers &amp; Devices
             </text>
-            <circle cx="432" cy="88" r="3.5" fill="#10B981" />
+            <rect x="22" y="62" width="64" height="8" rx="4" fill="#14B8A6" />
 
-            <rect x="186" y="132" width="108" height="28" rx="14" fill="#111111" stroke="#303846" />
-            <text x="234" y="150" fill="#F3F5F7" fontSize="11" textAnchor="middle" fontFamily="monospace">
-              collector
+            <rect x="168" y="38" width="144" height="44" rx="6" fill="#131924" stroke="#242E3F" />
+            <text x="178" y="53" fill="#94A3B8" fontSize="8" fontFamily="sans-serif">
+              Problems
             </text>
-            <circle cx="280" cy="146" r="3.5" fill="#10B981" />
+            <rect x="178" y="62" width="44" height="8" rx="4" fill="#F59E0B" />
+
+            <rect x="324" y="38" width="144" height="44" rx="6" fill="#131924" stroke="#242E3F" />
+            <text x="334" y="53" fill="#94A3B8" fontSize="8" fontFamily="sans-serif">
+              Your data stays here
+            </text>
+            <rect x="334" y="62" width="76" height="8" rx="4" fill="#3B82F6" />
+
+            <rect x="12" y="92" width="224" height="80" rx="6" fill="#131924" stroke="#242E3F" />
+            <text x="22" y="108" fill="#E2E8F0" fontSize="9" fontWeight="600" fontFamily="sans-serif">
+              Likely cause &amp; evidence
+            </text>
+            <rect x="22" y="118" width="198" height="18" rx="4" fill="#0F141D" />
+            <circle cx="32" cy="127" r="3" fill="#F59E0B" />
+            <text x="41" y="130" fill="#CBD5E1" fontSize="8" fontFamily="sans-serif">
+              Elevated latency · How we know
+            </text>
+            <rect x="22" y="142" width="198" height="18" rx="4" fill="#0F141D" />
+            <circle cx="32" cy="151" r="3" fill="#10B981" />
+            <text x="41" y="154" fill="#CBD5E1" fontSize="8" fontFamily="sans-serif">
+              Local storage healthy
+            </text>
+
+            <rect x="246" y="92" width="222" height="80" rx="6" fill="#131924" stroke="#242E3F" />
+            <text x="256" y="108" fill="#E2E8F0" fontSize="9" fontWeight="600" fontFamily="sans-serif">
+              Service Map
+            </text>
+            <rect x="258" y="124" width="54" height="22" rx="4" fill="#0F141D" stroke="#14B8A6" />
+            <text x="285" y="138" fill="#F3F5F7" fontSize="8" textAnchor="middle" fontFamily="sans-serif">
+              web-edge
+            </text>
+            <line x1="312" y1="135" x2="332" y2="135" stroke="#475569" strokeWidth="1.2" />
+            <rect x="332" y="124" width="54" height="22" rx="4" fill="#0F141D" stroke="#3B82F6" />
+            <text x="359" y="138" fill="#F3F5F7" fontSize="8" textAnchor="middle" fontFamily="sans-serif">
+              app-api
+            </text>
+            <line x1="386" y1="135" x2="404" y2="135" stroke="#475569" strokeWidth="1.2" />
+            <rect x="404" y="124" width="52" height="22" rx="4" fill="#0F141D" stroke="#10B981" />
+            <text x="430" y="138" fill="#F3F5F7" fontSize="8" textAnchor="middle" fontFamily="sans-serif">
+              primary-db
+            </text>
           </svg>
+          <p {...stylex.props(styles.previewCaption)}>
+            Local workspace preview — runs entirely inside your network with no external calls.
+          </p>
         </div>
       </section>
 
-      <section aria-label="Workspace sign in" {...stylex.props(styles.authColumn)}>
+      <section aria-label="Workspace sign in" {...stylex.props(styles.authPanel)}>
         <div {...stylex.props(styles.authTopRow)}>
           <button
             type="button"
@@ -761,297 +438,223 @@ export function LoginPage() {
           <span>Enterprise access</span>
         </div>
 
-        <div
-          {...stylex.props(styles.authBox)}
-          className={`hb-stagger-4 ${stylex.props(styles.authBox).className ?? ''}`}
-        >
-          <div>
-            <h2 {...stylex.props(styles.authTitle)}>Welcome back</h2>
-            <p {...stylex.props(styles.authSubtitle)}>
-              Sign in to your Hummingbird workspace.
-            </p>
-          </div>
-
-          <div role="tablist" aria-label="Sign in method" {...stylex.props(styles.segmentedTabs)}>
-            {(
-              [
-                { id: 'oidc', label: 'OIDC SSO', icon: 'shield' },
-                { id: 'saml', label: 'SAML 2.0', icon: 'user' },
-                { id: 'ldap', label: 'LDAP', icon: 'hosts' },
-                { id: 'token', label: 'API token', icon: 'key' },
-              ] as const
-            ).map((item) => {
-              const selected = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  id={`${baseId}-login-tab-${item.id}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => {
-                    setTab(item.id);
-                    setErrorMessage(null);
-                  }}
-                  {...stylex.props(styles.segmentedTab, selected && styles.segmentedTabActive)}
-                >
-                  <Icon name={item.icon} size={14} />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {errorMessage ? (
-            <div role="alert" {...stylex.props(styles.errorText)}>
-              {errorMessage}
+        <div {...stylex.props(styles.authCenter)}>
+          <div {...stylex.props(styles.authCard)}>
+            <div>
+              <h2 {...stylex.props(styles.authTitle)}>{t('login.title')}</h2>
+              <p {...stylex.props(styles.authSubtitle)}>{t('login.subtitle')}</p>
             </div>
-          ) : null}
 
-          <form onSubmit={handleSubmit} {...stylex.props(styles.form)}>
-            {tab === 'oidc' ? (
-              <div {...stylex.props(styles.fieldWrap)}>
-                <label htmlFor={`${baseId}-email`} {...stylex.props(styles.fieldLabel)}>
-                  Work email
-                </label>
-                <Input
-                  id={`${baseId}-email`}
-                  type="email"
-                  value={workEmail}
-                  onChange={(e) => setWorkEmail(e.target.value)}
-                  placeholder="name@company.com"
-                />
+            {errorState ? (
+              <div
+                id={errorId}
+                role="alert"
+                aria-live="assertive"
+                {...stylex.props(styles.errorBanner)}
+              >
+                <div {...stylex.props(styles.errorTitle)}>{errorState.title}</div>
+                <div>{errorState.message}</div>
+                <div {...stylex.props(styles.errorNextStep)}>{errorState.nextStep}</div>
               </div>
             ) : null}
 
-            {tab === 'saml' ? (
-              <div {...stylex.props(styles.fieldWrap)}>
-                <label htmlFor={`${baseId}-saml`} {...stylex.props(styles.fieldLabel)}>
-                  SAML 2.0 assertion (Base64)
-                </label>
-                <Input
-                  id={`${baseId}-saml`}
-                  type="text"
-                  value={samlPayload}
-                  onChange={(e) => setSamlPayload(e.target.value)}
-                  placeholder="PHNhbWxwOlJlc3BvbnNlIC4uLg=="
-                />
-              </div>
-            ) : null}
-
-            {tab === 'ldap' ? (
-              <>
-                <div {...stylex.props(styles.fieldWrap)}>
-                  <div {...stylex.props(styles.ldapHeaderRow)}>
-                    <label htmlFor={`${baseId}-ldap-server`} {...stylex.props(styles.fieldLabel)}>
-                      LDAP Server
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setLdapSetupOpen((prev) => !prev)}
-                      {...stylex.props(styles.linkAction)}
-                    >
-                      {ldapSetupOpen ? 'Hide LDAP setup' : 'Setup LDAP server'}
-                    </button>
-                  </div>
-                  {ldapServers.length > 0 ? (
-                    <Select
-                      id={`${baseId}-ldap-server`}
-                      aria-label="LDAP Server"
-                      value={activeLdapServer?.id ?? ''}
-                      onChange={(e) => setSelectedLdapId(e.target.value)}
-                    >
-                      {ldapServers.map((srv) => (
-                        <option key={srv.id} value={srv.id}>
-                          {srv.name} ({srv.useTls ? 'ldaps' : 'ldap'}://{srv.host}:{srv.port})
-                        </option>
-                      ))}
-                    </Select>
-                  ) : null}
-                </div>
-
-                {ldapSetupOpen ? (
-                  <div data-testid="ldap-setup-panel" {...stylex.props(styles.ldapSetupCard)}>
-                    <div {...stylex.props(styles.ldapSetupGrid)}>
-                      <label {...stylex.props(styles.fieldWrap)}>
-                        <span {...stylex.props(styles.fieldLabel)}>Server Name</span>
-                        <Input
-                          aria-label="LDAP Server Name"
-                          value={ldapName}
-                          onChange={(e) => setLdapName(e.target.value)}
-                          placeholder="Corp Active Directory"
-                        />
-                      </label>
-                      <label {...stylex.props(styles.fieldWrap)}>
-                        <span {...stylex.props(styles.fieldLabel)}>Host</span>
-                        <Input
-                          aria-label="LDAP Host"
-                          value={ldapHost}
-                          onChange={(e) => setLdapHost(e.target.value)}
-                          placeholder="ldap.corp.local"
-                        />
-                      </label>
-                      <label {...stylex.props(styles.fieldWrap)}>
-                        <span {...stylex.props(styles.fieldLabel)}>Port</span>
-                        <Input
-                          aria-label="LDAP Port"
-                          value={ldapPort}
-                          onChange={(e) => setLdapPort(e.target.value)}
-                          placeholder="636"
-                        />
-                      </label>
-                      <label {...stylex.props(styles.fieldWrap)}>
-                        <span {...stylex.props(styles.fieldLabel)}>Base DN</span>
-                        <Input
-                          aria-label="LDAP Base DN"
-                          value={ldapBaseDn}
-                          onChange={(e) => setLdapBaseDn(e.target.value)}
-                          placeholder="dc=corp,dc=local"
-                        />
-                      </label>
-                      <label {...stylex.props(styles.fieldWrap)}>
-                        <span {...stylex.props(styles.fieldLabel)}>Bind DN</span>
-                        <Input
-                          aria-label="LDAP Bind DN"
-                          value={ldapBindDn}
-                          onChange={(e) => setLdapBindDn(e.target.value)}
-                          placeholder="cn=readonly,dc=corp,dc=local"
-                        />
-                      </label>
-                      <label {...stylex.props(styles.fieldWrap)}>
-                        <span {...stylex.props(styles.fieldLabel)}>User Filter</span>
-                        <Input
-                          aria-label="LDAP User Filter"
-                          value={ldapUserFilter}
-                          onChange={(e) => setLdapUserFilter(e.target.value)}
-                          placeholder="(uid={{username}})"
-                        />
-                      </label>
-                    </div>
-                    <div {...stylex.props(styles.ldapHeaderRow)}>
-                      <label {...stylex.props(styles.ldapCheckboxRow)}>
-                        <input
-                          type="checkbox"
-                          checked={ldapUseTls}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            setLdapUseTls(checked);
-                            if (checked && ldapPort === '389') setLdapPort('636');
-                            if (!checked && ldapPort === '636') setLdapPort('389');
-                          }}
-                        />
-                        <span>Use LDAPS (TLS)</span>
-                      </label>
-                      <Button type="button" variant="secondary" onClick={handleSaveLdapServer}>
-                        Save LDAP Server
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-
-                <div {...stylex.props(styles.fieldWrap)}>
-                  <label htmlFor={`${baseId}-ldap-user`} {...stylex.props(styles.fieldLabel)}>
-                    LDAP Username
-                  </label>
-                  <Input
-                    id={`${baseId}-ldap-user`}
-                    aria-label="LDAP Username"
-                    value={ldapUsername}
-                    onChange={(e) => setLdapUsername(e.target.value)}
-                    placeholder="jdoe"
-                  />
-                </div>
-                <div {...stylex.props(styles.fieldWrap)}>
-                  <label htmlFor={`${baseId}-ldap-pass`} {...stylex.props(styles.fieldLabel)}>
-                    LDAP Password
-                  </label>
-                  <Input
-                    id={`${baseId}-ldap-pass`}
-                    aria-label="LDAP Password"
-                    type="password"
-                    autoComplete="off"
-                    value={ldapPassword}
-                    onChange={(e) => setLdapPassword(e.target.value)}
-                    placeholder="••••••••"
-                  />
-                </div>
-              </>
-            ) : null}
-
-            {tab === 'token' ? (
-              <div {...stylex.props(styles.fieldWrap)}>
-                <label htmlFor={`${baseId}-token`} {...stylex.props(styles.fieldLabel)}>
-                  API Bearer Token
-                </label>
-                <Input
-                  id={`${baseId}-token`}
-                  aria-label="Bearer Token"
-                  type="password"
-                  autoComplete="off"
-                  value={tokenInput}
-                  onChange={(e) => setTokenInput(e.target.value)}
-                  placeholder="hb_..."
-                />
-              </div>
-            ) : null}
-
-            <button type="submit" disabled={submitting} {...stylex.props(styles.primaryCta)}>
-              <span>
-                {submitting
-                  ? 'Authenticating...'
-                  : tab === 'oidc'
-                    ? 'Continue with SSO'
-                    : tab === 'saml'
-                      ? 'Continue with SAML 2.0'
-                      : tab === 'ldap'
-                        ? 'Sign in with LDAP'
-                        : 'Sign in with API token'}
-              </span>
-            </button>
-          </form>
-
-          <div {...stylex.props(styles.orRow)}>
-            <span {...stylex.props(styles.orLine)} />
-            <span>OR</span>
-            <span {...stylex.props(styles.orLine)} />
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setTab('token');
-              setErrorMessage(null);
-            }}
-            {...stylex.props(styles.secondaryBtn)}
-          >
-            <Icon name="key" size={14} />
-            <span>Use API bearer token</span>
-          </button>
-
-          <div {...stylex.props(styles.rememberRow)}>
-            <label {...stylex.props(styles.checkboxLabel)}>
-              <input
-                type="checkbox"
-                checked={rememberDevice}
-                onChange={(e) => setRememberDevice(e.target.checked)}
-              />
-              <span>Remember this device</span>
-            </label>
             <button
               type="button"
-              onClick={() => dispatch(setSignInModalOpen(true))}
-              {...stylex.props(styles.linkAction)}
+              onClick={() => void handleCompanySsoClick()}
+              disabled={discovering}
+              {...stylex.props(styles.primaryCta)}
             >
-              Need help signing in?
+              <Icon name="shield" size={16} />
+              <span>{t('login.ssoCta')}</span>
             </button>
+
+            <div {...stylex.props(styles.orRow)}>
+              <span {...stylex.props(styles.orLine)} />
+              <span>OR</span>
+              <span {...stylex.props(styles.orLine)} />
+            </div>
+
+            <form onSubmit={handleEmailSubmit} {...stylex.props(styles.form)} noValidate>
+              <div {...stylex.props(styles.fieldWrap)}>
+                <label htmlFor={emailInputId} {...stylex.props(styles.fieldLabel)}>
+                  {t('login.emailLabel')}
+                </label>
+                <Input
+                  id={emailInputId}
+                  type="email"
+                  autoComplete="email"
+                  value={workEmail}
+                  onChange={(e) => {
+                    setWorkEmail(e.target.value);
+                    if (rememberDevice) {
+                      dispatch(setRememberedEmail(e.target.value));
+                    }
+                  }}
+                  placeholder={t('login.emailPlaceholder')}
+                  aria-describedby={errorState ? errorId : undefined}
+                />
+              </div>
+
+              <Button type="submit" variant="secondary" disabled={discovering}>
+                {discovering ? 'Checking company SSO...' : t('login.emailCta')}
+              </Button>
+            </form>
+
+            {ssoNotice ? (
+              <div
+                role="status"
+                aria-live="polite"
+                {...stylex.props(
+                  discoveredProviders.length > 0 ? styles.infoBanner : styles.warnBanner,
+                )}
+              >
+                <div>{ssoNotice}</div>
+                {discoveredProviders.length > 0 ? (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '8px' }}>
+                    {discoveredProviders.map((provider) => (
+                      <Button
+                        key={provider.id}
+                        type="button"
+                        variant="primary"
+                        onClick={() => completeSsoSignIn(provider, workEmail)}
+                      >
+                        {provider.name} ({provider.protocol.toUpperCase()})
+                      </Button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            <div {...stylex.props(styles.disclosureSection)}>
+              <button
+                type="button"
+                aria-expanded={advancedOpen}
+                aria-controls={advancedPanelId}
+                onClick={() => setAdvancedOpen((prev) => !prev)}
+                {...stylex.props(styles.disclosureBtn)}
+              >
+                <span>{t('login.advancedLabel')}</span>
+                <Icon name={advancedOpen ? 'chevronDown' : 'chevronRight'} size={14} />
+              </button>
+
+              {advancedOpen ? (
+                <div id={advancedPanelId} {...stylex.props(styles.disclosureBody)}>
+                  <div {...stylex.props(styles.modeSwitchRow)} role="group" aria-label="Advanced sign-in options">
+                    <button
+                      type="button"
+                      aria-pressed={advancedMode === 'token'}
+                      onClick={() => {
+                        setAdvancedMode('token');
+                        setErrorState(null);
+                      }}
+                      {...stylex.props(
+                        styles.modeBtn,
+                        advancedMode === 'token' && styles.modeBtnActive,
+                      )}
+                    >
+                      <Icon name="key" size={14} />
+                      <span>{t('login.apiTokenCta')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={advancedMode === 'saml'}
+                      onClick={() => {
+                        setAdvancedMode('saml');
+                        setErrorState(null);
+                      }}
+                      {...stylex.props(
+                        styles.modeBtn,
+                        advancedMode === 'saml' && styles.modeBtnActive,
+                      )}
+                    >
+                      <Icon name="user" size={14} />
+                      <span>{t('login.samlCta')}</span>
+                    </button>
+                  </div>
+
+                  {advancedMode === 'token' ? (
+                    <form onSubmit={handleTokenSubmit} {...stylex.props(styles.form)}>
+                      <div {...stylex.props(styles.fieldWrap)}>
+                        <label htmlFor={tokenInputId} {...stylex.props(styles.fieldLabel)}>
+                          API Bearer Token
+                        </label>
+                        <Input
+                          id={tokenInputId}
+                          aria-label="Bearer Token"
+                          type="password"
+                          autoComplete="off"
+                          value={tokenInput}
+                          onChange={(e) => setTokenInput(e.target.value)}
+                          placeholder="hb_..."
+                          aria-describedby={errorState ? errorId : undefined}
+                        />
+                      </div>
+                      <button type="submit" {...stylex.props(styles.primaryCta)}>
+                        {t('login.apiTokenCta')}
+                      </button>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleSamlSubmit} {...stylex.props(styles.form)}>
+                      <div {...stylex.props(styles.fieldWrap)}>
+                        <label htmlFor={samlInputId} {...stylex.props(styles.fieldLabel)}>
+                          SAML 2.0 assertion (Base64)
+                        </label>
+                        <textarea
+                          id={samlInputId}
+                          aria-label="SAML Response Base64"
+                          value={samlPayload}
+                          onChange={(e) => setSamlPayload(e.target.value)}
+                          placeholder="PHNhbWxwOlJlc3BvbnNlIC4uLg=="
+                          aria-describedby={errorState ? errorId : undefined}
+                          {...stylex.props(styles.textarea)}
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        {...stylex.props(styles.primaryCta)}
+                      >
+                        {submitting ? 'Authenticating...' : t('login.samlCta')}
+                      </button>
+                    </form>
+                  )}
+                </div>
+              ) : null}
+            </div>
+
+            <div {...stylex.props(styles.rememberRow)}>
+              <label htmlFor={rememberId} {...stylex.props(styles.checkboxRow)}>
+                <input
+                  id={rememberId}
+                  type="checkbox"
+                  checked={rememberDevice}
+                  onChange={(e) => handleRememberToggle(e.target.checked)}
+                  aria-describedby={rememberTooltipId}
+                />
+                <span>{t('login.rememberDeviceLabel')}</span>
+              </label>
+
+              <button
+                type="button"
+                onClick={() => dispatch(setSignInModalOpen(true))}
+                {...stylex.props(styles.linkAction)}
+              >
+                Need help signing in?
+              </button>
+            </div>
+
+            <p id={rememberTooltipId} role="note" {...stylex.props(styles.rememberHint)}>
+              {t('login.rememberDeviceTooltip')}
+            </p>
           </div>
         </div>
 
-        <div {...stylex.props(styles.authFooter)}>
+        <footer {...stylex.props(styles.authFooter)}>
           <span>Privacy</span>
           <span>Security</span>
           <span>Your data stays within your environment</span>
-        </div>
+        </footer>
       </section>
     </div>
   );

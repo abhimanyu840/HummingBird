@@ -2,6 +2,8 @@ import { useEffect, useId, useState, type FormEvent } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { Button, Icon, Input, Modal, Select, StatusPill } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
+import { classifyAuthError } from '../api/authApi';
+import { ApiError } from '../api/client';
 import { DEFAULT_DEV_TOKEN, setAuthSession, setSignInModalOpen, signOut } from '../store/authSlice';
 import { useAppDispatch, useAppSelector } from '../store/store';
 import { setActiveTenantId } from '../store/uiShellSlice';
@@ -348,7 +350,10 @@ export function SignInModal() {
         } catch {
           // ignore non-JSON error body
         }
-        setErrorMessage(detail);
+        const guidance = classifyAuthError(new ApiError(res.status, detail, { detail }), {
+          flow: 'sso',
+        });
+        setErrorMessage(`${guidance.title}: ${guidance.message} ${guidance.nextStep}`);
         return;
       }
 
@@ -360,7 +365,10 @@ export function SignInModal() {
       };
 
       if (data.authenticated !== true) {
-        setErrorMessage('SAML assertion was not authenticated by the identity provider.');
+        const guidance = classifyAuthError(new ApiError(401, 'SAML assertion was not authenticated.'), {
+          flow: 'sso',
+        });
+        setErrorMessage(`${guidance.title}: ${guidance.message} ${guidance.nextStep}`);
         return;
       }
 
@@ -379,8 +387,9 @@ export function SignInModal() {
         dispatch(setActiveTenantId(data.tenant_id));
       }
       dispatch(setSignInModalOpen(false));
-    } catch {
-      setErrorMessage('Unable to reach /api/v1/enterprise/sso/saml/exchange.');
+    } catch (err) {
+      const guidance = classifyAuthError(err, { flow: 'sso' });
+      setErrorMessage(`${guidance.title}: ${guidance.message} ${guidance.nextStep}`);
     } finally {
       setSubmitting(false);
     }
@@ -463,7 +472,7 @@ export function SignInModal() {
         </div>
 
         {errorMessage ? (
-          <div role="alert" {...stylex.props(styles.errorBox)}>
+          <div role="alert" aria-live="assertive" {...stylex.props(styles.errorBox)}>
             {errorMessage}
           </div>
         ) : null}
@@ -583,7 +592,7 @@ export function SignInModal() {
                 ldapServers.find((s) => s.id === selectedLdapId) ?? ldapServers[0] ?? null;
               if (!activeServer) {
                 setErrorMessage(
-                  'No LDAP server configured. Set one up on the Login page or Users & Access.',
+                  'No LDAP directory is configured. Ask an administrator to configure LDAP under Users & Access → Sign-in methods.',
                 );
                 return;
               }
@@ -595,20 +604,16 @@ export function SignInModal() {
                 setErrorMessage('Enter both LDAP username and password.');
                 return;
               }
-              dispatch(
-                setAuthSession({
-                  token: currentToken || DEFAULT_DEV_TOKEN,
-                  authMethod: 'ldap',
-                  userLabel: `${ldapUsername.trim()} (${activeServer.name})`,
-                }),
+              // [HUMAN REVIEW] Directory sign-in requires verified backend LDAP bind; never issue a client-side token bypass.
+              setErrorMessage(
+                'Directory sign-in requires an admin-configured backend LDAP endpoint. Use Company SSO, SAML 2.0, or an API token.',
               );
-              dispatch(setSignInModalOpen(false));
             }}
             {...stylex.props(styles.panel)}
           >
             {ldapServers.length === 0 ? (
               <div {...stylex.props(styles.infoBox)}>
-                No LDAP servers configured yet. Add one on the Login page or in SLA &amp; Governance → SSO Providers.
+                No LDAP directories configured yet. Administrators can configure directory sign-in under Users &amp; Access → Sign-in methods.
               </div>
             ) : (
               <div {...stylex.props(styles.fieldGroup)}>
@@ -652,7 +657,6 @@ export function SignInModal() {
                 autoComplete="off"
                 value={ldapPassword}
                 onChange={(e) => setLdapPassword(e.target.value)}
-                placeholder="••••••••"
               />
             </div>
             <div {...stylex.props(styles.actions)}>
