@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useLocation } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
 import {
   Button,
@@ -9,9 +10,11 @@ import {
   ErrorPanel,
   FreshnessBadge,
   Input,
+  PageHeader,
   paginateArray,
   Select,
   StatusPill,
+  TechnicalDetails,
   type ColumnDef,
 } from '@hummingbird/design-system';
 import {
@@ -21,6 +24,7 @@ import {
   toggleLdapServer,
   useAppDispatch,
   useAppSelector,
+  useI18n,
 } from '@hummingbird/shell';
 import {
   createSsoProvider,
@@ -47,10 +51,10 @@ import {
 } from './adminSlice';
 import { adminStyles } from './admin.stylex';
 
-const TABS: ReadonlyArray<{ id: AdminTab; label: string }> = [
-  { id: 'resolution', label: 'Entity Resolution' },
-  { id: 'audit', label: 'Audit Logs' },
-  { id: 'sso', label: 'SSO Providers' },
+const TABS: ReadonlyArray<{ id: AdminTab; labelKey?: string; label: string }> = [
+  { id: 'resolution', labelKey: 'common.possibleDuplicateServers', label: 'Possible duplicate servers' },
+  { id: 'audit', labelKey: 'nav.auditLog', label: 'Audit Log' },
+  { id: 'sso', label: 'Sign-in & Access' },
 ];
 
 const DEMO_CANDIDATES: ResolutionCandidate[] = [
@@ -112,6 +116,8 @@ const DEMO_SSO_PROVIDERS: SsoProviderConfig[] = [
 ];
 
 export function AdminView() {
+  const { t } = useI18n();
+  const location = useLocation();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
@@ -334,14 +340,42 @@ export function AdminView() {
     }
   };
 
+  const pageHeaderMeta = (() => {
+    const path = location.pathname;
+    if (path.startsWith('/admin/privacy')) {
+      return {
+        title: t('pages.admin.dataPrivacy.title'),
+        description: t('pages.admin.dataPrivacy.description'),
+      };
+    }
+    if (path.startsWith('/admin/audit')) {
+      return {
+        title: t('pages.admin.auditLog.title'),
+        description: t('pages.admin.auditLog.description'),
+      };
+    }
+    if (path.startsWith('/admin/settings')) {
+      return {
+        title: t('pages.admin.settingsLicense.title'),
+        description: t('pages.admin.settingsLicense.description'),
+      };
+    }
+    return {
+      title: t('pages.admin.usersAccess.title'),
+      description: t('pages.admin.usersAccess.description'),
+    };
+  })();
+
   return (
     <div {...stylex.props(adminStyles.stack)}>
+      <PageHeader
+        title={pageHeaderMeta.title}
+        description={pageHeaderMeta.description}
+        secondaryControls={<FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />}
+        helpTo="/help/glossary"
+      />
       <Card>
         <div {...stylex.props(adminStyles.toolbar)}>
-          <div {...stylex.props(adminStyles.titleGroup)}>
-            <h2 {...stylex.props(adminStyles.title)}>Admin & Governance</h2>
-            <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
-          </div>
           <div role="tablist" aria-label="Admin sections" {...stylex.props(adminStyles.tabRow)}>
             {TABS.map((tab) => (
               <Button
@@ -352,7 +386,7 @@ export function AdminView() {
                 variant={activeTab === tab.id ? 'primary' : 'secondary'}
                 onClick={() => dispatch(setActiveTab(tab.id))}
               >
-                {tab.label}
+                {tab.labelKey ? t(tab.labelKey) : tab.label}
               </Button>
             ))}
           </div>
@@ -370,13 +404,13 @@ export function AdminView() {
       {loading ? (
         <CardListSkeleton cards={3} label="Loading governance controls" />
       ) : activeTab === 'resolution' ? (
-        <div role="tabpanel" aria-label="Entity Resolution" {...stylex.props(adminStyles.stack)}>
+        <div role="tabpanel" aria-label="Possible duplicate servers" {...stylex.props(adminStyles.stack)}>
           <h3 {...stylex.props(adminStyles.sectionTitle)}>
-            Review Queue (0.60–0.84 Confidence)
+            Possible duplicate servers — Same server? Confirm / Not the same
           </h3>
           {candidates.length === 0 ? (
             <Card>
-              <EmptyState message="No pending entity resolution candidates." />
+              <EmptyState message="No possible duplicate servers to review." />
             </Card>
           ) : (
             candidates.map((cand) => (
@@ -400,7 +434,7 @@ export function AdminView() {
                         variant="primary"
                         onClick={() => void handleMerge(cand)}
                       >
-                        Merge
+                        Confirm same server
                       </Button>
                     )}
                   </div>
@@ -409,10 +443,10 @@ export function AdminView() {
             ))
           )}
 
-          <h3 {...stylex.props(adminStyles.sectionTitle)}>Active Merge Links</h3>
+          <h3 {...stylex.props(adminStyles.sectionTitle)}>Confirmed server matches</h3>
           {mergeLinks.length === 0 ? (
             <Card>
-              <EmptyState message="No active entity merge links." />
+              <EmptyState message="No confirmed server matches." />
             </Card>
           ) : (
             mergeLinks.map((link) => (
@@ -450,7 +484,7 @@ export function AdminView() {
           )}
         </div>
       ) : activeTab === 'audit' ? (
-        <div role="tabpanel" aria-label="Audit Logs" {...stylex.props(adminStyles.stack)}>
+        <div role="tabpanel" aria-label="Audit Log" {...stylex.props(adminStyles.stack)}>
           <DataTable<AuditLogEntry>
             label="Immutable Audit Logs"
             columns={
@@ -693,6 +727,15 @@ export function AdminView() {
           )}
         </div>
       )}
+      <TechnicalDetails
+        summary={t('common.showTechnicalDetails')}
+        hideSummary={t('common.hideTechnicalDetails')}
+      >
+        <div>
+          Duplicate-server confidence thresholds: review queue 0.60–0.84, auto-match &ge; 0.85 ·
+          Workspace ID: {activeTenantId}
+        </div>
+      </TechnicalDetails>
     </div>
   );
 }

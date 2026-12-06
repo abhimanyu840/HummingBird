@@ -8,9 +8,15 @@ import {
   ErrorPanel,
   FreshnessBadge,
   KpiSparkCard,
+  PageHeader,
   StatusPill,
 } from '@hummingbird/design-system';
-import { serializeApiError, useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import {
+  serializeApiError,
+  useAppDispatch,
+  useAppSelector,
+  useI18n,
+} from '@hummingbird/shell';
 import {
   fetchIncidents,
   updateIncidentStatus,
@@ -57,6 +63,7 @@ const DEMO_INCIDENTS: Incident[] = [
 ];
 
 export function IncidentListView() {
+  const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
@@ -150,6 +157,12 @@ export function IncidentListView() {
 
   return (
     <div {...stylex.props(incidentsStyles.stack)}>
+      <PageHeader
+        title={t('nav.problems')}
+        description={t('pages.problems.description')}
+        secondaryControls={<FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />}
+        helpTo="/help/glossary"
+      />
       <div {...stylex.props(incidentsStyles.kpiStrip)}>
         <KpiSparkCard
           label="Open Incidents"
@@ -179,13 +192,11 @@ export function IncidentListView() {
       <Card>
         <div {...stylex.props(incidentsStyles.toolbar)}>
           <div {...stylex.props(incidentsStyles.titleGroup)}>
-            <h2 {...stylex.props(incidentsStyles.title)}>Incidents</h2>
             <StatusPill
               tone={dataMode === 'demo' ? 'info' : 'ok'}
               label={dataMode === 'demo' ? 'Demo Correlation' : 'Live Correlation'}
               pulse={dataMode !== 'demo'}
             />
-            <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
           </div>
           <div role="group" aria-label="Incident status filter" {...stylex.props(incidentsStyles.filterRow)}>
             {FILTERS.map((f) => (

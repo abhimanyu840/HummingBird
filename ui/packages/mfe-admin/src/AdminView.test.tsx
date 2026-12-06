@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { Provider } from 'react-redux';
+import { MemoryRouter } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppStore } from '@hummingbird/shell';
 import { AdminView } from './AdminView';
@@ -15,9 +16,11 @@ function jsonResponse(data: unknown, status = 200): Response {
 function renderAdmin() {
   const store = createAppStore();
   return render(
-    <Provider store={store}>
-      <AdminView />
-    </Provider>,
+    <MemoryRouter initialEntries={['/admin/users']}>
+      <Provider store={store}>
+        <AdminView />
+      </Provider>
+    </MemoryRouter>,
   );
 }
 
@@ -94,7 +97,7 @@ describe('AdminView', () => {
     expect(await screen.findByText(/web-prod-01 \(dynatrace\)/)).toBeInTheDocument();
     expect(screen.getByText(/canonical ent-sn-1/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm same server' }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/v1/resolution/merge',
@@ -138,9 +141,9 @@ describe('AdminView', () => {
     );
 
     renderAdmin();
-    await screen.findByText('No pending entity resolution candidates.');
+    await screen.findByText('No possible duplicate servers to review.');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Audit Logs' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Audit Log' }));
     expect(await screen.findByText('admin@corp.local')).toBeInTheDocument();
     expect(screen.getByText('<script>alert(1)</script>')).toBeInTheDocument();
   });
@@ -180,9 +183,9 @@ describe('AdminView', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     renderAdmin();
-    await screen.findByText('No pending entity resolution candidates.');
+    await screen.findByText('No possible duplicate servers to review.');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'SSO Providers' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Sign-in & Access' }));
     expect(await screen.findByText('Corp ADFS')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Provider Name'), {

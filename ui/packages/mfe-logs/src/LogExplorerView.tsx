@@ -9,12 +9,20 @@ import {
   FreshnessBadge,
   Input,
   KpiSparkCard,
+  PageHeader,
   paginateArray,
   Select,
   StatusPill,
+  TechnicalDetails,
   type ColumnDef,
 } from '@hummingbird/design-system';
-import { serializeApiError, setSelectedHostId, useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import {
+  serializeApiError,
+  setSelectedHostId,
+  useAppDispatch,
+  useAppSelector,
+  useI18n,
+} from '@hummingbird/shell';
 import { fetchLogs, type LogEntry, type LogSeverity } from './logsApi';
 import { setLogSearch, setLogSeverity, setLogs, setLogsError, setLogsLoading } from './logsSlice';
 import { logsStyles } from './logs.stylex';
@@ -41,7 +49,7 @@ function generateDemoLogs(hostFilter: string, severity: LogSeverity, search: str
     {
       severity: 'INFO',
       service: 'hummingbird-agent',
-      body: 'mTLS heartbeat acknowledged by gateway :9443 (rss=7.36MiB, batch=128)',
+      body: 'Server check-in received',
     },
   ];
 
@@ -80,6 +88,7 @@ function severityToTone(sev: string): 'crit' | 'warn' | 'info' | 'neutral' {
 }
 
 export function LogExplorerView() {
+  const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
@@ -206,11 +215,17 @@ export function LogExplorerView() {
 
   return (
     <div {...stylex.props(logsStyles.stack)}>
+      <PageHeader
+        title={t('nav.logs')}
+        description={t('pages.logs.description')}
+        secondaryControls={<FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />}
+        helpTo="/help/glossary"
+      />
       <div {...stylex.props(logsStyles.kpiStrip)}>
         <KpiSparkCard
           label="Total Logs"
           value={kpis.total.toLocaleString()}
-          delta={dataMode === 'demo' ? 'Demo Stream' : 'ClickHouse'}
+          delta={dataMode === 'demo' ? 'Demo Stream' : t('common.history')}
           deltaTone="neutral"
           icon="logs"
         />
@@ -323,9 +338,21 @@ export function LogExplorerView() {
                 <StatusPill tone="info" label={selectedEntry.service} />
               ) : null}
             </div>
-            <pre {...stylex.props(logsStyles.drawerJson)}>
-              {JSON.stringify(selectedEntry, null, 2)}
-            </pre>
+            <p {...stylex.props(logsStyles.bodyCell)}>{selectedEntry.body}</p>
+            <TechnicalDetails
+              summary={t('common.showTechnicalDetails')}
+              hideSummary={t('common.hideTechnicalDetails')}
+            >
+              <div>
+                {selectedEntry.service === 'hummingbird-agent'
+                  ? 'Transport: mTLS :9443 · '
+                  : ''}
+                Raw record:
+              </div>
+              <pre {...stylex.props(logsStyles.drawerJson)}>
+                {JSON.stringify(selectedEntry, null, 2)}
+              </pre>
+            </TechnicalDetails>
           </div>
         ) : null}
       </Drawer>

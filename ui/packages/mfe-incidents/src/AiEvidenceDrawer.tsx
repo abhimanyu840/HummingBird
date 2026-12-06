@@ -7,8 +7,9 @@ import {
   Drawer,
   EmptyState,
   StatusPill,
+  TechnicalDetails,
 } from '@hummingbird/design-system';
-import { useAppSelector } from '@hummingbird/shell';
+import { useAppSelector, useI18n } from '@hummingbird/shell';
 import type { Incident } from './incidentsApi';
 import {
   fetchIncidentRca,
@@ -29,7 +30,7 @@ function buildDemoRca(incident: Incident): RcaResultDto {
     incident_id: incident.id,
     root_cause_entity_id: 'pg-primary-01',
     llm_provider: 'deterministic-template (air-gapped)',
-    llm_summary: `Deterministic BFS + z-score correlation identified pg-primary-01 connection pool exhaustion as the upstream root cause for "${incident.title}" on ${host}. Evidence [ev-topo-1] and [ev-metric-2] confirm 2-hop propagation with confidence 0.94.`,
+    llm_summary: `pg-primary-01 connection pool exhaustion is the likely upstream cause for "${incident.title}" on ${host}. Evidence [ev-topo-1] and [ev-metric-2] show upstream database saturation.`,
     cited_evidence_ids: ['ev-topo-1', 'ev-metric-2'],
     evidence_ids: ['ev-topo-1', 'ev-metric-2'],
     candidates: [
@@ -66,6 +67,7 @@ function buildDemoRca(incident: Incident): RcaResultDto {
 }
 
 export function AiEvidenceDrawer({ incident, token, onClose }: AiEvidenceDrawerProps) {
+  const { t } = useI18n();
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
   const [rca, setRca] = useState<RcaResultDto | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
@@ -184,15 +186,11 @@ export function AiEvidenceDrawer({ incident, token, onClose }: AiEvidenceDrawerP
               <div {...stylex.props(incidentsStyles.candidateCard)}>
                 <div {...stylex.props(incidentsStyles.cardRow)}>
                   <h3 {...stylex.props(incidentsStyles.sectionHeading)}>
-                    PII-Masked AI Explanation
+                    {t('common.likelyCause')}
                   </h3>
-                  <StatusPill
-                    tone="info"
-                    label={rca.llm_provider ?? 'deterministic'}
-                  />
                 </div>
                 <p {...stylex.props(incidentsStyles.summaryText)}>
-                  {rca.llm_summary ?? 'No LLM summary generated; review deterministic candidates below.'}
+                  {rca.llm_summary ?? 'No summary generated; review supporting evidence below.'}
                 </p>
                 {citedIds.length > 0 && (
                   <div
@@ -219,11 +217,20 @@ export function AiEvidenceDrawer({ incident, token, onClose }: AiEvidenceDrawerP
                     })}
                   </div>
                 )}
+                <TechnicalDetails
+                  summary={t('common.showTechnicalDetails')}
+                  hideSummary={t('common.hideTechnicalDetails')}
+                >
+                  <div>
+                    Engine: Deterministic BFS + z-score correlation · Provider:{' '}
+                    {rca.llm_provider ?? 'deterministic'}
+                  </div>
+                </TechnicalDetails>
               </div>
             </Card>
 
             <h3 {...stylex.props(incidentsStyles.sectionHeading)}>
-              Ranked Root-Cause Candidates ({rca.candidates.length})
+              {t('common.howWeKnow')} ({rca.candidates.length})
             </h3>
             {rca.candidates.length === 0 ? (
               <Card>
@@ -250,9 +257,14 @@ export function AiEvidenceDrawer({ incident, token, onClose }: AiEvidenceDrawerP
                     <p {...stylex.props(incidentsStyles.topoPath)}>
                       Path ({cand.topology_hop} hop): {cand.topology_path.join(' -> ')}
                     </p>
-                    <p {...stylex.props(incidentsStyles.candidateMeta)}>
-                      z-score: {cand.z_score.toFixed(2)} · EWMA: {cand.ewma_score.toFixed(2)}
-                    </p>
+                    <TechnicalDetails
+                      summary={t('common.showTechnicalDetails')}
+                      hideSummary={t('common.hideTechnicalDetails')}
+                    >
+                      <div>
+                        z-score: {cand.z_score.toFixed(2)} · EWMA: {cand.ewma_score.toFixed(2)}
+                      </div>
+                    </TechnicalDetails>
                     <div {...stylex.props(incidentsStyles.badgeWrap)}>
                       {cand.evidence_ids.map((evId) => {
                         const active = selectedEvidenceId === evId;

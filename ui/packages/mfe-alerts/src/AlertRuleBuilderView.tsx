@@ -10,12 +10,18 @@ import {
   FreshnessBadge,
   Input,
   KpiSparkCard,
+  PageHeader,
   Select,
   StatusPill,
   ToastRegion,
   type ToastItem,
 } from '@hummingbird/design-system';
-import { serializeApiError, useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import {
+  serializeApiError,
+  useAppDispatch,
+  useAppSelector,
+  useI18n,
+} from '@hummingbird/shell';
 import {
   createAlertRule,
   deleteAlertRule,
@@ -58,7 +64,7 @@ const DEMO_RULES: AlertRule[] = [
   },
   {
     id: 'demo-rule-3',
-    name: 'ClickHouse Disk Watermark',
+    name: 'Database disk usage',
     metric_name: 'system.filesystem.utilization',
     aggregation: 'max',
     operator: '>=',
@@ -76,6 +82,7 @@ function severityToTone(sev: AlertRule['severity']): 'crit' | 'warn' | 'info' {
 }
 
 export function AlertRuleBuilderView() {
+  const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
@@ -223,6 +230,12 @@ export function AlertRuleBuilderView() {
 
   return (
     <div {...stylex.props(alertsStyles.stack)}>
+      <PageHeader
+        title={t('nav.alertRules')}
+        description={t('pages.alertRules.description')}
+        secondaryControls={<FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />}
+        helpTo="/help/glossary"
+      />
       <div {...stylex.props(alertsStyles.kpiStrip)}>
         <KpiSparkCard
           label="Active Rules"
@@ -251,8 +264,7 @@ export function AlertRuleBuilderView() {
 
       <Card>
         <div {...stylex.props(alertsStyles.titleRow)}>
-          <h2 {...stylex.props(alertsStyles.title)}>Create Alert Rule</h2>
-          <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
+          <h3 {...stylex.props(alertsStyles.title)}>Create Alert Rule</h3>
         </div>
         <form onSubmit={handleCreate} {...stylex.props(alertsStyles.formGrid)}>
           <label {...stylex.props(alertsStyles.label)}>
@@ -304,7 +316,7 @@ export function AlertRuleBuilderView() {
             />
           </label>
           <label {...stylex.props(alertsStyles.label)}>
-            <span>Window (s)</span>
+            <span>For (seconds)</span>
             <Input
               aria-label="Window Seconds"
               type="number"

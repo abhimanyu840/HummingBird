@@ -52,8 +52,8 @@ describe('IncidentListView & AiEvidenceDrawer native <dialog> Drawer & Demo/Live
     expect(dialog).toHaveAttribute('closedby', 'any');
 
     expect(screen.getByText('AI Root Cause Evidence')).toBeInTheDocument();
-    expect(screen.getByText(/PII-Masked AI Explanation/)).toBeInTheDocument();
-    expect(screen.getByText(/Ranked Root-Cause Candidates/)).toBeInTheDocument();
+    expect(screen.getByText(/Likely cause/)).toBeInTheDocument();
+    expect(screen.getByText(/How we know/)).toBeInTheDocument();
     expect(screen.getAllByText(/\[ev-topo-1\]/).length).toBeGreaterThan(0);
     expect(fetchSpy).not.toHaveBeenCalled();
   });

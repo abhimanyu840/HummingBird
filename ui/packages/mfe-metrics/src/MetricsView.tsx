@@ -8,8 +8,10 @@ import {
   ErrorPanel,
   FreshnessBadge,
   Input,
+  PageHeader,
   paginateArray,
   Select,
+  TechnicalDetails,
   type ColumnDef,
 } from '@hummingbird/design-system';
 import {
@@ -18,6 +20,7 @@ import {
   setSelectedHostId,
   useAppDispatch,
   useAppSelector,
+  useI18n,
 } from '@hummingbird/shell';
 import {
   buildPromqlExpression,
@@ -69,8 +72,8 @@ const METRIC_OPTIONS = [
   { name: 'system.load.1m', unit: 'load' },
 ] as const;
 
-const AGGREGATION_OPTIONS: { value: PromqlAggregation; label: string }[] = [
-  { value: 'none', label: 'Raw (none)' },
+const AGGREGATION_OPTIONS: { value: PromqlAggregation; labelKey?: string; label: string }[] = [
+  { value: 'none', labelKey: 'common.aggregationEach', label: 'Each reading' },
   { value: 'avg', label: 'avg by (host_id)' },
   { value: 'sum', label: 'sum by (host_id)' },
   { value: 'min', label: 'min by (host_id)' },
@@ -78,9 +81,9 @@ const AGGREGATION_OPTIONS: { value: PromqlAggregation; label: string }[] = [
 ];
 
 const TIME_WINDOWS: TimeWindow[] = ['15m', '1h', '6h'];
-const STREAM_SOURCES: { id: StreamSource; label: string }[] = [
-  { id: 'gateway', label: 'Live Push' },
-  { id: 'clickhouse', label: 'ClickHouse' },
+const STREAM_SOURCES: { id: StreamSource; labelKey: string }[] = [
+  { id: 'gateway', labelKey: 'common.live' },
+  { id: 'clickhouse', labelKey: 'common.history' },
 ];
 
 function computeWindowBounds(window: TimeWindow): { start: string; end: string; step: string } {
@@ -103,6 +106,7 @@ function formatMetricLabels(metric: Record<string, string>): string {
 }
 
 export function MetricsView() {
+  const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
@@ -436,6 +440,18 @@ export function MetricsView() {
 
   return (
     <div {...stylex.props(metricsStyles.stack)}>
+      <PageHeader
+        title={t('nav.metrics')}
+        description={t('pages.metrics.description')}
+        secondaryControls={
+          <FreshnessBadge
+            updatedAt={lastFetchedAt}
+            streamConnected={streamStatus === 'live' && dataMode === 'live'}
+            hasError={Boolean(queryError)}
+          />
+        }
+        helpTo="/help/glossary"
+      />
       <Card>
         <div {...stylex.props(metricsStyles.toolbar)}>
           <div {...stylex.props(metricsStyles.fieldGroup)}>
@@ -463,7 +479,7 @@ export function MetricsView() {
               >
                 {AGGREGATION_OPTIONS.map((agg) => (
                   <option key={agg.value} value={agg.value}>
-                    {agg.label}
+                    {agg.labelKey ? t(agg.labelKey) : agg.label}
                   </option>
                 ))}
               </Select>
@@ -507,7 +523,7 @@ export function MetricsView() {
                     aria-pressed={streamSource === src.id}
                     onClick={() => dispatch(setStreamSource(src.id))}
                   >
-                    {src.label}
+                    {t(src.labelKey)}
                   </Button>
                 ))}
               </div>
@@ -566,12 +582,9 @@ export function MetricsView() {
       ) : resultView === 'range' ? (
         <Card>
           <div {...stylex.props(metricsStyles.metaRow)}>
-            <h2 {...stylex.props(metricsStyles.chartTitle)}>
+            <h3 {...stylex.props(metricsStyles.chartTitle)}>
               {metricName} {hostId.trim() ? `@ ${hostId.trim()}` : ''}
-            </h2>
-            <span {...stylex.props(metricsStyles.pointCount)}>
-              {points.length > 0 ? `${points.length} samples` : `${matrixSeries.length} series`}
-            </span>
+            </h3>
           </div>
           <MetricChart
             points={points}
@@ -580,12 +593,22 @@ export function MetricsView() {
             unit={activeUnit}
             theme={resolvedTheme}
           />
+          <TechnicalDetails
+            summary={t('common.showTechnicalDetails')}
+            hideSummary={t('common.hideTechnicalDetails')}
+          >
+            <div>
+              {points.length > 0 ? `${points.length} samples` : `${matrixSeries.length} series`} ·
+              PromQL: {promqlExpr}
+            </div>
+          </TechnicalDetails>
         </Card>
       ) : (
         <Card>
           <div {...stylex.props(metricsStyles.metaRow)}>
-            <h2 {...stylex.props(metricsStyles.chartTitle)}>Instant Vector ({promqlExpr})</h2>
-            <span {...stylex.props(metricsStyles.pointCount)}>{instantSamples.length} series</span>
+            <h3 {...stylex.props(metricsStyles.chartTitle)}>
+              {metricName} {hostId.trim() ? `@ ${hostId.trim()}` : ''}
+            </h3>
           </div>
           <DataTable
             label="Instant PromQL Results"
@@ -597,6 +620,14 @@ export function MetricsView() {
             initialSkeletonRows={8}
             emptyMessage="No instant vector samples returned."
           />
+          <TechnicalDetails
+            summary={t('common.showTechnicalDetails')}
+            hideSummary={t('common.hideTechnicalDetails')}
+          >
+            <div>
+              {instantSamples.length} series · Instant Vector ({promqlExpr})
+            </div>
+          </TechnicalDetails>
         </Card>
       )}
 
