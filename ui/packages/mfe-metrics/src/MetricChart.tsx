@@ -2,17 +2,35 @@ import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts';
 import * as stylex from '@stylexjs/stylex';
 import type { ResolvedTheme } from '@hummingbird/shell';
-import type { MetricPoint } from './metricsApi';
+import type { MetricPoint, PromqlMatrixSeries } from './metricsApi';
 import { metricsStyles } from './metrics.stylex';
 
 export interface MetricChartProps {
   points: MetricPoint[];
+  matrixSeries?: PromqlMatrixSeries[];
   metricName: string;
   unit: string;
   theme: ResolvedTheme;
 }
 
-export function MetricChart({ points, metricName, unit, theme }: MetricChartProps) {
+const DARK_PALETTE = ['#14B8A6', '#38BDF8', '#F59E0B', '#A855F7', '#EC4899'];
+const LIGHT_PALETTE = ['#0D9488', '#0284C7', '#D97706', '#7C3AED', '#DB2777'];
+
+function formatSeriesLabel(metric: Record<string, string>, fallback: string): string {
+  const name = metric.__name__ ?? fallback;
+  const labels = Object.entries(metric)
+    .filter(([k]) => k !== '__name__')
+    .map(([k, v]) => `${k}="${v}"`);
+  return labels.length > 0 ? `${name}{${labels.join(',')}}` : name;
+}
+
+export function MetricChart({
+  points,
+  matrixSeries = [],
+  metricName,
+  unit,
+  theme,
+}: MetricChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
 
@@ -47,55 +65,96 @@ export function MetricChart({ points, metricName, unit, theme }: MetricChartProp
 
     const isDark = theme === 'dark';
     const isPercent = unit === '%';
-    const seriesData = points.map((p) => [p.timestamp, p.value] as [string, number]);
+    const palette = isDark ? DARK_PALETTE : LIGHT_PALETTE;
+    const primaryLineColor = palette[0];
+    const axisColor = isDark ? '#3B4252' : '#CBD5E1';
+    const labelColor = isDark ? '#9AA4B2' : '#526071';
+    const splitColor = isDark ? '#2A303B' : '#E2E8F0';
 
-    const lineColor = isDark ? '#38bdf8' : '#0284c7';
-    const axisColor = isDark ? '#475569' : '#94a3b8';
-    const labelColor = isDark ? '#94a3b8' : '#475569';
-    const splitColor = isDark ? '#1e293b' : '#e2e8f0';
+    const series: echarts.SeriesOption[] =
+      matrixSeries.length > 0
+        ? matrixSeries.map((entry, idx) => {
+            const color = palette[idx % palette.length];
+            return {
+              name: formatSeriesLabel(entry.metric, metricName),
+              type: 'line',
+              smooth: true,
+              showSymbol: false,
+              lineStyle: { width: 2, color },
+              areaStyle:
+                idx === 0
+                  ? {
+                      color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                        {
+                          offset: 0,
+                          color: isDark ? 'rgba(20, 184, 166, 0.24)' : 'rgba(13, 148, 136, 0.18)',
+                        },
+                        {
+                          offset: 1,
+                          color: isDark ? 'rgba(20, 184, 166, 0.02)' : 'rgba(13, 148, 136, 0.02)',
+                        },
+                      ]),
+                    }
+                  : undefined,
+              data: entry.values.map(([tsSec, valStr]) => [
+                new Date(tsSec * 1000).toISOString(),
+                Number(valStr),
+              ]),
+            };
+          })
+        : [
+            {
+              name: metricName,
+              type: 'line',
+              smooth: true,
+              showSymbol: false,
+              lineStyle: { width: 2, color: primaryLineColor },
+              areaStyle: {
+                color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                  {
+                    offset: 0,
+                    color: isDark ? 'rgba(20, 184, 166, 0.26)' : 'rgba(13, 148, 136, 0.2)',
+                  },
+                  {
+                    offset: 1,
+                    color: isDark ? 'rgba(20, 184, 166, 0.02)' : 'rgba(13, 148, 136, 0.02)',
+                  },
+                ]),
+              },
+              data: points.map((p) => [p.timestamp, p.value] as [string, number]),
+            },
+          ];
 
-    chart.setOption({
-      backgroundColor: 'transparent',
-      tooltip: {
-        trigger: 'axis',
-        backgroundColor: isDark ? '#0f172a' : '#ffffff',
-        borderColor: isDark ? '#334155' : '#cbd5e1',
-        textStyle: { color: isDark ? '#f8fafc' : '#0f172a', fontSize: 12 },
-      },
-      grid: { left: 52, right: 24, top: 28, bottom: 36 },
-      xAxis: {
-        type: 'time',
-        axisLine: { lineStyle: { color: axisColor } },
-        axisLabel: { color: labelColor },
-        splitLine: { show: false },
-      },
-      yAxis: {
-        type: 'value',
-        name: unit || undefined,
-        min: isPercent ? 0 : undefined,
-        max: isPercent ? 100 : undefined,
-        axisLine: { lineStyle: { color: axisColor } },
-        axisLabel: { color: labelColor },
-        splitLine: { lineStyle: { color: splitColor } },
-      },
-      series: [
-        {
-          name: metricName,
-          type: 'line',
-          smooth: true,
-          showSymbol: false,
-          lineStyle: { width: 2, color: lineColor },
-          areaStyle: {
-            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-              { offset: 0, color: isDark ? 'rgba(56, 189, 248, 0.28)' : 'rgba(2, 132, 199, 0.22)' },
-              { offset: 1, color: isDark ? 'rgba(56, 189, 248, 0.02)' : 'rgba(2, 132, 199, 0.02)' },
-            ]),
-          },
-          data: seriesData,
+    chart.setOption(
+      {
+        backgroundColor: 'transparent',
+        tooltip: {
+          trigger: 'axis',
+          backgroundColor: isDark ? '#181B20' : '#FFFFFF',
+          borderColor: isDark ? '#2A303B' : '#DCE1E8',
+          textStyle: { color: isDark ? '#F1F5F9' : '#111827', fontSize: 12 },
         },
-      ],
-    });
-  }, [points, metricName, unit, theme]);
+        grid: { left: 52, right: 24, top: 28, bottom: 36 },
+        xAxis: {
+          type: 'time',
+          axisLine: { lineStyle: { color: axisColor } },
+          axisLabel: { color: labelColor },
+          splitLine: { show: false },
+        },
+        yAxis: {
+          type: 'value',
+          name: unit || undefined,
+          min: isPercent ? 0 : undefined,
+          max: isPercent ? 100 : undefined,
+          axisLine: { lineStyle: { color: axisColor } },
+          axisLabel: { color: labelColor },
+          splitLine: { lineStyle: { color: splitColor } },
+        },
+        series,
+      },
+      true,
+    );
+  }, [points, matrixSeries, metricName, unit, theme]);
 
   return (
     <div
