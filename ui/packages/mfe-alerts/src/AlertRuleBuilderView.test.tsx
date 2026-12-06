@@ -92,9 +92,9 @@ function createLiveStore(role: 'admin' | 'operator' | 'viewer' = 'admin') {
   store.dispatch(
     setAuthSession({
       token: 'test-token',
+      authMethod: 'token',
+      userLabel: 'tester',
       role,
-      tenantId: 'default',
-      username: 'tester',
     }),
   );
   return store;
