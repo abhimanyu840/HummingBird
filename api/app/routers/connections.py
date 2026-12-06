@@ -218,6 +218,10 @@ class EnrollmentTokenCreateRequest(BaseModel):
     ttl_seconds: int = Field(default=900, ge=300, le=86400)
 
 
+class AgentUpdateRequest(BaseModel):
+    target_version: str = Field(min_length=1, max_length=64)
+
+
 class AgentEnrollRequest(BaseModel):
     enrollment_token: str = Field(min_length=8, max_length=512)
     host_id: str = Field(min_length=1, max_length=256)
@@ -349,6 +353,13 @@ class ConnectionsStore(Protocol):
         agent_version: str | None = None,
     ) -> dict[str, Any] | None: ...
     async def list_enrolled_agents(self, tenant_id: UUID) -> list[dict[str, Any]]: ...
+    async def request_agent_update(
+        self,
+        tenant_id: UUID,
+        host_id: str,
+        target_version: str,
+        actor_id: UUID | None,
+    ) -> dict[str, Any] | None: ...
 
     async def get_ai_engine(self, tenant_id: UUID) -> dict[str, Any]: ...
     async def upsert_ai_engine(
@@ -794,7 +805,8 @@ class PostgresConnectionsStore:
             cur.execute(
                 """
                 SELECT t.bound_host_id, t.os_target, t.used_at, t.id,
-                       e.name, e.attributes, e.last_seen_at
+                       e.name, e.attributes, e.last_seen_at,
+                       t.desired_agent_version, t.update_status, t.update_requested_at
                 FROM agent_enrollment_tokens AS t
                 LEFT JOIN entities AS e
                   ON e.tenant_id = t.tenant_id
@@ -817,9 +829,63 @@ class PostgresConnectionsStore:
                         "token_id": str(r[3]),
                         "enrolled_at": _format_ts(r[2]),
                         "last_seen_at": _format_ts(r[6] or r[2]),
+                        "desired_agent_version": r[7],
+                        "update_status": str(r[8] or "up_to_date"),
+                        "update_requested_at": _format_ts(r[9]),
+                        "config_state": str(attrs.get("config_state", "synced")),
                     }
                 )
             return agents
+
+        return await self._exec(tenant_id, _q)
+
+    # [HUMAN REVIEW] Agent update control-plane mutation (AGENTS.md security gate)
+    async def request_agent_update(
+        self,
+        tenant_id: UUID,
+        host_id: str,
+        target_version: str,
+        actor_id: UUID | None,
+    ) -> dict[str, Any] | None:
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any] | None:
+            cur.execute(
+                """
+                UPDATE agent_enrollment_tokens
+                SET desired_agent_version = %s,
+                    update_status = 'pending',
+                    update_requested_at = now(),
+                    update_requested_by = %s
+                WHERE bound_host_id = %s
+                  AND used_at IS NOT NULL
+                  AND revoked_at IS NULL
+                RETURNING id, bound_host_id, desired_agent_version,
+                          update_status, update_requested_at
+                """,
+                (target_version, str(actor_id) if actor_id else None, host_id),
+            )
+            row = cur.fetchone()
+            if row is None:
+                return None
+
+            cur.execute(
+                """
+                UPDATE entities
+                SET attributes = COALESCE(attributes, '{}'::jsonb) || jsonb_build_object(
+                    'desired_agent_version', %s::text,
+                    'update_status', 'pending'
+                )
+                WHERE entity_type = 'host'
+                  AND external_id = %s
+                """,
+                (target_version, host_id),
+            )
+            return {
+                "token_id": str(row[0]),
+                "host_id": str(row[1]),
+                "desired_agent_version": str(row[2]),
+                "update_status": str(row[3]),
+                "update_requested_at": _format_ts(row[4]),
+            }
 
         return await self._exec(tenant_id, _q)
 
@@ -1726,6 +1792,37 @@ async def list_enrolled_agents(
     store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
 ) -> dict[str, Any]:
     return {"agents": await store.list_enrolled_agents(auth.tenant_id)}
+
+
+# [HUMAN REVIEW] Admin-gated agent update intent endpoint (AGENTS.md security gate)
+@router.post("/agents/{host_id}/update")
+async def request_agent_update(
+    host_id: str,
+    body: AgentUpdateRequest,
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    updated = await store.request_agent_update(
+        auth.tenant_id,
+        host_id,
+        body.target_version,
+        auth.actor_id,
+    )
+    if updated is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Enrolled agent not found",
+        )
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "agent.update.request",
+        "agent",
+        host_id,
+        {"target_version": body.target_version},
+    )
+    return updated
 
 
 @router.get("/ai-engine")

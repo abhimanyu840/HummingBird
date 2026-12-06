@@ -12,7 +12,7 @@ import clickhouse_connect
 from clickhouse_connect.driver.exceptions import DatabaseError as ClickHouseDatabaseError
 from clickhouse_connect.driver.httputil import get_pool_manager
 from fastapi import Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.config import Settings, get_settings
 
@@ -108,6 +108,31 @@ WHERE s.tenant_id = %(tenant_id)s
 GROUP BY m.host_id
 """
 
+_QUERY_HOST_RESOURCE_GAUGES_SQL = """
+SELECT
+    m.host_id,
+    m.metric_name,
+    argMax(s.value, s.timestamp) AS latest_value
+FROM metrics_samples AS s
+INNER JOIN metrics_series AS m FINAL
+    ON s.tenant_id = m.tenant_id AND s.series_id = m.series_id
+WHERE s.tenant_id = %(tenant_id)s
+  AND m.tenant_id = %(tenant_id)s
+  AND s.timestamp >= now64(3) - INTERVAL 15 MINUTE
+  AND m.metric_name IN (
+      'system.cpu.utilization',
+      'system.memory.utilization',
+      'system.filesystem.utilization'
+  )
+GROUP BY m.host_id, m.metric_name
+"""
+
+_GAUGE_METRIC_MAP: dict[str, str] = {
+    "system.cpu.utilization": "cpu_pct",
+    "system.memory.utilization": "memory_pct",
+    "system.filesystem.utilization": "disk_pct",
+}
+
 
 class MetricPoint(BaseModel):
     timestamp: datetime
@@ -149,6 +174,20 @@ class HostSummary(BaseModel):
     status: HostStatus = "offline"
     metrics_per_sec: float = 0.0
     source: str = "agent"
+    hostname: str | None = None
+    ip_address: str | None = None
+    host_type: Literal["server", "network_device", "database", "container_host"] = "server"
+    os: str | None = None
+    cpu_pct: float | None = None
+    memory_pct: float | None = None
+    disk_pct: float | None = None
+    agent_version: str | None = None
+    tags: dict[str, str] = Field(default_factory=dict)
+    group: str | None = None
+    owner: str | None = None
+    open_problems: int = 0
+    maintenance_until: datetime | None = None
+    maintenance_reason: str | None = None
 
 
 class TelemetryStorage(Protocol):
@@ -184,6 +223,11 @@ class TelemetryStorage(Protocol):
         window_minutes: int,
         include_simulated: bool = False,
     ) -> list[HostSummary]: ...
+
+    async def query_host_resource_gauges(
+        self,
+        tenant_id: UUID,
+    ) -> dict[str, dict[str, float]]: ...
 
 
 class ClickHouseTelemetryStorage:
@@ -372,6 +416,29 @@ class ClickHouseTelemetryStorage:
             )
         return entries
 
+    async def query_host_resource_gauges(
+        self,
+        tenant_id: UUID,
+    ) -> dict[str, dict[str, float]]:
+        try:
+            rows = await asyncio.to_thread(
+                self._execute_raw_sync,
+                _QUERY_HOST_RESOURCE_GAUGES_SQL,
+                {"tenant_id": str(tenant_id)},
+            )
+        except Exception:
+            return {}
+
+        gauges: dict[str, dict[str, float]] = {}
+        for h_id, metric_name, raw_val in rows:
+            field_name = _GAUGE_METRIC_MAP.get(str(metric_name))
+            if field_name is None or raw_val is None:
+                continue
+            val = float(raw_val)
+            pct = val * 100.0 if 0.0 <= val <= 1.0 else val
+            gauges.setdefault(str(h_id), {})[field_name] = round(pct, 1)
+        return gauges
+
     async def query_hosts(
         self,
         tenant_id: UUID,
@@ -390,6 +457,7 @@ class ClickHouseTelemetryStorage:
         mps_by_host: dict[str, float] = {
             str(h_id): float(mps or 0.0) for h_id, mps in mps_rows
         }
+        gauges_by_host = await self.query_host_resource_gauges(tenant_id)
         now = datetime.now(UTC)
         hosts: list[HostSummary] = []
         for h_id, last_seen, series_count, raw_source in rows:
@@ -401,6 +469,7 @@ class ClickHouseTelemetryStorage:
                 continue
             if isinstance(last_seen, datetime) and last_seen.tzinfo is None:
                 last_seen = last_seen.replace(tzinfo=UTC)
+            host_gauges = gauges_by_host.get(host_id_str, {})
             hosts.append(
                 HostSummary(
                     host_id=host_id_str,
@@ -409,6 +478,9 @@ class ClickHouseTelemetryStorage:
                     status=_compute_host_status(last_seen, now=now),
                     metrics_per_sec=round(mps_by_host.get(host_id_str, 0.0), 2),
                     source=src,
+                    cpu_pct=host_gauges.get("cpu_pct"),
+                    memory_pct=host_gauges.get("memory_pct"),
+                    disk_pct=host_gauges.get("disk_pct"),
                 )
             )
         return hosts
