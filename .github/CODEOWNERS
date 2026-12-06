@@ -1,0 +1,9 @@
+# STAB-09: Required human security review for high-risk paths (HK-01 / VER-01)
+/api/app/auth*                  @abhimanyu840
+/api/app/rbac.py                @abhimanyu840
+/api/app/ssrf*                  @abhimanyu840
+/collectors/**/ssrf*            @abhimanyu840
+/storage/postgres/migrations/   @abhimanyu840
+/agent/**/updater.rs            @abhimanyu840
+/agent/**/checks.rs             @abhimanyu840
+/mapper/                        @abhimanyu840
