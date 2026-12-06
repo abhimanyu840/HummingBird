@@ -28,6 +28,15 @@ export type WallboardIntervalSec = 15 | 30 | 60;
 export type ThemeMode = 'system' | 'dark' | 'light';
 export type ResolvedTheme = 'dark' | 'light';
 export type DataMode = 'live' | 'demo';
+export type HelpTopicId =
+  | 'home'
+  | 'hosts'
+  | 'problems'
+  | 'alerts'
+  | 'logs'
+  | 'topology'
+  | 'connections'
+  | 'admin';
 export type TenantOption = { id: string; name: string; tier: string };
 export interface LdapServerConfig {
   id: string;
@@ -52,6 +61,19 @@ const RAIL_STORAGE_KEY = 'hummingbird.railCollapsed';
 const TENANT_STORAGE_KEY = 'hummingbird.activeTenantId';
 const DATA_MODE_STORAGE_KEY = 'hummingbird.dataMode';
 const LDAP_SERVERS_STORAGE_KEY = 'hummingbird.ldapServers';
+const WELCOME_DISMISSED_PREFIX = 'hummingbird.welcomeDismissed';
+const CHECKLIST_DISMISSED_PREFIX = 'hummingbird.checklistDismissed';
+
+function loadTenantFlag(prefix: string, tenantId: string): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  try {
+    return window.localStorage.getItem(`${prefix}.${tenantId}`) === 'true';
+  } catch {
+    return false;
+  }
+}
 
 export function detectSystemTheme(): ResolvedTheme {
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -217,9 +239,15 @@ export interface UiShellState {
   wallboardActive: boolean;
   wallboardPaused: boolean;
   wallboardIntervalSec: WallboardIntervalSec;
+  helpDrawerTopic: HelpTopicId | null;
+  tourOpen: boolean;
+  tourStep: number;
+  welcomeDismissed: boolean;
+  checklistDismissed: boolean;
 }
 
 const initialThemeMode = loadStoredThemeMode();
+const initialTenantId = loadStoredActiveTenantId();
 
 const initialState: UiShellState = {
   route: typeof window !== 'undefined' ? routeFromHash(window.location.hash) : 'home',
@@ -227,7 +255,7 @@ const initialState: UiShellState = {
   systemTheme: detectSystemTheme(),
   selectedHostId: 'dev-host-01',
   railCollapsed: loadStoredRailCollapsed(),
-  activeTenantId: loadStoredActiveTenantId(),
+  activeTenantId: initialTenantId,
   tenants: DEFAULT_TENANTS,
   ldapServers: loadStoredLdapServers(),
   dataMode: loadStoredDataMode(),
@@ -235,6 +263,11 @@ const initialState: UiShellState = {
   wallboardActive: false,
   wallboardPaused: false,
   wallboardIntervalSec: 30,
+  helpDrawerTopic: null,
+  tourOpen: false,
+  tourStep: 0,
+  welcomeDismissed: loadTenantFlag(WELCOME_DISMISSED_PREFIX, initialTenantId),
+  checklistDismissed: loadTenantFlag(CHECKLIST_DISMISSED_PREFIX, initialTenantId),
 };
 
 export const uiShellSlice = createSlice({
@@ -275,6 +308,8 @@ export const uiShellSlice = createSlice({
         state.tenants.push({ id: nextId, name: nextId, tier: 'SSO' });
       }
       state.activeTenantId = nextId;
+      state.welcomeDismissed = loadTenantFlag(WELCOME_DISMISSED_PREFIX, nextId);
+      state.checklistDismissed = loadTenantFlag(CHECKLIST_DISMISSED_PREFIX, nextId);
       if (DEFAULT_TENANTS.some((tenant) => tenant.id === nextId)) {
         persistStorageItem(TENANT_STORAGE_KEY, nextId);
       }
@@ -329,6 +364,39 @@ export const uiShellSlice = createSlice({
       state.ldapServers = state.ldapServers.filter((s) => s.id !== action.payload);
       persistStorageItem(LDAP_SERVERS_STORAGE_KEY, JSON.stringify(state.ldapServers));
     },
+    openHelpDrawer(state, action: PayloadAction<HelpTopicId>) {
+      state.helpDrawerTopic = action.payload;
+    },
+    closeHelpDrawer(state) {
+      state.helpDrawerTopic = null;
+    },
+    startTour(state) {
+      state.tourOpen = true;
+      state.tourStep = 0;
+    },
+    setTourStep(state, action: PayloadAction<number>) {
+      const next = Math.max(0, Math.min(5, Math.trunc(action.payload)));
+      state.tourStep = next;
+    },
+    stopTour(state) {
+      state.tourOpen = false;
+    },
+    dismissWelcome(state) {
+      state.welcomeDismissed = true;
+      persistStorageItem(`${WELCOME_DISMISSED_PREFIX}.${state.activeTenantId}`, 'true');
+    },
+    reopenWelcome(state) {
+      state.welcomeDismissed = false;
+      persistStorageItem(`${WELCOME_DISMISSED_PREFIX}.${state.activeTenantId}`, 'false');
+    },
+    dismissChecklist(state) {
+      state.checklistDismissed = true;
+      persistStorageItem(`${CHECKLIST_DISMISSED_PREFIX}.${state.activeTenantId}`, 'true');
+    },
+    reopenChecklist(state) {
+      state.checklistDismissed = false;
+      persistStorageItem(`${CHECKLIST_DISMISSED_PREFIX}.${state.activeTenantId}`, 'false');
+    },
   },
 });
 
@@ -350,4 +418,13 @@ export const {
   addLdapServer,
   toggleLdapServer,
   removeLdapServer,
+  openHelpDrawer,
+  closeHelpDrawer,
+  startTour,
+  setTourStep,
+  stopTour,
+  dismissWelcome,
+  reopenWelcome,
+  dismissChecklist,
+  reopenChecklist,
 } = uiShellSlice.actions;

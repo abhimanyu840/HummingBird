@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   CommandPalette,
   Drawer,
+  EmptyState,
   HummingbirdLogo,
   Icon,
   KpiSparkCard,
@@ -279,5 +280,41 @@ describe('@hummingbird/design-system primitives', () => {
       expect(container.querySelector(`svg[data-icon="${name}"]`)).toBeInTheDocument();
     }
     expect(container.innerHTML).not.toMatch(/https?:\/\//i);
+  });
+
+  it('EmptyState preserves simple { message } mode and supports contextual rich mode', () => {
+    const { rerender } = render(<EmptyState message="No records yet." />);
+    expect(screen.getByText('No records yet.')).toBeInTheDocument();
+
+    rerender(
+      <EmptyState
+        icon="hosts"
+        title="No servers reporting yet"
+        description="Add a server monitor to see CPU, memory, and disk."
+        primaryAction={<button type="button">Add a server</button>}
+        secondaryAction={<button type="button">Learn more</button>}
+        sampleAction={<button type="button">Explore with sample data</button>}
+      />,
+    );
+    expect(screen.getByRole('heading', { level: 3, name: 'No servers reporting yet' })).toBeInTheDocument();
+    expect(screen.getByText('Add a server monitor to see CPU, memory, and disk.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add a server' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Learn more' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Explore with sample data' })).toBeInTheDocument();
+  });
+
+  it('PageHeader renders in-context "?" help button when onInContextHelpClick is provided', () => {
+    const onInContextHelpClick = vi.fn();
+    render(
+      <PageHeader
+        title="Problems"
+        description="Review active incidents."
+        inContextHelpLabel="Quick help for Problems"
+        onInContextHelpClick={onInContextHelpClick}
+      />,
+    );
+    const btn = screen.getByRole('button', { name: 'Quick help for Problems' });
+    fireEvent.click(btn);
+    expect(onInContextHelpClick).toHaveBeenCalledTimes(1);
   });
 });

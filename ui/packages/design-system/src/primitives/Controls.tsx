@@ -2,6 +2,7 @@ import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react
 import * as stylex from '@stylexjs/stylex';
 import { tokens } from '../tokens.stylex';
 import { Dropdown, type DropdownProps } from './Dropdown';
+import { Icon, type IconName } from './Icon';
 
 const styles = stylex.create({
   card: {
@@ -148,6 +149,57 @@ const styles = stylex.create({
     color: tokens.textMuted,
     fontSize: '13px',
   },
+  emptyCard: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    textAlign: 'center',
+    gap: tokens.spaceSm,
+    paddingBlock: tokens.spaceXl,
+    paddingInline: tokens.spaceLg,
+    backgroundColor: tokens.bgSurface,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: tokens.borderSubtle,
+    borderRadius: tokens.radiusLg,
+  },
+  emptyIconBadge: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '48px',
+    height: '48px',
+    borderRadius: tokens.radiusPill,
+    backgroundColor: tokens.bgSurfaceElevated,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: tokens.borderSubtle,
+    color: tokens.accentPrimary,
+    marginBottom: tokens.spaceXs,
+  },
+  emptyTitle: {
+    margin: 0,
+    fontSize: '15px',
+    fontWeight: 700,
+    color: tokens.textPrimary,
+    fontFamily: tokens.fontSans,
+  },
+  emptyDescription: {
+    margin: 0,
+    maxWidth: '460px',
+    fontSize: '13px',
+    lineHeight: 1.5,
+    color: tokens.textSecondary,
+    fontFamily: tokens.fontSans,
+  },
+  emptyActions: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: tokens.spaceSm,
+    marginTop: tokens.spaceSm,
+  },
 });
 
 export function Card({ children }: { children: ReactNode }) {
@@ -214,6 +266,49 @@ export function TableRegion({
   );
 }
 
-export function EmptyState({ message }: { message: string }) {
-  return <div {...stylex.props(styles.emptyState)}>{message}</div>;
+export interface EmptyStateProps {
+  message?: string;
+  icon?: IconName;
+  title?: string;
+  description?: string;
+  primaryAction?: ReactNode;
+  secondaryAction?: ReactNode;
+  sampleAction?: ReactNode;
+}
+
+export function EmptyState({
+  message,
+  icon,
+  title,
+  description,
+  primaryAction,
+  secondaryAction,
+  sampleAction,
+}: EmptyStateProps) {
+  const isRich = Boolean(
+    icon || title || description || primaryAction || secondaryAction || sampleAction,
+  );
+  if (!isRich) {
+    return <div {...stylex.props(styles.emptyState)}>{message}</div>;
+  }
+  const heading = title ?? message;
+  const hasActions = Boolean(primaryAction || secondaryAction || sampleAction);
+  return (
+    <section {...stylex.props(styles.emptyCard)}>
+      {icon ? (
+        <div {...stylex.props(styles.emptyIconBadge)}>
+          <Icon name={icon} size={24} />
+        </div>
+      ) : null}
+      {heading ? <h3 {...stylex.props(styles.emptyTitle)}>{heading}</h3> : null}
+      {description ? <p {...stylex.props(styles.emptyDescription)}>{description}</p> : null}
+      {hasActions ? (
+        <div {...stylex.props(styles.emptyActions)}>
+          {primaryAction}
+          {secondaryAction}
+          {sampleAction}
+        </div>
+      ) : null}
+    </section>
+  );
 }

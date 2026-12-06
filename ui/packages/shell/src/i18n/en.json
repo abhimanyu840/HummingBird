@@ -274,5 +274,222 @@
     "unifiedTelemetrySub": "Servers & remote devices",
     "rcaTitle": "Likely cause with evidence",
     "rcaSub": "Clear impact & evidence"
+  },
+  "onboarding": {
+    "welcome": {
+      "title": "Welcome to Hummingbird",
+      "subtitle": "See what is happening across your infrastructure in one place, find the likely cause fast, and keep every byte inside your own network.",
+      "promises": [
+        {
+          "title": "One place to see everything",
+          "description": "Monitor servers, network devices, logs, and alerts together in a single workspace."
+        },
+        {
+          "title": "Know what is wrong and why",
+          "description": "Pinpoint the likely cause and supporting evidence in seconds when something breaks."
+        },
+        {
+          "title": "Your data stays with you",
+          "description": "Everything runs inside your own network with zero external cloud dependencies."
+        }
+      ],
+      "tourCta": "Take a 60-second tour",
+      "sampleDataCta": "Explore with sample data",
+      "dismissCta": "Start setting up"
+    },
+    "checklist": {
+      "title": "Workspace setup checklist",
+      "subtitle": "Complete these steps to bring your workspace online.",
+      "progressLabel": "{{done}} of {{total}} complete",
+      "dismissLabel": "Dismiss checklist",
+      "steps": [
+        {
+          "id": "first-server",
+          "title": "Add your first server",
+          "description": "Install a lightweight monitor or connect a remote device.",
+          "href": "#/integrations",
+          "cta": "Add server"
+        },
+        {
+          "id": "first-alert",
+          "title": "Create your first alert rule",
+          "description": "Get notified when CPU, memory, or availability crosses a threshold.",
+          "href": "#/alert-rules",
+          "cta": "Create rule"
+        },
+        {
+          "id": "notification-channel",
+          "title": "Add a notification channel",
+          "description": "Route alerts to email, webhook, or your incident desk.",
+          "href": "#/alert-rules",
+          "cta": "Configure channel"
+        },
+        {
+          "id": "invite-teammate",
+          "title": "Invite a teammate",
+          "description": "Grant operator or viewer access for your team.",
+          "href": "#/admin/users",
+          "cta": "Manage access"
+        },
+        {
+          "id": "connect-tool",
+          "title": "Connect an existing tool (optional)",
+          "description": "Sync inventory or incidents from ServiceNow, Dynatrace, or ManageEngine.",
+          "href": "#/integrations",
+          "cta": "Connect tool"
+        },
+        {
+          "id": "ai-explanations",
+          "title": "Turn on AI explanations (optional)",
+          "description": "Enable local plain-language incident summaries inside your network.",
+          "href": "#/admin/settings",
+          "cta": "Review settings"
+        }
+      ]
+    },
+    "roles": {
+      "adminHeading": "Workspace setup & fleet overview",
+      "operatorHeading": "Needs attention & active issues",
+      "viewerHeading": "Workspace health summary"
+    },
+    "demoBanner": {
+      "text": "DEMO DATA — Sample workspace, not your live environment",
+      "exitCta": "Switch to Live mode"
+    }
+  },
+  "tour": {
+    "title": "60-Second Guided Tour",
+    "stepCounter": "Step {{current}} of {{total}}",
+    "back": "Back",
+    "next": "Next",
+    "finish": "Finish",
+    "skip": "Skip tour",
+    "steps": [
+      {
+        "id": "home",
+        "title": "Home",
+        "route": "/home",
+        "description": "Your starting point for overall workspace health, active problems, data freshness, and setup progress."
+      },
+      {
+        "id": "servers",
+        "title": "Servers & Devices",
+        "route": "/servers",
+        "description": "View CPU, memory, disk, and online status across every monitored server and network device."
+      },
+      {
+        "id": "problems",
+        "title": "Problems",
+        "route": "/problems",
+        "description": "Review active incidents along with their likely cause and supporting evidence."
+      },
+      {
+        "id": "alerts",
+        "title": "Alert Rules",
+        "route": "/alert-rules",
+        "description": "Set thresholds and choose where notifications are sent when a metric or service degrades."
+      },
+      {
+        "id": "integrations",
+        "title": "Add Data / Integrations",
+        "route": "/integrations",
+        "description": "Add a server monitor, set up remote monitoring without installing software, or connect existing tools."
+      },
+      {
+        "id": "help",
+        "title": "Help",
+        "route": "/help/guides",
+        "description": "Re-open this tour, launch sample data, or browse plain-language definitions and scope anytime."
+      }
+    ]
+  },
+  "inContextHelp": {
+    "openFullGuide": "Open full guide",
+    "quickHelpLabel": "Quick help",
+    "topics": {
+      "home": {
+        "title": "About Home",
+        "explanation": "Home brings together your fleet health, active problems, and data source status in one view. Use it to spot what needs attention first or track your initial workspace setup."
+      },
+      "hosts": {
+        "title": "About Servers & Devices",
+        "explanation": "Servers & Devices lists every machine and network device reporting into this workspace. Click any row to inspect live readings, recent logs, or connected services."
+      },
+      "problems": {
+        "title": "About Problems",
+        "explanation": "Problems groups related symptoms into actionable incidents and highlights the likely cause with supporting evidence. Open any problem to inspect the timeline and affected services."
+      },
+      "alerts": {
+        "title": "About Alert Rules",
+        "explanation": "Alert Rules watch your metrics and trigger notifications when thresholds are breached for a sustained window. Pair rules with notification channels so the right team hears about issues first."
+      },
+      "logs": {
+        "title": "About Logs",
+        "explanation": "Logs lets you search and filter recent event messages from your servers and applications. Filter by server or severity level to zero in on errors around an incident."
+      },
+      "topology": {
+        "title": "About Service Map",
+        "explanation": "Service Map shows how servers, databases, and applications depend on one another. It also highlights possible duplicate servers discovered across multiple tools."
+      },
+      "connections": {
+        "title": "About Add Data / Integrations",
+        "explanation": "Add Data / Integrations is where you install a lightweight server monitor, configure remote monitoring with no software on the server, or connect existing tools."
+      },
+      "admin": {
+        "title": "About Administration",
+        "explanation": "Administration controls user roles, workspace boundaries, data privacy rules, and audit history. Only workspace administrators can modify access or system settings."
+      }
+    }
+  },
+  "emptyStates": {
+    "servers": {
+      "title": "No servers or devices reporting yet",
+      "description": "Once you add a server monitor or configure remote monitoring, CPU, memory, disk, and online status will appear here.",
+      "primaryAction": "Add a server",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    },
+    "problems": {
+      "title": "No active problems right now",
+      "description": "When an alert rule triggers or an unusual drop in health is detected, the incident and its likely cause will appear here.",
+      "primaryAction": "View alert rules",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    },
+    "alerts": {
+      "title": "No alert rules configured yet",
+      "description": "Alert rules monitor your key metrics and notify your team before small spikes turn into outages.",
+      "primaryAction": "Create alert rule",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    },
+    "logs": {
+      "title": "No log messages match this view",
+      "description": "Recent logs from your monitored servers and applications appear here as they arrive. Try widening your filter or adding a server.",
+      "primaryAction": "Add a server",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    },
+    "topology": {
+      "title": "No service map connections yet",
+      "description": "As servers and external tools report relationships, your dependency map and inventory check will build automatically here.",
+      "primaryAction": "Connect data source",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    },
+    "integrations": {
+      "title": "No data sources connected yet",
+      "description": "Start by adding a server monitor, setting up remote monitoring without installing software, or connecting an existing tool.",
+      "primaryAction": "Add a server",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    },
+    "admin": {
+      "title": "No entries recorded yet",
+      "description": "Team members, workspace rules, and administrative audit events will appear here as your workspace is configured.",
+      "primaryAction": "Invite teammate",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    }
   }
 }

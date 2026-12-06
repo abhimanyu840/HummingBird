@@ -1,10 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { ReactReduxContext } from 'react-redux';
 import { useLocation, useNavigate } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
 import { Badge, Button, Card, Input, PageHeader } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import { BRAND_CONFIG } from '../config/brand';
 import { useI18n } from '../i18n';
+import type { RootState } from '../store/store';
+import {
+  reopenChecklist,
+  reopenWelcome,
+  setDataMode,
+  startTour,
+} from '../store/uiShellSlice';
 
 export type HelpSection = 'glossary' | 'scope' | 'guides';
 
@@ -129,6 +137,15 @@ const styles = stylex.create({
     color: tokens.textMuted,
     fontFamily: tokens.fontSans,
   },
+  quickActionsCard: {
+    marginBottom: tokens.spaceLg,
+  },
+  quickActionsRow: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: tokens.spaceSm,
+    marginTop: tokens.spaceSm,
+  },
 });
 
 function sectionFromPathname(pathname: string): HelpSection | null {
@@ -142,6 +159,12 @@ export function HelpPage({ initialSection = 'glossary' }: HelpPageProps) {
   const { t, dictionary } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
+  const reduxContext = useContext(ReactReduxContext);
+  const store = reduxContext?.store;
+  const dataMode = useSyncExternalStore(
+    (onStoreChange) => (store ? store.subscribe(onStoreChange) : () => undefined),
+    () => (store?.getState() as RootState | undefined)?.uiShell?.dataMode ?? 'live',
+  );
 
   const routeSection = sectionFromPathname(location.pathname);
   const [activeSection, setActiveSection] = useState<HelpSection>(routeSection ?? initialSection);
@@ -286,6 +309,55 @@ export function HelpPage({ initialSection = 'glossary' }: HelpPageProps) {
 
       {activeSection === 'guides' ? (
         <section aria-label={t('help.tabs.guides')}>
+          {store ? (
+            <div {...stylex.props(styles.quickActionsCard)}>
+              <Card>
+                <h3 {...stylex.props(styles.sectionHeading)}>Onboarding & Quick Actions</h3>
+                <p {...stylex.props(styles.termDef)}>
+                  Re-open the welcome screen, restart the 60-second product tour, show the setup
+                  checklist on Home, or explore safely with sample data.
+                </p>
+                <div {...stylex.props(styles.quickActionsRow)}>
+                  <Button
+                    type="button"
+                    variant="primary"
+                    onClick={() => store.dispatch(startTour())}
+                  >
+                    {t('onboarding.welcome.tourCta')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      store.dispatch(reopenWelcome());
+                      navigate('/home');
+                    }}
+                  >
+                    Re-open Welcome screen
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      store.dispatch(reopenChecklist());
+                      navigate('/home');
+                    }}
+                  >
+                    Show Setup checklist
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                      store.dispatch(setDataMode(dataMode === 'demo' ? 'live' : 'demo'));
+                    }}
+                  >
+                    {dataMode === 'demo' ? 'Exit sample data' : t('onboarding.welcome.sampleDataCta')}
+                  </Button>
+                </div>
+              </Card>
+            </div>
+          ) : null}
           <div {...stylex.props(styles.termGrid)}>
             {dictionary.help.guides.items.map((guide) => (
               <Card key={guide.title}>

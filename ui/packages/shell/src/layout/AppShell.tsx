@@ -17,6 +17,8 @@ import { shellStyles } from './AppShell.stylex';
 import { AppRouter } from '../router/AppRouter';
 import { BRAND_CONFIG } from '../config/brand';
 import { useI18n } from '../i18n';
+import { InContextHelpDrawer } from '../components/InContextHelpDrawer';
+import { GuidedTourOverlay } from '../components/GuidedTourOverlay';
 
 const SignInModal = lazy(() =>
   import('./SignInModal').then((m) => ({ default: m.SignInModal })),
@@ -880,14 +882,14 @@ export function AppShell() {
               >
                 <span {...stylex.props(shellStyles.demoBannerText)}>
                   <Icon name="shield" size={14} />
-                  <span>DEMO DATA — Simulated environment, not your live workspace</span>
+                  <span>{t('onboarding.demoBanner.text')}</span>
                 </span>
                 <button
                   type="button"
                   onClick={() => dispatch(setDataMode('live'))}
                   {...stylex.props(shellStyles.demoBannerBtn)}
                 >
-                  Switch to Live mode
+                  {t('onboarding.demoBanner.exitCta')}
                 </button>
               </div>
             ) : null}
@@ -925,6 +927,9 @@ export function AppShell() {
           <SignInModal />
         </Suspense>
       ) : null}
+
+      <InContextHelpDrawer />
+      <GuidedTourOverlay />
       </div>
     </QueryClientProvider>
   );

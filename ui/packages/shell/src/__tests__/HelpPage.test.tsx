@@ -1,8 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
+import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it } from 'vitest';
 import { HelpPage } from '../layout/HelpPage';
+import { createAppStore } from '../store/store';
 
 describe('HelpPage', () => {
   it('renders PageHeader with title "Help", tabs, and Scope promises/non-goals when section is scope', () => {
@@ -70,5 +72,24 @@ describe('HelpPage', () => {
       'href',
       '#/help/scope',
     );
+  });
+
+  it('renders Onboarding & Quick Actions in Guides tab when Redux store is provided', () => {
+    const store = createAppStore();
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/help/guides']}>
+          <HelpPage />
+        </MemoryRouter>
+      </Provider>,
+    );
+
+    expect(screen.getByRole('heading', { level: 3, name: 'Onboarding & Quick Actions' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Take a 60-second tour' }));
+    expect(store.getState().uiShell.tourOpen).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Explore with sample data' }));
+    expect(store.getState().uiShell.dataMode).toBe('demo');
+    expect(screen.getByRole('button', { name: 'Exit sample data' })).toBeInTheDocument();
   });
 });

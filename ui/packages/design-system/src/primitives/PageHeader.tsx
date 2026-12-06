@@ -11,6 +11,8 @@ export interface PageHeaderProps {
   helpLabel?: string;
   helpTo?: string;
   onHelpClick?: () => void;
+  inContextHelpLabel?: string;
+  onInContextHelpClick?: () => void;
 }
 
 const styles = stylex.create({
@@ -32,6 +34,41 @@ const styles = stylex.create({
     gap: tokens.spaceXs,
     minWidth: 0,
     flex: '1 1 280px',
+  },
+  titleRow: {
+    display: 'flex',
+    alignItems: 'center',
+    gap: tokens.spaceXs,
+  },
+  inContextHelpBtn: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '24px',
+    height: '24px',
+    padding: 0,
+    borderRadius: tokens.radiusPill,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: tokens.borderSubtle,
+    backgroundColor: 'transparent',
+    color: tokens.textSecondary,
+    cursor: 'pointer',
+    flexShrink: 0,
+    transitionProperty: 'background-color, border-color, color',
+    transitionDuration: '130ms',
+    transitionTimingFunction: 'ease-out',
+    ':hover': {
+      backgroundColor: tokens.bgSurfaceHover,
+      borderColor: tokens.borderStrong,
+      color: tokens.textPrimary,
+    },
+    ':focus-visible': {
+      outlineWidth: '2px',
+      outlineStyle: 'solid',
+      outlineColor: tokens.accentPrimary,
+      outlineOffset: '2px',
+    },
   },
   title: {
     margin: 0,
@@ -99,11 +136,26 @@ export function PageHeader({
   helpLabel = 'Help',
   helpTo,
   onHelpClick,
+  inContextHelpLabel,
+  onInContextHelpClick,
 }: PageHeaderProps) {
   return (
     <header {...stylex.props(styles.header)}>
       <div {...stylex.props(styles.titleGroup)}>
-        <h2 {...stylex.props(styles.title)}>{title}</h2>
+        <div {...stylex.props(styles.titleRow)}>
+          <h2 {...stylex.props(styles.title)}>{title}</h2>
+          {onInContextHelpClick ? (
+            <button
+              type="button"
+              aria-label={inContextHelpLabel ?? 'Quick help'}
+              title={inContextHelpLabel ?? 'Quick help'}
+              onClick={onInContextHelpClick}
+              {...stylex.props(styles.inContextHelpBtn)}
+            >
+              <Icon name="help" size={14} />
+            </button>
+          ) : null}
+        </div>
         <p {...stylex.props(styles.description)}>{description}</p>
       </div>
       <div {...stylex.props(styles.actions)}>

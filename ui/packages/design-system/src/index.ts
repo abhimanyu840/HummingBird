@@ -13,6 +13,7 @@ export {
   Badge,
   TableRegion,
   EmptyState,
+  type EmptyStateProps,
 } from './primitives/Controls';
 export {
   Dropdown,

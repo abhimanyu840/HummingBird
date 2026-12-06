@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppShell } from './layout/AppShell';
 import { apiFetch, ApiError } from './api/client';
 import { createAppStore } from './store/store';
-import { routeFromHash } from './store/uiShellSlice';
+import { openHelpDrawer, routeFromHash, startTour } from './store/uiShellSlice';
 import {
   MAX_CHART_POINTS,
   type MetricPoint,
@@ -579,5 +579,48 @@ describe('Hummingbird MFE Console', () => {
     fireEvent.click(screen.getByRole('button', { name: /Exit Wallboard/ }));
     expect(store.getState().uiShell.wallboardActive).toBe(false);
     expect(screen.queryByTestId('wallboard-hud')).not.toBeInTheDocument();
+  });
+
+  it('opens InContextHelpDrawer with offline SVG and navigates to #/help/guides', async () => {
+    const { store } = renderShell('/overview');
+    await screen.findByRole('heading', { name: 'Home' });
+
+    act(() => {
+      store.dispatch(openHelpDrawer('problems'));
+    });
+
+    const drawer = await screen.findByTestId('in-context-help-drawer');
+    expect(drawer).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'About Problems' })).toBeInTheDocument();
+    expect(drawer.querySelector('svg')).toBeInTheDocument();
+    expect(drawer.innerHTML).not.toMatch(/https?:\/\//i);
+
+    fireEvent.click(screen.getByRole('link', { name: 'Open full guide' }));
+    expect(store.getState().uiShell.helpDrawerTopic).toBeNull();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Help' })).toBeInTheDocument();
+  });
+
+  it('steps through 6-stop GuidedTourOverlay and closes on Finish or Skip', async () => {
+    const { store } = renderShell('/overview');
+    await screen.findByRole('heading', { name: 'Home' });
+
+    act(() => {
+      store.dispatch(startTour());
+    });
+
+    const overlay = await screen.findByTestId('guided-tour-overlay');
+    expect(overlay).toBeInTheDocument();
+    expect(screen.getByText('Step 1 of 6')).toBeInTheDocument();
+    expect(overlay.querySelector('[data-testid="hummingbird-logo"]')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('Step 2 of 6')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByText('Step 1 of 6')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Skip tour' }));
+    expect(store.getState().uiShell.tourOpen).toBe(false);
+    expect(screen.queryByTestId('guided-tour-overlay')).not.toBeInTheDocument();
   });
 });

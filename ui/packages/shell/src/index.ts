@@ -56,6 +56,15 @@ export {
   addLdapServer,
   toggleLdapServer,
   removeLdapServer,
+  openHelpDrawer,
+  closeHelpDrawer,
+  startTour,
+  setTourStep,
+  stopTour,
+  dismissWelcome,
+  reopenWelcome,
+  dismissChecklist,
+  reopenChecklist,
   detectSystemTheme,
   loadStoredThemeMode,
   resolveTheme,
@@ -65,6 +74,7 @@ export {
   type ThemeMode,
   type ResolvedTheme,
   type DataMode,
+  type HelpTopicId,
   type TenantOption,
   type LdapServerConfig,
   type UiShellState,
@@ -82,5 +92,7 @@ export {
 } from './store/store';
 export { AppShell } from './layout/AppShell';
 export { HelpPage, type HelpPageProps, type HelpSection } from './layout/HelpPage';
+export { InContextHelpDrawer } from './components/InContextHelpDrawer';
+export { GuidedTourOverlay } from './components/GuidedTourOverlay';
 export { BRAND_CONFIG, type BrandConfig } from './config/brand';
 export { t, useI18n, enDictionary, type EnDictionary } from './i18n';
