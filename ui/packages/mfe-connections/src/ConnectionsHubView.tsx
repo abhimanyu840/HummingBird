@@ -30,8 +30,10 @@ import {
 import { connectionsStyles } from './connections.stylex';
 import { createDemoConnectionsDataset } from './demoFixtures';
 import { AiEngineTab } from './tabs/AiEngineTab';
+import { AgentOnboardingTab } from './tabs/AgentOnboardingTab';
 import { ConnectorsTab } from './tabs/ConnectorsTab';
 import { DatabasesTab } from './tabs/DatabasesTab';
+import { UniversalTelemetryTab } from './tabs/UniversalTelemetryTab';
 
 const TABS: ReadonlyArray<{ id: ConnectionsTab; label: string }> = [
   { id: 'databases', label: 'Databases & Storage' },
@@ -197,16 +199,13 @@ export function ConnectionsHubView() {
         <DatabasesTab onNotify={notify} />
       ) : activeTab === 'connectors' ? (
         <ConnectorsTab onNotify={notify} />
+      ) : activeTab === 'telemetry' ? (
+        <UniversalTelemetryTab onNotify={notify} />
+      ) : activeTab === 'agents' ? (
+        <AgentOnboardingTab onNotify={notify} />
       ) : activeTab === 'ai' ? (
         <AiEngineTab onNotify={notify} />
-      ) : (
-        <Card>
-          <p {...stylex.props(connectionsStyles.bodyText)}>
-            {TABS.find((t) => t.id === activeTab)?.label} — Wave 3 studio &amp; onboarding module
-            ready for Plan 10-04.
-          </p>
-        </Card>
-      )}
+      ) : null}
 
       <ToastRegion toasts={toasts} onDismiss={dismissToast} />
     </div>

@@ -693,7 +693,7 @@ describe('Phase 10 Wave 3 — Universal Telemetry Studio, Agent Onboarding (AGT-
     expect(await screen.findByText('Pitch Demo Mode — simulated local state')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Generate Enrollment Token' }));
     expect(await screen.findByText('Shown once — copy now')).toBeInTheDocument();
-    expect(screen.getByText(/hb_enroll_demo_/)).toBeInTheDocument();
+    expect(screen.getAllByText(/hb_enroll_demo_/).length).toBeGreaterThanOrEqual(1);
     expect(fetchMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
