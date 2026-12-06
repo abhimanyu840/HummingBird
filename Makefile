@@ -1,4 +1,4 @@
-.PHONY: test lint audit build-agent e2e-delivery
+.PHONY: test lint audit build-agent e2e-delivery api-e2e api-e2e-quick
 
 test:
 	bash scripts/test-all.sh
@@ -28,3 +28,9 @@ build-agent:
 
 e2e-delivery:
 	bash scripts/verify-phase6-delivery.sh
+
+api-e2e:
+	bash scripts/verify-api-e2e.sh
+
+api-e2e-quick:
+	QUICK=1 bash scripts/verify-api-e2e.sh

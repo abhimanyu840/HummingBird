@@ -1,0 +1,30 @@
+[
+  {
+    "role": "admin",
+    "expect_audit_status": 200,
+    "expect_overview_status": 200,
+    "expect_profile_write_status": 201,
+    "expect_connector_read_status": 200
+  },
+  {
+    "role": "operator",
+    "expect_audit_status": 403,
+    "expect_overview_status": 200,
+    "expect_profile_write_status": 201,
+    "expect_connector_read_status": 200
+  },
+  {
+    "role": "auditor",
+    "expect_audit_status": 200,
+    "expect_overview_status": 200,
+    "expect_profile_write_status": 403,
+    "expect_connector_read_status": 403
+  },
+  {
+    "role": "viewer",
+    "expect_audit_status": 403,
+    "expect_overview_status": 200,
+    "expect_profile_write_status": 403,
+    "expect_connector_read_status": 403
+  }
+]
