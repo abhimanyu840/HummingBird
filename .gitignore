@@ -41,3 +41,7 @@ deploy/certs/
 # OS / IDE
 .DS_Store
 Thumbs.db
+
+# API E2E generated reports & seed secrets
+tests/api/newman/reports/
+ai-workspace/e2e-seed/
