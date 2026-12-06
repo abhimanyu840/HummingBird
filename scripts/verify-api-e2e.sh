@@ -62,6 +62,7 @@ PYTHONPATH="$REPO_ROOT:$REPO_ROOT/api" \
   HUMMINGBIRD_OIDC_AUDIENCE="hummingbird-api" \
   HUMMINGBIRD_OIDC_JWKS_URL="http://127.0.0.1:$JWKS_PORT/oidc_jwks.json" \
   HUMMINGBIRD_ALLOW_PRIVATE_SSO_URLS="true" \
+  HUMMINGBIRD_SAML_ENABLED="true" \
   "$PYTHON_BIN" -m uvicorn app.main:app --host 127.0.0.1 --port "$API_PORT" >"$LOG_DIR/api.log" 2>&1 &
 PIDS+=($!)
 

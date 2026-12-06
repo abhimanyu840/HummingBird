@@ -51,6 +51,7 @@ $env:HUMMINGBIRD_OIDC_ISSUER = "https://e2e-oidc.local"
 $env:HUMMINGBIRD_OIDC_AUDIENCE = "hummingbird-api"
 $env:HUMMINGBIRD_OIDC_JWKS_URL = "http://127.0.0.1:$JwksPort/oidc_jwks.json"
 $env:HUMMINGBIRD_ALLOW_PRIVATE_SSO_URLS = "true"
+$env:HUMMINGBIRD_SAML_ENABLED = "true"
 $env:HUMMINGBIRD_API_URL = "http://127.0.0.1:$ApiPort"
 $env:HUMMINGBIRD_GATEWAY_HTTP_URL = "http://127.0.0.1:$GatewayHttpPort"
 

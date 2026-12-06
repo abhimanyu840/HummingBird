@@ -10,6 +10,7 @@ from uuid import uuid4
 import clickhouse_connect
 import psycopg
 from fastapi import FastAPI, Request, Response
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -75,7 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if "secret" not in str(err.get("loc", "")).lower() and "input" in err:
                 clean["input"] = err["input"]
             sanitized.append(clean)
-        return JSONResponse(status_code=422, content={"detail": sanitized})
+        return JSONResponse(status_code=422, content={"detail": jsonable_encoder(sanitized)})
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:

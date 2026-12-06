@@ -5,7 +5,7 @@
     1. Seeds built-in vendor Mapping Profiles via POST /api/v1/telemetry/profiles/seed-presets.
     2. Registers a custom JSON ingest slug (hitachi-ops-push) bound to hitachi-ops-center-analyzer.
     3. Pushes both auto-flattened and profile-mapped JSON payloads to gateway :4318 (/api/v1/ingest/json).
-    4. Queries /api/v1/metrics/query and /api/v1/promql/query to confirm ClickHouse ingestion.
+    4. Queries /api/v1/metrics/query and /api/v1/query to confirm ClickHouse ingestion.
 #>
 param(
     [string]$ApiBaseUrl = "http://127.0.0.1:8000",

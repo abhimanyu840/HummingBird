@@ -117,7 +117,7 @@ def test_cross_tenant_resource_isolation_and_list_scoping(
     ).json()
     hook = http_client.post(
         f"{api_base_url}/api/v1/alerts/webhooks",
-        headers=hdr_a_op,
+        headers=hdr_a_adm,
         json={"name": f"iso-hook-{suf}", "url": "https://93.184.216.34/hook"},
     ).json()
     src = http_client.post(
@@ -160,7 +160,7 @@ def test_cross_tenant_resource_isolation_and_list_scoping(
         cross_checks = [
             ("PATCH", f"/api/v1/alerts/rules/{rule['id']}", hdr_b_op, {"threshold": 1.0}),
             ("DELETE", f"/api/v1/alerts/rules/{rule['id']}", hdr_b_op, None),
-            ("DELETE", f"/api/v1/alerts/webhooks/{hook['id']}", hdr_b_op, None),
+            ("DELETE", f"/api/v1/alerts/webhooks/{hook['id']}", hdr_b_adm, None),
             ("PUT", f"/api/v1/connections/sources/{src['id']}", hdr_b_op, {"name": "pwn"}),
             ("POST", f"/api/v1/connections/sources/{src['id']}/test", hdr_b_op, None),
             ("DELETE", f"/api/v1/connections/sources/{src['id']}", hdr_b_op, None),
@@ -220,7 +220,7 @@ def test_cross_tenant_resource_isolation_and_list_scoping(
         assert tenant_a_id not in aud_b.text
     finally:
         http_client.delete(f"{api_base_url}/api/v1/alerts/rules/{rule['id']}", headers=hdr_a_op)
-        http_client.delete(f"{api_base_url}/api/v1/alerts/webhooks/{hook['id']}", headers=hdr_a_op)
+        http_client.delete(f"{api_base_url}/api/v1/alerts/webhooks/{hook['id']}", headers=hdr_a_adm)
         http_client.delete(f"{api_base_url}/api/v1/connections/sources/{src['id']}", headers=hdr_a_op)
         http_client.delete(f"{api_base_url}/api/v1/connections/connectors/{conn['id']}", headers=hdr_a_op)
         http_client.delete(f"{api_base_url}/api/v1/telemetry/profiles/{prof['id']}", headers=hdr_a_op)

@@ -27,9 +27,10 @@ def _walk_api_routes(routes, prefix: str = ""):
 
 
 def test_no_endpoint_missing_auth_dependency() -> None:
-    """Every FastAPI route except explicit public/token-exchange routes must have auth."""
+    """SYS-01: Every FastAPI route except explicit public/token-exchange routes must have authz."""
     public_allowlist = {
         ("GET", "/healthz"),
+        ("GET", "/readyz"),
         ("GET", "/metrics"),
         ("POST", "/api/v1/connections/agents/enroll"),
         ("POST", "/api/v1/sso/saml/exchange"),
@@ -39,19 +40,21 @@ def test_no_endpoint_missing_auth_dependency() -> None:
         method = sorted(r.methods)[0]
         if (method, path) in public_allowlist:
             continue
-        dep_names: list[str] = []
+        has_authz = False
 
         def collect(dep):
-            dep_names.append(getattr(dep.call, "__qualname__", str(dep.call)))
+            nonlocal has_authz
+            if getattr(dep.call, "__authz__", False):
+                has_authz = True
             for sd in dep.dependencies:
                 collect(sd)
 
         for d in r.dependant.dependencies:
             collect(d)
-        if "get_current_tenant" not in dep_names:
+        if not has_authz:
             missing.append(f"{method} {path}")
 
-    assert not missing, f"Routes missing auth dependency: {missing}"
+    assert not missing, f"Routes missing __authz__ RBAC dependency: {missing}"
 
 
 # Representative RBAC matrix covering all 4 roles across every router
@@ -92,16 +95,25 @@ RBAC_CASES: list[tuple[str, str, str, dict | None, tuple[int, ...]]] = [
     ("viewer", "POST", "/api/v1/connections/agents/enrollment-tokens", {"os_target": "linux_amd64"}, (403,)),
     ("operator", "POST", "/api/v1/connections/agents/enrollment-tokens", {"os_target": "linux_amd64"}, (201,)),
     ("auditor", "POST", "/api/v1/connections/agents/enrollment-tokens", {"os_target": "linux_amd64"}, (403,)),
-    # Telemetry profiles write (operator/admin) & dry-run test (all roles)
+    # Telemetry profiles write & dry-run test (operator/admin only)
     ("viewer", "POST", "/api/v1/telemetry/profiles", {"name": "v", "vendor_family": "custom_json", "mapping_rules": [{"metric_name": "m", "value_expr": "v"}]}, (403,)),
     ("auditor", "POST", "/api/v1/telemetry/profiles", {"name": "a", "vendor_family": "custom_json", "mapping_rules": [{"metric_name": "m", "value_expr": "v"}]}, (403,)),
+    ("viewer", "POST", "/api/v1/telemetry/profiles/test", {"mapping_rules": [{"metric_name": "m", "value_expr": "v"}], "sample_payload": {"v": 1}}, (403,)),
+    ("auditor", "POST", "/api/v1/telemetry/profiles/test", {"mapping_rules": [{"metric_name": "m", "value_expr": "v"}], "sample_payload": {"v": 1}}, (403,)),
     ("operator", "POST", "/api/v1/telemetry/profiles/test", {"mapping_rules": [{"metric_name": "m", "value_expr": "v"}], "sample_payload": {"v": 1}}, (200,)),
     ("admin", "POST", "/api/v1/telemetry/profiles/test", {"mapping_rules": [{"metric_name": "m", "value_expr": "v"}], "sample_payload": {"v": 1}}, (200,)),
-    # Alerts & Topology RBAC (FINDING-02 regression)
+    # Alerts & Webhooks (webhooks:write is admin-only) & Topology RBAC (FINDING-02)
     ("viewer", "POST", "/api/v1/alerts/rules", {"name": "v", "metric_name": "m", "operator": ">", "threshold": 1}, (403,)),
     ("auditor", "POST", "/api/v1/alerts/rules", {"name": "a", "metric_name": "m", "operator": ">", "threshold": 1}, (403,)),
     ("viewer", "POST", "/api/v1/alerts/webhooks", {"name": "v", "url": "https://93.184.216.34/h"}, (403,)),
+    ("operator", "POST", "/api/v1/alerts/webhooks", {"name": "o", "url": "https://93.184.216.34/h"}, (403,)),
+    ("auditor", "POST", "/api/v1/alerts/webhooks", {"name": "a", "url": "https://93.184.216.34/h"}, (403,)),
     ("viewer", "POST", "/api/v1/connectors/servicenow/sync", {"instance_url": "https://93.184.216.34"}, (403,)),
+    # Auth tokens lifecycle (FINDING-05)
+    ("viewer", "GET", "/api/v1/auth/tokens", None, (403,)),
+    ("operator", "GET", "/api/v1/auth/tokens", None, (403,)),
+    ("auditor", "GET", "/api/v1/auth/tokens", None, (200,)),
+    ("admin", "GET", "/api/v1/auth/tokens", None, (200,)),
 ]
 
 

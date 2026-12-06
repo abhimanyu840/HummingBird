@@ -34,7 +34,7 @@ def test_ssrf_blocked_on_webhook_and_datasource(
     hdrs = {"Authorization": f"Bearer {tokens_a['operator']}"}
     r_hook = http_client.post(
         f"{api_base_url}/api/v1/alerts/webhooks",
-        headers=hdrs,
+        headers={"Authorization": f"Bearer {tokens_a['admin']}"},
         json={"name": "ssrf-hook", "url": bad_url},
     )
     assert r_hook.status_code in (400, 422), f"Webhook allowed {bad_url}: {r_hook.status_code}"
@@ -177,11 +177,112 @@ def test_cors_and_error_responses_do_not_leak_stack_traces(
 def test_gateway_sse_requires_auth_even_with_tenant_id_query(
     http_client: httpx.Client,
     gateway_http_url: str,
+    tokens_a: dict[str, str],
     tenant_a_id: str,
+    tenant_b_id: str,
 ) -> None:
-    """Regression test for FINDING-01: ?tenant_id= without Authorization must return 401."""
+    """Regression test for FINDING-01: ?tenant_id= without auth -> 401; mismatched tenant -> 403."""
     r = http_client.get(
         f"{gateway_http_url}/v1/live/stream",
         params={"tenant_id": tenant_a_id},
     )
     assert r.status_code == 401
+
+    r_mismatch = http_client.get(
+        f"{gateway_http_url}/v1/live/stream",
+        params={"tenant_id": tenant_b_id},
+        headers={"Authorization": f"Bearer {tokens_a['admin']}"},
+    )
+    assert r_mismatch.status_code == 403
+
+
+def test_secret_ref_strict_allowlist_and_scrubbing(
+    http_client: httpx.Client,
+    api_base_url: str,
+    tokens_a: dict[str, str],
+) -> None:
+    """Regression test for FINDING-07: inline secrets rejected (422) and never echoed."""
+    hdrs = {"Authorization": f"Bearer {tokens_a['operator']}"}
+    for bad in ("sk-plaintext-inline-secret-12345", "hunter2", "Bearer abcdef"):
+        r = http_client.post(
+            f"{api_base_url}/api/v1/connections/sources",
+            headers=hdrs,
+            json={
+                "kind": "clickhouse",
+                "name": "bad-secret",
+                "endpoint_url": "https://93.184.216.34/ch",
+                "secret_ref": bad,
+            },
+        )
+        assert r.status_code == 422, f"Expected 422 for {bad}, got {r.status_code}"
+        assert bad not in r.text
+
+    ok = http_client.post(
+        f"{api_base_url}/api/v1/connections/sources",
+        headers=hdrs,
+        json={
+            "kind": "clickhouse",
+            "name": f"vault-ok-{unique_suffix()}",
+            "endpoint_url": "https://93.184.216.34/ch",
+            "secret_ref": "vault://kv/prod/ontap#password",
+        },
+    )
+    assert ok.status_code == 201, ok.text
+    sid = ok.json()["id"]
+    http_client.delete(f"{api_base_url}/api/v1/connections/sources/{sid}", headers=hdrs)
+
+
+def test_api_token_lifecycle_and_immediate_revocation(
+    http_client: httpx.Client,
+    api_base_url: str,
+    tokens_a: dict[str, str],
+) -> None:
+    """Regression test for FINDING-05: create/list/use/revoke API token."""
+    adm = {"Authorization": f"Bearer {tokens_a['admin']}"}
+    created = http_client.post(
+        f"{api_base_url}/api/v1/auth/tokens",
+        headers=adm,
+        json={"name": f"e2e-tok-{unique_suffix()}", "role": "viewer", "ttl_days": 7},
+    )
+    assert created.status_code == 201, created.text
+    data = created.json()
+    raw_tok = data["token"]
+    tok_id = data["id"]
+    assert raw_tok.startswith("hb_")
+
+    # Use new token
+    assert (
+        http_client.get(
+            f"{api_base_url}/api/v1/hosts",
+            headers={"Authorization": f"Bearer {raw_tok}"},
+        ).status_code
+        == 200
+    )
+
+    # List never returns raw token
+    listed = http_client.get(f"{api_base_url}/api/v1/auth/tokens", headers=adm)
+    assert listed.status_code == 200
+    assert raw_tok not in listed.text
+
+    # Revoke -> immediate 401
+    rev = http_client.delete(f"{api_base_url}/api/v1/auth/tokens/{tok_id}", headers=adm)
+    assert rev.status_code == 200
+    assert rev.json()["deleted"] is True
+
+    assert (
+        http_client.get(
+            f"{api_base_url}/api/v1/hosts",
+            headers={"Authorization": f"Bearer {raw_tok}"},
+        ).status_code
+        == 401
+    )
+
+
+def test_readyz_returns_200_when_dependencies_healthy(
+    http_client: httpx.Client,
+    api_base_url: str,
+) -> None:
+    r = http_client.get(f"{api_base_url}/readyz")
+    assert r.status_code == 200
+    assert r.json() == {"status": "ready"}
+    assert "x-request-id" in {k.lower() for k in r.headers}
