@@ -29,10 +29,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 ## Current Position
 
-Phase: 21 (U0: Truth and Trust) — COMPLETE (`passed` 13/13 requirements, 6/6 plans; next: Phase 22 / U1)
-Plan: 6 of 6 complete (`21-01` through `21-06` + `21-VERIFICATION.md`)
-Status: Phase 21 (U0) shipped; ready for `/gsd-plan-phase 22` (U1: Product Story, Navigation & Language)
-Last activity: 2026-12-06 — Completed Phase 21 (U0) Truth and Trust across backend + all 9 UI MFEs/shell + Playwright truth E2E
+Phase: 22 (U1: Product Story, Navigation and Language) — COMPLETE (`passed` 8/8 requirements, 5/5 plans; next: Phase 23 / U2)
+Plan: 5 of 5 complete (`22-01` through `22-05` + `22-VERIFICATION.md`)
+Status: Phase 22 (U1) shipped; ready for `/gsd-plan-phase 23` (U2: First-Run Experience and Onboarding)
+Last activity: 2026-12-06 — Completed Phase 22 (U1) Product Story, Navigation and Language across design-system, shell, and all 9 MFEs
 
 ## Performance Metrics
 
