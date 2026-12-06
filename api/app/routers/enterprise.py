@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import secrets
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol, TypeVar
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -21,7 +23,7 @@ from app.auth import (
     get_saml_verifier,
 )
 from app.config import Settings, get_settings
-from app.rbac import require_role
+from app.rbac import require_permission, require_role
 from app.ssrf import SSRFValidationError, validate_webhook_url
 
 router = APIRouter(prefix="/api/v1", tags=["enterprise"])
@@ -62,6 +64,12 @@ class ManageEngineSyncRequest(BaseModel):
     allow_private: bool = False
 
 
+class ApiTokenCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+    role: Literal["viewer", "operator", "auditor", "admin"] = "viewer"
+    ttl_days: int = Field(default=90, ge=1, le=365)
+
+
 class EnterpriseStore(Protocol):
     async def list_audit_logs(
         self, tenant_id: UUID, *, limit: int = 50, offset: int = 0
@@ -76,6 +84,14 @@ class EnterpriseStore(Protocol):
     async def run_async_in_tx(
         self, tenant_id: UUID, fn: Callable[[Any], Awaitable[_T]]
     ) -> _T: ...
+
+    async def create_api_token(
+        self, tenant_id: UUID, actor_id: UUID | None, body: ApiTokenCreateRequest
+    ) -> dict[str, Any]: ...
+
+    async def list_api_tokens(self, tenant_id: UUID) -> list[dict[str, Any]]: ...
+
+    async def revoke_api_token(self, tenant_id: UUID, token_id: UUID) -> bool: ...
 
 
 class PostgresEnterpriseStore:
@@ -421,3 +437,155 @@ async def trigger_manageengine_sync(
         "connector_name": body.connector_name,
         "result": result,
     }
+
+
+def _create_token_sync(
+    dsn: str, tenant_id: UUID, actor_id: UUID | None, body: ApiTokenCreateRequest
+) -> dict[str, Any]:
+    raw_secret = secrets.token_urlsafe(32)
+    prefix = f"hb_{secrets.token_hex(4)}"
+    raw_token = f"{prefix}_{raw_secret}"
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+    token_id = uuid4()
+    expires_at = datetime.now(UTC) + timedelta(days=body.ttl_days)
+
+    with psycopg.Connection.connect(dsn) as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute("SELECT set_config('app.tenant_id', %s, true)", (str(tenant_id),))
+                cur.execute(
+                    "SELECT id FROM roles WHERE tenant_id = %s AND name = %s LIMIT 1",
+                    (str(tenant_id), body.role),
+                )
+                role_row = cur.fetchone()
+                if role_row is None:
+                    role_id = uuid4()
+                    cur.execute(
+                        "INSERT INTO roles (id, tenant_id, name, permissions) VALUES (%s, %s, %s, '[]'::jsonb)",
+                        (str(role_id), str(tenant_id), body.role),
+                    )
+                else:
+                    role_id = role_row[0]
+                cur.execute(
+                    """
+                    INSERT INTO api_tokens (id, tenant_id, role_id, name, token_hash, token_prefix, expires_at, created_by)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    """,
+                    (
+                        str(token_id),
+                        str(tenant_id),
+                        str(role_id),
+                        body.name,
+                        token_hash,
+                        prefix,
+                        expires_at,
+                        str(actor_id) if actor_id else None,
+                    ),
+                )
+    return {
+        "id": str(token_id),
+        "tenant_id": str(tenant_id),
+        "name": body.name,
+        "role": body.role,
+        "prefix": prefix,
+        "token": raw_token,
+        "expires_at": expires_at.isoformat(),
+    }
+
+
+def _list_tokens_sync(dsn: str, tenant_id: UUID) -> list[dict[str, Any]]:
+    with psycopg.Connection.connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT set_config('app.tenant_id', %s, true)", (str(tenant_id),))
+            cur.execute(
+                """
+                SELECT t.id, t.name, COALESCE(r.name, 'viewer'), t.token_prefix,
+                       t.expires_at, t.revoked_at, t.created_at
+                FROM api_tokens t
+                LEFT JOIN roles r ON r.id = t.role_id
+                WHERE t.tenant_id = %s
+                ORDER BY t.created_at DESC
+                LIMIT 200
+                """,
+                (str(tenant_id),),
+            )
+            return [
+                {
+                    "id": str(row[0]),
+                    "name": row[1],
+                    "role": row[2],
+                    "prefix": row[3],
+                    "expires_at": row[4].isoformat() if row[4] else None,
+                    "revoked_at": row[5].isoformat() if row[5] else None,
+                    "created_at": row[6].isoformat() if row[6] else None,
+                }
+                for row in cur.fetchall()
+            ]
+
+
+def _revoke_token_sync(dsn: str, tenant_id: UUID, token_id: UUID) -> bool:
+    with psycopg.Connection.connect(dsn) as conn:
+        with conn.transaction():
+            with conn.cursor() as cur:
+                cur.execute("SELECT set_config('app.tenant_id', %s, true)", (str(tenant_id),))
+                cur.execute(
+                    """
+                    UPDATE api_tokens
+                    SET revoked_at = COALESCE(revoked_at, now())
+                    WHERE id = %s AND tenant_id = %s
+                    RETURNING id
+                    """,
+                    (str(token_id), str(tenant_id)),
+                )
+                return cur.fetchone() is not None
+
+
+@router.post("/auth/tokens", status_code=status.HTTP_201_CREATED)
+async def create_api_token(
+    body: ApiTokenCreateRequest,
+    auth: AuthContext = Depends(require_permission("tokens:write")),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    created = await asyncio.to_thread(
+        _create_token_sync, settings.pg_app_dsn, auth.tenant_id, auth.actor_id, body
+    )
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "auth.token.create",
+        "api_token",
+        created["id"],
+        {"prefix": created["prefix"], "role": body.role},
+    )
+    return created
+
+
+@router.get("/auth/tokens")
+async def list_api_tokens(
+    auth: AuthContext = Depends(require_permission("tokens:read")),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+) -> dict[str, Any]:
+    items = await asyncio.to_thread(_list_tokens_sync, settings.pg_app_dsn, auth.tenant_id)
+    return {"tenant_id": str(auth.tenant_id), "tokens": items}
+
+
+@router.delete("/auth/tokens/{token_id}")
+async def revoke_api_token(
+    token_id: UUID,
+    auth: AuthContext = Depends(require_permission("tokens:write")),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    revoked = await asyncio.to_thread(_revoke_token_sync, settings.pg_app_dsn, auth.tenant_id, token_id)
+    if not revoked:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API token not found")
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "auth.token.revoke",
+        "api_token",
+        str(token_id),
+        {},
+    )
+    return {"deleted": True, "revoked": True, "id": str(token_id)}

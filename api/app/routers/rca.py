@@ -222,7 +222,13 @@ async def run_incident_rca(
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
     settings: Settings = Depends(get_settings),  # noqa: B008
 ) -> dict[str, Any]:
-    result = await store.run_and_persist_rca(auth.tenant_id, incident_id, settings)
+    try:
+        result = await store.run_and_persist_rca(auth.tenant_id, incident_id, settings)
+    except (ValueError, psycopg.errors.ForeignKeyViolation) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Incident {incident_id} not found",
+        ) from exc
     await audit.log(
         auth.tenant_id,
         auth.actor_id,

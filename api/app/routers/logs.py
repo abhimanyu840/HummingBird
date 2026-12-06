@@ -7,7 +7,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
 
-from app.auth import AuthContext, get_current_tenant
+from app.auth import AuthContext
+from app.rbac import require_permission
 from app.storage import LogEntry, TelemetryStorage, get_telemetry_storage
 
 router = APIRouter(prefix="/api/v1/logs", tags=["logs"])
@@ -33,7 +34,7 @@ async def query_logs(
     search: str | None = None,
     window: Literal["15m", "1h", "6h", "24h"] = "1h",
     limit: int = Query(default=200, ge=1, le=1000),
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("logs:read")),  # noqa: B008
     storage: TelemetryStorage = Depends(get_telemetry_storage),  # noqa: B008
 ) -> LogsQueryResponse:
     entries = await storage.query_logs(

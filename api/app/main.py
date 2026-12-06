@@ -2,8 +2,17 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI, Response
+import asyncio
+import logging
+import socket
+from uuid import uuid4
+
+import clickhouse_connect
+import psycopg
+from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app.config import Settings, get_settings
@@ -48,9 +57,85 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(connections_router.router)
     app.include_router(overview_router.router)
 
+    @app.middleware("http")
+    async def request_id_middleware(request: Request, call_next):
+        req_id = request.headers.get("X-Request-ID") or str(uuid4())
+        request.state.request_id = req_id
+        response = await call_next(request)
+        response.headers["X-Request-ID"] = req_id
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error_handler(
+        request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        sanitized = []
+        for err in exc.errors():
+            clean = {k: v for k, v in err.items() if k != "input"}
+            if "secret" not in str(err.get("loc", "")).lower() and "input" in err:
+                clean["input"] = err["input"]
+            sanitized.append(clean)
+        return JSONResponse(status_code=422, content={"detail": sanitized})
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        req_id = getattr(request.state, "request_id", str(uuid4()))
+        logging.getLogger("hummingbird.api").exception(
+            "Unhandled exception request_id=%s", req_id, exc_info=exc
+        )
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Internal server error", "request_id": req_id},
+        )
+
     @app.get("/healthz")
     async def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/readyz")
+    async def readyz() -> Response:
+        def _check_pg() -> bool:
+            with psycopg.connect(cfg.pg_app_dsn, connect_timeout=2) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT 1")
+            return True
+
+        def _check_ch() -> bool:
+            client = clickhouse_connect.get_client(
+                host=cfg.ch_host,
+                port=cfg.ch_port,
+                username=cfg.ch_user,
+                password=cfg.ch_password,
+                database=cfg.ch_db,
+                connect_timeout=2,
+            )
+            try:
+                client.command("SELECT 1")
+                return True
+            finally:
+                client.close()
+
+        def _check_valkey() -> bool:
+            with socket.create_connection(("127.0.0.1", 6379), timeout=1.5) as s:
+                s.sendall(b"*1\r\n$4\r\nPING\r\n")
+                return b"PONG" in s.recv(64)
+
+        results = await asyncio.gather(
+            asyncio.to_thread(_check_pg),
+            asyncio.to_thread(_check_ch),
+            asyncio.to_thread(_check_valkey),
+            return_exceptions=True,
+        )
+        failing = [
+            name
+            for name, res in zip(("postgres", "clickhouse", "valkey"), results, strict=True)
+            if isinstance(res, Exception) or res is not True
+        ]
+        if failing:
+            return JSONResponse(
+                {"status": "not_ready", "failing": failing}, status_code=503
+            )
+        return JSONResponse({"status": "ready"}, status_code=200)
 
     @app.get("/metrics")
     async def metrics() -> Response:

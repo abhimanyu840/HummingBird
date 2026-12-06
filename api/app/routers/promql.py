@@ -11,7 +11,8 @@ import clickhouse_connect
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 
-from app.auth import AuthContext, get_current_tenant
+from app.auth import AuthContext
+from app.rbac import require_permission
 from app.config import Settings, get_settings
 from app.promql import (
     CompiledQuery,
@@ -169,7 +170,7 @@ async def promql_query(
     request: Request,
     query: str | None = Query(default=None),
     time: str | None = Query(default=None),
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("metrics:read")),  # noqa: B008
     client: PromQLClient = Depends(get_promql_client),  # noqa: B008
 ) -> JSONResponse:
     params = await _extract_params(request, {"query": query, "time": time})
@@ -204,7 +205,7 @@ async def promql_query_range(
     start: str | None = Query(default=None),
     end: str | None = Query(default=None),
     step: str | None = Query(default=None),
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("metrics:read")),  # noqa: B008
     client: PromQLClient = Depends(get_promql_client),  # noqa: B008
 ) -> JSONResponse:
     params = await _extract_params(
@@ -247,7 +248,7 @@ async def promql_query_range(
 async def promql_series(
     request: Request,
     match: list[str] | None = Query(default=None, alias="match[]"),  # noqa: B008
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("metrics:read")),  # noqa: B008
     client: PromQLClient = Depends(get_promql_client),  # noqa: B008
 ) -> JSONResponse:
     params = await _extract_params(request, {"match[]": list(match or [])})
@@ -269,7 +270,7 @@ async def promql_series(
 async def promql_labels(
     request: Request,
     match: list[str] | None = Query(default=None, alias="match[]"),  # noqa: B008
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("metrics:read")),  # noqa: B008
     client: PromQLClient = Depends(get_promql_client),  # noqa: B008
 ) -> JSONResponse:
     params = await _extract_params(request, {"match[]": list(match or [])})
@@ -293,7 +294,7 @@ async def promql_labels(
 async def promql_label_values(
     name: str,
     match: list[str] | None = Query(default=None, alias="match[]"),  # noqa: B008
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("metrics:read")),  # noqa: B008
     client: PromQLClient = Depends(get_promql_client),  # noqa: B008
 ) -> JSONResponse:
     try:

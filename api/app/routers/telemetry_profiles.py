@@ -9,12 +9,12 @@ from uuid import UUID
 
 import psycopg
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.audit import AuditLogger, get_audit_logger
 from app.auth import AuthContext
 from app.config import Settings, get_settings
-from app.rbac import require_role
+from app.rbac import require_permission
 from app.ssrf import SSRFValidationError, validate_webhook_url
 from app.telemetry_presets import (
     BUILTIN_PRESETS,
@@ -37,6 +37,13 @@ class PollTargetCreate(BaseModel):
     allow_private: bool = True
     interval_sec: int = Field(default=30, ge=5, le=86400)
     enabled: bool = True
+
+    @field_validator("secret_ref")
+    @classmethod
+    def _check_secret_ref(cls, value: str) -> str:
+        from app.routers.connections import validate_secret_ref
+
+        return validate_secret_ref(value)
 
 
 class JsonIngestEndpointCreate(BaseModel):
@@ -347,7 +354,7 @@ def get_telemetry_profile_store(
 
 @router.get("/profiles")
 async def list_profiles(
-    auth: AuthContext = Depends(require_role("viewer")),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("telemetry:read")),  # noqa: B008
     store: TelemetryProfileStore = Depends(get_telemetry_profile_store),  # noqa: B008
 ) -> dict[str, Any]:
     return {"profiles": await store.list_profiles(auth.tenant_id)}
@@ -356,7 +363,7 @@ async def list_profiles(
 @router.post("/profiles", status_code=status.HTTP_201_CREATED)
 async def create_or_update_profile(
     body: MappingProfileCreate,
-    auth: AuthContext = Depends(require_role("operator")),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("telemetry:write")),  # noqa: B008
     store: TelemetryProfileStore = Depends(get_telemetry_profile_store),  # noqa: B008
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
 ) -> dict[str, Any]:
@@ -374,7 +381,7 @@ async def create_or_update_profile(
 
 @router.post("/profiles/seed-presets")
 async def seed_preset_profiles(
-    auth: AuthContext = Depends(require_role("operator")),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("telemetry:write")),  # noqa: B008
     store: TelemetryProfileStore = Depends(get_telemetry_profile_store),  # noqa: B008
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
 ) -> dict[str, Any]:
@@ -396,7 +403,7 @@ async def seed_preset_profiles(
 @router.post("/profiles/test")
 async def test_mapping_profile(
     body: ProfileTestRequest,
-    auth: AuthContext = Depends(require_role("viewer")),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("telemetry:test")),  # noqa: B008
 ) -> dict[str, Any]:
     _ = auth
     return preview_mapping_rules(body.mapping_rules, body.label_budget, body.sample_payload)
@@ -405,7 +412,7 @@ async def test_mapping_profile(
 @router.delete("/profiles/{profile_id}")
 async def delete_profile(
     profile_id: UUID,
-    auth: AuthContext = Depends(require_role("operator")),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("telemetry:write")),  # noqa: B008
     store: TelemetryProfileStore = Depends(get_telemetry_profile_store),  # noqa: B008
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
 ) -> dict[str, bool]:
@@ -425,7 +432,7 @@ async def delete_profile(
 
 @router.get("/targets")
 async def list_targets(
-    auth: AuthContext = Depends(require_role("viewer")),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("telemetry:read")),  # noqa: B008
     store: TelemetryProfileStore = Depends(get_telemetry_profile_store),  # noqa: B008
 ) -> dict[str, Any]:
     return {"targets": await store.list_targets(auth.tenant_id)}
@@ -434,7 +441,7 @@ async def list_targets(
 @router.post("/targets", status_code=status.HTTP_201_CREATED)
 async def create_or_update_target(
     body: PollTargetCreate,
-    auth: AuthContext = Depends(require_role("operator")),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("telemetry:write")),  # noqa: B008
     store: TelemetryProfileStore = Depends(get_telemetry_profile_store),  # noqa: B008
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
 ) -> dict[str, Any]:
@@ -458,7 +465,7 @@ async def create_or_update_target(
 @router.delete("/targets/{target_id}")
 async def delete_target(
     target_id: UUID,
-    auth: AuthContext = Depends(require_role("operator")),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("telemetry:write")),  # noqa: B008
     store: TelemetryProfileStore = Depends(get_telemetry_profile_store),  # noqa: B008
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
 ) -> dict[str, bool]:
@@ -478,7 +485,7 @@ async def delete_target(
 
 @router.get("/json-endpoints")
 async def list_json_endpoints(
-    auth: AuthContext = Depends(require_role("viewer")),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("telemetry:read")),  # noqa: B008
     store: TelemetryProfileStore = Depends(get_telemetry_profile_store),  # noqa: B008
 ) -> dict[str, Any]:
     return {"endpoints": await store.list_json_endpoints(auth.tenant_id)}
@@ -487,7 +494,7 @@ async def list_json_endpoints(
 @router.post("/json-endpoints", status_code=status.HTTP_201_CREATED)
 async def create_or_update_json_endpoint(
     body: JsonIngestEndpointCreate,
-    auth: AuthContext = Depends(require_role("operator")),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("telemetry:write")),  # noqa: B008
     store: TelemetryProfileStore = Depends(get_telemetry_profile_store),  # noqa: B008
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
 ) -> dict[str, Any]:

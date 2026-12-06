@@ -13,8 +13,9 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
-from app.auth import AuthContext, get_current_tenant
+from app.auth import AuthContext
 from app.config import Settings, get_settings
+from app.rbac import require_permission
 from app.ssrf import SSRFValidationError, validate_webhook_url
 
 router = APIRouter(prefix="/api/v1", tags=["topology"])
@@ -300,7 +301,7 @@ def get_topology_store(settings: Settings = Depends(get_settings)) -> TopologySt
 @router.get("/topology", response_model=TopologyResponse)
 async def get_topology(
     limit: int = Query(default=500, ge=1, le=2000),
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("topology:read")),  # noqa: B008
     store: TopologyStore = Depends(get_topology_store),  # noqa: B008
 ) -> TopologyResponse:
     return await store.get_topology(auth.tenant_id, limit=limit)
@@ -308,7 +309,7 @@ async def get_topology(
 
 @router.get("/topology/cmdb-diff", response_model=CmdbDiffResponse)
 async def get_cmdb_diff(
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("topology:read")),  # noqa: B008
     store: TopologyStore = Depends(get_topology_store),  # noqa: B008
 ) -> CmdbDiffResponse:
     return await store.get_cmdb_diff(auth.tenant_id)
@@ -317,7 +318,7 @@ async def get_cmdb_diff(
 @router.post("/connectors/servicenow/sync")
 async def trigger_servicenow_sync(
     body: ServiceNowSyncRequest,
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("connectors:sync")),  # noqa: B008
     store: TopologyStore = Depends(get_topology_store),  # noqa: B008
 ) -> dict[str, Any]:
     try:
@@ -358,7 +359,7 @@ async def trigger_servicenow_sync(
 @router.post("/connectors/servicenow/webhook")
 async def receive_servicenow_webhook(
     payload: dict[str, Any],
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("connectors:sync")),  # noqa: B008
     store: TopologyStore = Depends(get_topology_store),  # noqa: B008
 ) -> dict[str, Any]:
     from connectors.servicenow.sync import ingest_servicenow_webhook

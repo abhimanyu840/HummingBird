@@ -13,7 +13,8 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
 
-from app.auth import AuthContext, get_current_tenant
+from app.auth import AuthContext
+from app.rbac import require_permission
 from app.storage import MetricPoint, TelemetryStorage, get_telemetry_storage
 
 router = APIRouter(prefix="/api/v1/metrics", tags=["metrics"])
@@ -37,7 +38,7 @@ async def query_metrics(
     metric_name: str = "system.cpu.utilization",
     host_id: str | None = None,
     window: Literal["15m", "1h", "6h"] = "15m",
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("metrics:read")),  # noqa: B008
     storage: TelemetryStorage = Depends(get_telemetry_storage),  # noqa: B008
 ) -> MetricsQueryResponse:
     points = await storage.query_series(
@@ -113,7 +114,7 @@ async def stream_metrics(
     host_id: str | None = None,
     since: datetime | None = None,
     source: Literal["clickhouse", "gateway"] = "clickhouse",
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("metrics:read")),  # noqa: B008
     storage: TelemetryStorage = Depends(get_telemetry_storage),  # noqa: B008
 ) -> AsyncIterable[ServerSentEvent]:
     poll_interval = getattr(request.app.state, "sse_poll_interval_seconds", 1.5)

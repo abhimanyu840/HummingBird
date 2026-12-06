@@ -7,7 +7,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 
-from app.auth import AuthContext, get_current_tenant
+from app.auth import AuthContext
+from app.rbac import require_permission
 from app.storage import HostSummary, TelemetryStorage, get_telemetry_storage
 
 router = APIRouter(prefix="/api/v1/hosts", tags=["hosts"])
@@ -29,7 +30,7 @@ class HostsListResponse(BaseModel):
 @router.get("", response_model=HostsListResponse)
 async def list_hosts(
     window: Literal["15m", "1h", "6h", "24h"] = "1h",
-    auth: AuthContext = Depends(get_current_tenant),  # noqa: B008
+    auth: AuthContext = Depends(require_permission("hosts:read")),  # noqa: B008
     storage: TelemetryStorage = Depends(get_telemetry_storage),  # noqa: B008
 ) -> HostsListResponse:
     hosts = await storage.query_hosts(
