@@ -1,4 +1,11 @@
-import { apiFetch } from '@hummingbird/shell';
+import {
+  apiFetch,
+  fetchOverview,
+  type AgentFootprintSummary,
+  type OverviewResponse,
+} from '@hummingbird/shell';
+
+export { fetchOverview, type AgentFootprintSummary, type OverviewResponse };
 
 export type DataSourceKind = 'clickhouse' | 'postgres' | 'valkey' | 'seaweedfs';
 export type TlsMode = 'disable' | 'require' | 'verify-full';
@@ -144,24 +151,6 @@ export interface AiEngineUpsertInput {
   allow_private: boolean;
   pii_masking_enabled: boolean;
   rag_enabled: boolean;
-}
-
-export interface AgentFootprintSummary {
-  max_binary_mb: number;
-  max_rss_mb: number;
-  enrolled_agents: number;
-}
-
-export interface OverviewResponse {
-  tenant_id: string;
-  active_hosts: number;
-  agent_hosts: number;
-  agentless_hosts: number;
-  metrics_per_sec: number;
-  open_incidents: number;
-  alerts_total: number;
-  noise_reduction_ratio: number;
-  agent_footprint: AgentFootprintSummary;
 }
 
 export interface AuthConfig {
@@ -616,16 +605,6 @@ export async function upsertAiEngine(
   return apiFetch<AiEngineConfig>('/api/v1/connections/ai-engine', token, {
     method: 'PUT',
     body: JSON.stringify(input),
-    signal,
-  });
-}
-
-export async function fetchOverview(
-  token: string,
-  signal?: AbortSignal,
-): Promise<OverviewResponse> {
-  return apiFetch<OverviewResponse>('/api/v1/overview', token, {
-    method: 'GET',
     signal,
   });
 }

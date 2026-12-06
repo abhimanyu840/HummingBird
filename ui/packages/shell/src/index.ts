@@ -1,5 +1,14 @@
 export { apiFetch, ApiError } from './api/client';
 export {
+  fetchOverview,
+  type SubsystemStatus,
+  type DataSourceHealthItem,
+  type ConnectorHealthItem,
+  type AiEngineHealth,
+  type AgentFootprintSummary,
+  type OverviewResponse,
+} from './api/overviewApi';
+export {
   authSlice,
   DEFAULT_DEV_TOKEN,
   setToken,
