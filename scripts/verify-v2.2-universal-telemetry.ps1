@@ -65,8 +65,8 @@ $mappedPayload = @{
 $r2 = Invoke-RestMethod -Method Post -Uri "$GatewayHttpUrl/api/v1/ingest/json/hitachi-ops-push" -Headers $headers -Body $mappedPayload
 Write-Host ("  Profile-mapped push accepted={0} batches={1}" -f $r2.accepted, $r2.batches)
 
-Write-Host "[4/4] Waiting 2s and verifying via /api/v1/promql/query..."
+Write-Host "[4/4] Waiting 2s and verifying via /api/v1/query..."
 Start-Sleep -Seconds 2
-$q = Invoke-RestMethod -Method Get -Uri "$ApiBaseUrl/api/v1/promql/query?query=storage.hitachi.iops" -Headers @{ "Authorization" = "Bearer $BearerToken" }
+$q = Invoke-RestMethod -Method Get -Uri "$ApiBaseUrl/api/v1/query?query=storage.hitachi.iops" -Headers @{ "Authorization" = "Bearer $BearerToken" }
 Write-Host ("  PromQL query status={0}" -f $q.status)
 Write-Host "v2.2 E2E verification complete."
