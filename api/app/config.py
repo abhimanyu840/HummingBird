@@ -29,6 +29,7 @@ class Settings:
     oidc_audience: str = ""
     oidc_jwks_url: str = ""
     allow_private_sso_urls: bool = False
+    saml_enabled: bool = False
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -63,6 +64,10 @@ class Settings:
             oidc_jwks_url=os.environ.get("HUMMINGBIRD_OIDC_JWKS_URL", ""),
             allow_private_sso_urls=os.environ.get(
                 "HUMMINGBIRD_ALLOW_PRIVATE_SSO_URLS", "false"
+            ).lower()
+            in {"1", "true", "yes"},
+            saml_enabled=os.environ.get(
+                "HUMMINGBIRD_SAML_ENABLED", "false"
             ).lower()
             in {"1", "true", "yes"},
         )

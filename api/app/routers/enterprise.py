@@ -85,14 +85,6 @@ class EnterpriseStore(Protocol):
         self, tenant_id: UUID, fn: Callable[[Any], Awaitable[_T]]
     ) -> _T: ...
 
-    async def create_api_token(
-        self, tenant_id: UUID, actor_id: UUID | None, body: ApiTokenCreateRequest
-    ) -> dict[str, Any]: ...
-
-    async def list_api_tokens(self, tenant_id: UUID) -> list[dict[str, Any]]: ...
-
-    async def revoke_api_token(self, tenant_id: UUID, token_id: UUID) -> bool: ...
-
 
 class PostgresEnterpriseStore:
     """Postgres RLS-enforced store for audit_logs, sso_providers, and connector syncs."""
@@ -291,6 +283,11 @@ async def upsert_sso_provider(
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
     settings: Settings = Depends(get_settings),  # noqa: B008
 ) -> dict[str, Any]:
+    if body.protocol == "saml" and not settings.saml_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="SAML SSO is disabled (SEC-10a)",
+        )
     if body.jwks_url:
         try:
             body.jwks_url = validate_webhook_url(
@@ -320,6 +317,11 @@ async def exchange_saml_assertion(
     body: SamlExchangeRequest,
     saml_verifier: SamlVerifier | None = Depends(get_saml_verifier),  # noqa: B008
 ) -> dict[str, Any]:
+    if not get_settings().saml_enabled:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="SAML SSO is disabled (SEC-10a)",
+        )
     if saml_verifier is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
