@@ -14,6 +14,7 @@ export interface SetupChecklistCardProps {
   dataMode: DataMode;
   token: string | null;
   onDismiss: () => void;
+  defaultCollapsed?: boolean;
 }
 
 interface SecondaryCounts {
@@ -92,8 +93,28 @@ const styles = stylex.create({
   },
   headerActions: {
     display: 'flex',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: tokens.spaceSm,
+  },
+  chipBar: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spaceSm,
+  },
+  chipLeft: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: tokens.spaceSm,
+  },
+  chipLabel: {
+    fontSize: '13px',
+    fontWeight: 700,
+    color: tokens.textPrimary,
+    fontFamily: tokens.fontSans,
   },
   progressTrack: {
     width: '100%',
@@ -194,9 +215,11 @@ export function SetupChecklistCard({
   dataMode,
   token,
   onDismiss,
+  defaultCollapsed,
 }: SetupChecklistCardProps) {
   const { t, dictionary } = useI18n();
   const [liveCounts, setLiveCounts] = useState<SecondaryCounts>(EMPTY_COUNTS);
+  const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (dataMode === 'demo' || !token) {
@@ -248,7 +271,7 @@ export function SetupChecklistCard({
         'Install a lightweight monitor or connect a remote device.',
       href: '#/integrations?wizard=add-server',
       cta: stepDefs[0]?.cta ?? 'Add server',
-      done: overview.active_hosts > 0,
+      done: (overview.active_hosts ?? 0) > 0,
     },
     {
       id: stepDefs[1]?.id ?? 'first-alert',
@@ -287,7 +310,7 @@ export function SetupChecklistCard({
         'Sync inventory or incidents from ServiceNow, Dynatrace, or ManageEngine.',
       href: '#/integrations',
       cta: stepDefs[4]?.cta ?? 'Connect tool',
-      done: overview.connectors.length > 0,
+      done: (overview.connectors ?? []).length > 0,
     },
     {
       id: stepDefs[5]?.id ?? 'ai-explanations',
@@ -307,6 +330,50 @@ export function SetupChecklistCard({
 
   const completedCount = steps.filter((step) => step.done).length;
   const pct = Math.round((completedCount / steps.length) * 100);
+  const isCollapsed =
+    userExpanded !== null
+      ? !userExpanded
+      : (defaultCollapsed ?? completedCount >= 4);
+
+  if (isCollapsed) {
+    return (
+      <Card>
+        <section
+          aria-label={t('onboarding.checklist.title')}
+          data-testid="setup-checklist-chip"
+          {...stylex.props(styles.chipBar)}
+        >
+          <div {...stylex.props(styles.chipLeft)}>
+            <span {...stylex.props(styles.chipLabel)}>
+              {t('home.checklist.chipLabel', {
+                done: completedCount,
+                total: steps.length,
+              })}
+            </span>
+            <Badge tone={completedCount === steps.length ? 'ok' : 'neutral'}>
+              {t('onboarding.checklist.progressLabel', {
+                done: completedCount,
+                total: steps.length,
+              })}
+            </Badge>
+          </div>
+          <div {...stylex.props(styles.headerActions)}>
+            <Button
+              type="button"
+              variant="secondary"
+              aria-expanded={false}
+              onClick={() => setUserExpanded(true)}
+            >
+              {t('home.checklist.expandLabel')}
+            </Button>
+            <Button type="button" variant="secondary" onClick={onDismiss}>
+              {t('onboarding.checklist.dismissLabel')}
+            </Button>
+          </div>
+        </section>
+      </Card>
+    );
+  }
 
   return (
     <Card>
@@ -323,6 +390,14 @@ export function SetupChecklistCard({
                 total: steps.length,
               })}
             </Badge>
+            <Button
+              type="button"
+              variant="secondary"
+              aria-expanded={true}
+              onClick={() => setUserExpanded(false)}
+            >
+              {t('home.checklist.collapseLabel')}
+            </Button>
             <Button type="button" variant="secondary" onClick={onDismiss}>
               {t('onboarding.checklist.dismissLabel')}
             </Button>
