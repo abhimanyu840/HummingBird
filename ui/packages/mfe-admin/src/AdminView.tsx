@@ -1,13 +1,14 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
-  Badge,
   Button,
   Card,
   CardListSkeleton,
   EmptyState,
   Input,
+  KpiSparkCard,
   Select,
+  StatusPill,
   TableRegion,
 } from '@hummingbird/design-system';
 import { useAppDispatch, useAppSelector } from '@hummingbird/shell';
@@ -18,7 +19,10 @@ import {
   fetchSsoProviders,
   mergeEntities,
   splitEntityLink,
+  type AuditLogEntry,
+  type EntityMergeLink,
   type ResolutionCandidate,
+  type SsoProviderConfig,
 } from './adminApi';
 import {
   addSsoProvider,
@@ -38,9 +42,69 @@ const TABS: ReadonlyArray<{ id: AdminTab; label: string }> = [
   { id: 'sso', label: 'SSO Providers' },
 ];
 
+const DEMO_CANDIDATES: ResolutionCandidate[] = [
+  {
+    id: 'demo-cand-1',
+    source_entity_id: 'ent-dt-core-01',
+    target_entity_id: 'ent-ag-core-01',
+    source_name: 'prod-core-00001 (dynatrace)',
+    target_name: 'prod-core-00001 (agent)',
+    confidence: 0.78,
+    match_signals: ['hostname', 'ip_v4'],
+    status: 'pending',
+    created_at: '2026-12-06T00:02:00Z',
+  },
+];
+
+const DEMO_MERGE_LINKS: EntityMergeLink[] = [
+  {
+    id: 'demo-link-1',
+    canonical_entity_id: 'ent-sn-pay-01',
+    merged_entity_id: 'ent-me-pay-01',
+    source_system: 'servicenow',
+    confidence: 0.96,
+    match_signals: ['fqdn', 'serial_number'],
+    status: 'active',
+    resolved_by: 'auto',
+    created_at: '2026-12-05T23:40:00Z',
+  },
+];
+
+const DEMO_AUDIT_LOGS: AuditLogEntry[] = [
+  {
+    id: 'demo-aud-1',
+    actor_id: 'sre-lead@corp.local',
+    action: 'resolution.merge',
+    resource_type: 'entity_merge_link',
+    resource_id: 'demo-link-1',
+    created_at: '2026-12-05T23:40:00Z',
+  },
+  {
+    id: 'demo-aud-2',
+    actor_id: 'sec-admin@corp.local',
+    action: 'sso.create',
+    resource_type: 'sso_provider',
+    resource_id: 'demo-sso-1',
+    created_at: '2026-12-05T22:15:00Z',
+  },
+];
+
+const DEMO_SSO_PROVIDERS: SsoProviderConfig[] = [
+  {
+    id: 'demo-sso-1',
+    protocol: 'oidc',
+    name: 'Airgap Keycloak IdP',
+    issuer: 'https://sso.airgap.local/realms/hummingbird',
+    audience: 'hummingbird-console',
+    enabled: true,
+  },
+];
+
 export function AdminView() {
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
+  const dataMode = useAppSelector((s) => s.uiShell.dataMode);
+  const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
   const adminState = useAppSelector((s) => s.admin);
   const activeTab = adminState?.activeTab ?? 'resolution';
   const candidates = adminState?.candidates ?? [];
@@ -57,13 +121,35 @@ export function AdminView() {
   const [jwksUrl, setJwksUrl] = useState('');
   const [submittingSso, setSubmittingSso] = useState(false);
 
+  const prevDataModeRef = useRef(dataMode);
+  const epochRef = useRef(0);
+
   const loadTabData = useCallback(
     async (tab: AdminTab, signal?: AbortSignal) => {
+      if (dataMode === 'demo') {
+        epochRef.current += 1;
+        if (tab === 'resolution') {
+          dispatch(
+            setResolutionData({
+              candidates: DEMO_CANDIDATES,
+              mergeLinks: DEMO_MERGE_LINKS,
+            }),
+          );
+        } else if (tab === 'audit') {
+          dispatch(setAuditLogs(DEMO_AUDIT_LOGS));
+        } else {
+          dispatch(setSsoProviders(DEMO_SSO_PROVIDERS));
+        }
+        return;
+      }
+
+      epochRef.current += 1;
+      const currentEpoch = epochRef.current;
       dispatch(setAdminLoading(true));
       try {
         if (tab === 'resolution') {
           const data = await fetchResolutionCandidates(token, signal);
-          if (!signal?.aborted) {
+          if (!signal?.aborted && currentEpoch === epochRef.current) {
             dispatch(
               setResolutionData({
                 candidates: data.candidates,
@@ -73,33 +159,59 @@ export function AdminView() {
           }
         } else if (tab === 'audit') {
           const logs = await fetchAuditLogs(token, signal);
-          if (!signal?.aborted) {
+          if (!signal?.aborted && currentEpoch === epochRef.current) {
             dispatch(setAuditLogs(logs));
           }
         } else {
           const providers = await fetchSsoProviders(token, signal);
-          if (!signal?.aborted) {
+          if (!signal?.aborted && currentEpoch === epochRef.current) {
             dispatch(setSsoProviders(providers));
           }
         }
       } catch (err) {
-        if (!signal?.aborted) {
+        if (!signal?.aborted && currentEpoch === epochRef.current) {
           dispatch(setAdminError(err instanceof Error ? err.message : 'Failed to load admin data'));
         }
       }
     },
-    [dispatch, token],
+    [dataMode, dispatch, token],
   );
 
   useEffect(() => {
+    const prevMode = prevDataModeRef.current;
+    prevDataModeRef.current = dataMode;
+
+    if (dataMode !== 'demo' && prevMode === 'demo') {
+      dispatch(setResolutionData({ candidates: [], mergeLinks: [] }));
+      dispatch(setAuditLogs([]));
+      dispatch(setSsoProviders([]));
+    }
+
     const controller = new AbortController();
     void loadTabData(activeTab, controller.signal);
     return () => {
       controller.abort();
     };
-  }, [activeTab, loadTabData]);
+  }, [activeTab, activeTenantId, dataMode, dispatch, loadTabData]);
 
   const handleMerge = async (candidate: ResolutionCandidate) => {
+    if (dataMode === 'demo') {
+      const remaining = candidates.filter((c) => c.id !== candidate.id);
+      const nextLink: EntityMergeLink = {
+        id: `demo-link-${Date.now()}`,
+        canonical_entity_id: candidate.target_entity_id,
+        merged_entity_id: candidate.source_entity_id,
+        source_system: 'dynatrace',
+        confidence: candidate.confidence,
+        match_signals: candidate.match_signals,
+        status: 'active',
+        resolved_by: 'manual',
+        created_at: new Date().toISOString(),
+      };
+      dispatch(setResolutionData({ candidates: remaining, mergeLinks: [nextLink, ...mergeLinks] }));
+      return;
+    }
+
     try {
       await mergeEntities(
         {
@@ -116,6 +228,14 @@ export function AdminView() {
   };
 
   const handleSplit = async (linkId: string) => {
+    if (dataMode === 'demo') {
+      const nextLinks = mergeLinks.map((l) =>
+        l.id === linkId ? { ...l, status: 'split' as const } : l,
+      );
+      dispatch(setResolutionData({ candidates, mergeLinks: nextLinks }));
+      return;
+    }
+
     try {
       await splitEntityLink(linkId, token);
       await loadTabData('resolution');
@@ -129,6 +249,26 @@ export function AdminView() {
     if (!providerName.trim() || !issuer.trim()) {
       return;
     }
+
+    if (dataMode === 'demo') {
+      dispatch(
+        addSsoProvider({
+          id: `demo-sso-${Date.now()}`,
+          protocol,
+          name: providerName.trim(),
+          issuer: issuer.trim(),
+          audience: audience.trim(),
+          jwks_url: jwksUrl.trim() || undefined,
+          enabled: true,
+        }),
+      );
+      setProviderName('');
+      setIssuer('');
+      setAudience('');
+      setJwksUrl('');
+      return;
+    }
+
     setSubmittingSso(true);
     try {
       const created = await createSsoProvider(
@@ -155,9 +295,51 @@ export function AdminView() {
 
   return (
     <div {...stylex.props(adminStyles.stack)}>
+      <section aria-label="SLA & Capacity Reports" {...stylex.props(adminStyles.kpiStrip)}>
+        <KpiSparkCard
+          label="Fleet SLA Uptime"
+          value="99.98%"
+          delta="30d Target 99.95%"
+          deltaTone="ok"
+          icon="shield"
+          sparkline={[99.95, 99.96, 99.97, 99.98, 99.98]}
+          sparklineTone="ok"
+        />
+        <KpiSparkCard
+          label="Ingestion Headroom"
+          value="68%"
+          delta="340k / 500k mps"
+          deltaTone="ok"
+          sparkline={[58, 62, 65, 67, 68]}
+          sparklineTone="ok"
+        />
+        <KpiSparkCard
+          label="Storage Retention"
+          value="30d / 7d"
+          delta="ClickHouse + Hot"
+          deltaTone="neutral"
+          sparkline={[28, 29, 30, 30, 30]}
+        />
+        <KpiSparkCard
+          label="Entity Resolution Match"
+          value="94.2%"
+          delta="CMDB + Agent"
+          deltaTone="ok"
+          sparkline={[89, 91, 92.5, 93.8, 94.2]}
+          sparklineTone="ok"
+        />
+      </section>
+
       <Card>
         <div {...stylex.props(adminStyles.toolbar)}>
-          <h2 {...stylex.props(adminStyles.title)}>Admin & Governance</h2>
+          <div {...stylex.props(adminStyles.titleGroup)}>
+            <h2 {...stylex.props(adminStyles.title)}>Admin & Governance</h2>
+            <StatusPill
+              tone={dataMode === 'demo' ? 'info' : 'ok'}
+              label={dataMode === 'demo' ? 'Demo Governance' : 'Live Governance'}
+              pulse={dataMode !== 'demo'}
+            />
+          </div>
           <div role="tablist" aria-label="Admin sections" {...stylex.props(adminStyles.tabRow)}>
             {TABS.map((tab) => (
               <Button
@@ -206,8 +388,8 @@ export function AdminView() {
                     </p>
                   </div>
                   <div {...stylex.props(adminStyles.actions)}>
-                    <Badge tone="warn">confidence {cand.confidence.toFixed(2)}</Badge>
-                    <Badge tone="neutral">{cand.status}</Badge>
+                    <StatusPill tone="warn" label={`confidence ${cand.confidence.toFixed(2)}`} />
+                    <StatusPill tone="neutral" label={cand.status} />
                     {cand.status === 'pending' && (
                       <Button
                         type="button"
@@ -242,10 +424,12 @@ export function AdminView() {
                     </p>
                   </div>
                   <div {...stylex.props(adminStyles.actions)}>
-                    <Badge tone="ok">confidence {link.confidence.toFixed(2)}</Badge>
-                    <Badge tone={link.status === 'active' ? 'ok' : 'neutral'}>
-                      {link.status}
-                    </Badge>
+                    <StatusPill tone="ok" label={`confidence ${link.confidence.toFixed(2)}`} />
+                    <StatusPill
+                      tone={link.status === 'active' ? 'ok' : 'neutral'}
+                      label={link.status}
+                      pulse={link.status === 'active'}
+                    />
                     {link.status === 'active' && (
                       <Button
                         type="button"
@@ -373,10 +557,12 @@ export function AdminView() {
                     </p>
                   </div>
                   <div {...stylex.props(adminStyles.actions)}>
-                    <Badge tone="neutral">{prov.protocol.toUpperCase()}</Badge>
-                    <Badge tone={prov.enabled ? 'ok' : 'warn'}>
-                      {prov.enabled ? 'enabled' : 'disabled'}
-                    </Badge>
+                    <StatusPill tone="neutral" label={prov.protocol.toUpperCase()} />
+                    <StatusPill
+                      tone={prov.enabled ? 'ok' : 'warn'}
+                      label={prov.enabled ? 'enabled' : 'disabled'}
+                      pulse={prov.enabled}
+                    />
                   </div>
                 </div>
               </Card>

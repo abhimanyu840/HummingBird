@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
-  Badge,
   Button,
   Card,
   CardListSkeleton,
   EmptyState,
+  KpiSparkCard,
+  StatusPill,
 } from '@hummingbird/design-system';
 import { useAppDispatch, useAppSelector } from '@hummingbird/shell';
 import {
@@ -26,9 +27,38 @@ import { AiEvidenceDrawer } from './AiEvidenceDrawer';
 
 const FILTERS: ReadonlyArray<'all' | IncidentStatus> = ['all', 'open', 'acknowledged', 'resolved'];
 
+const DEMO_INCIDENTS: Incident[] = [
+  {
+    id: 'inc-demo-101',
+    title: 'Payment Gateway Latency Spike (p99 > 2.4s)',
+    severity: 'critical',
+    status: 'open',
+    host_id: 'prod-core-00001',
+    created_at: '2026-12-06T00:08:12Z',
+  },
+  {
+    id: 'inc-demo-102',
+    title: 'Kafka Consumer Lag on Telemetry Ingest Partition 4',
+    severity: 'warning',
+    status: 'acknowledged',
+    host_id: 'prod-core-00008',
+    created_at: '2026-12-05T23:54:00Z',
+  },
+  {
+    id: 'inc-demo-103',
+    title: 'SNMP Collector Timeout Recovered on Core Switch',
+    severity: 'info',
+    status: 'resolved',
+    host_id: 'prod-core-00014',
+    created_at: '2026-12-05T22:30:45Z',
+  },
+];
+
 export function IncidentListView() {
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
+  const dataMode = useAppSelector((s) => s.uiShell.dataMode);
+  const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
   const incState = useAppSelector((s) => s.incidents);
   const incidents = incState?.incidents ?? [];
   const statusFilter = incState?.statusFilter ?? 'all';
@@ -36,19 +66,36 @@ export function IncidentListView() {
   const error = incState?.error ?? null;
   const [drawerIncident, setDrawerIncident] = useState<Incident | null>(null);
 
+  const prevDataModeRef = useRef(dataMode);
+  const epochRef = useRef(0);
+
   useEffect(() => {
+    const prevMode = prevDataModeRef.current;
+    prevDataModeRef.current = dataMode;
+
+    if (dataMode === 'demo') {
+      epochRef.current += 1;
+      dispatch(setIncidents(DEMO_INCIDENTS));
+      return;
+    }
+
+    if (prevMode === 'demo') {
+      dispatch(setIncidents([]));
+    }
+
+    epochRef.current += 1;
+    const currentEpoch = epochRef.current;
     const controller = new AbortController();
-    let active = true;
 
     async function load() {
       dispatch(setIncidentsLoading(true));
       try {
         const items = await fetchIncidents(token, controller.signal);
-        if (active && !controller.signal.aborted) {
+        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
           dispatch(setIncidents(items));
         }
       } catch (err) {
-        if (active && !controller.signal.aborted) {
+        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
           dispatch(setIncidentsError(err instanceof Error ? err.message : 'Failed to load incidents'));
         }
       }
@@ -56,10 +103,9 @@ export function IncidentListView() {
 
     void load();
     return () => {
-      active = false;
       controller.abort();
     };
-  }, [dispatch, token]);
+  }, [dataMode, activeTenantId, dispatch, token]);
 
   const filtered = useMemo(() => {
     if (statusFilter === 'all') {
@@ -68,7 +114,26 @@ export function IncidentListView() {
     return incidents.filter((i) => i.status === statusFilter);
   }, [incidents, statusFilter]);
 
+  const kpis = useMemo(() => {
+    let open = 0;
+    let critical = 0;
+    let acknowledged = 0;
+    let resolved = 0;
+    for (const inc of incidents) {
+      if (inc.status === 'open') open += 1;
+      else if (inc.status === 'acknowledged') acknowledged += 1;
+      else if (inc.status === 'resolved') resolved += 1;
+      if (inc.severity === 'critical' && inc.status !== 'resolved') critical += 1;
+    }
+    return { open, critical, acknowledged, resolved };
+  }, [incidents]);
+
   const handleTransition = async (inc: Incident, next: IncidentStatus) => {
+    if (dataMode === 'demo') {
+      dispatch(patchIncident({ ...inc, status: next }));
+      return;
+    }
+
     try {
       const updated = await updateIncidentStatus(inc.id, next, token);
       dispatch(patchIncident(updated));
@@ -79,9 +144,51 @@ export function IncidentListView() {
 
   return (
     <div {...stylex.props(incidentsStyles.stack)}>
+      <div {...stylex.props(incidentsStyles.kpiStrip)}>
+        <KpiSparkCard
+          label="Open Incidents"
+          value={kpis.open}
+          delta={kpis.open > 0 ? 'Active Triage' : 'Clear'}
+          deltaTone={kpis.open > 0 ? 'crit' : 'ok'}
+          icon="incidents"
+          sparkline={[3, 2, 2, 1, kpis.open]}
+          sparklineTone={kpis.open > 0 ? 'crit' : 'ok'}
+        />
+        <KpiSparkCard
+          label="Critical"
+          value={kpis.critical}
+          delta={kpis.critical > 0 ? 'RCA Ready' : 'Nominal'}
+          deltaTone={kpis.critical > 0 ? 'crit' : 'ok'}
+          sparkline={[2, 2, 1, 1, kpis.critical]}
+          sparklineTone={kpis.critical > 0 ? 'crit' : 'ok'}
+        />
+        <KpiSparkCard
+          label="Acknowledged"
+          value={kpis.acknowledged}
+          deltaTone={kpis.acknowledged > 0 ? 'warn' : 'neutral'}
+          sparkline={[1, 2, 1, 1, kpis.acknowledged]}
+          sparklineTone="warn"
+        />
+        <KpiSparkCard
+          label="Resolved (24h)"
+          value={kpis.resolved}
+          delta="MTTR 11m"
+          deltaTone="ok"
+          sparkline={[4, 6, 8, 9, kpis.resolved]}
+          sparklineTone="ok"
+        />
+      </div>
+
       <Card>
         <div {...stylex.props(incidentsStyles.toolbar)}>
-          <h2 {...stylex.props(incidentsStyles.title)}>Incidents</h2>
+          <div {...stylex.props(incidentsStyles.titleGroup)}>
+            <h2 {...stylex.props(incidentsStyles.title)}>Incidents</h2>
+            <StatusPill
+              tone={dataMode === 'demo' ? 'info' : 'ok'}
+              label={dataMode === 'demo' ? 'Demo Correlation' : 'Live Correlation'}
+              pulse={dataMode !== 'demo'}
+            />
+          </div>
           <div role="group" aria-label="Incident status filter" {...stylex.props(incidentsStyles.filterRow)}>
             {FILTERS.map((f) => (
               <Button
@@ -113,7 +220,7 @@ export function IncidentListView() {
       ) : (
         filtered.map((inc) => {
           const sevTone =
-            inc.severity === 'critical' ? 'crit' : inc.severity === 'warning' ? 'warn' : 'ok';
+            inc.severity === 'critical' ? 'crit' : inc.severity === 'warning' ? 'warn' : 'info';
           const statusTone =
             inc.status === 'open' ? 'crit' : inc.status === 'acknowledged' ? 'warn' : 'ok';
           return (
@@ -126,8 +233,8 @@ export function IncidentListView() {
                   </p>
                 </div>
                 <div {...stylex.props(incidentsStyles.actions)}>
-                  <Badge tone={sevTone}>{inc.severity}</Badge>
-                  <Badge tone={statusTone}>{inc.status}</Badge>
+                  <StatusPill tone={sevTone} label={inc.severity} pulse={inc.severity === 'critical' && inc.status === 'open'} />
+                  <StatusPill tone={statusTone} label={inc.status} />
                   <Button type="button" onClick={() => setDrawerIncident(inc)}>
                     AI Evidence
                   </Button>

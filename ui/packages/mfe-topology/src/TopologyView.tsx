@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Badge,
@@ -17,7 +17,7 @@ import {
 } from '@hummingbird/shell';
 import { CmdbDiffTab } from './CmdbDiffTab';
 import { TopologyGraph } from './TopologyGraph';
-import { fetchCmdbDiff, fetchTopology } from './topologyApi';
+import { fetchCmdbDiff, fetchTopology, type CmdbDiffData, type TopologyGraphData } from './topologyApi';
 import {
   clearSelection,
   setActiveTab,
@@ -30,6 +30,87 @@ import {
   type TopologyLayoutName,
 } from './topologySlice';
 import { topologyStyles } from './topology.stylex';
+
+const DEMO_TOPOLOGY: TopologyGraphData = {
+  nodes: [
+    {
+      id: 'node-gw-01',
+      label: 'edge-gateway-01',
+      entity_type: 'gateway',
+      external_id: 'prod-core-00001',
+      severity: 'warning',
+      incident_count: 1,
+      attributes: { zone: 'us-east-1a', port: '9443' },
+    },
+    {
+      id: 'node-api-01',
+      label: 'checkout-api',
+      entity_type: 'service',
+      external_id: 'prod-core-00004',
+      severity: 'critical',
+      incident_count: 2,
+      attributes: { tier: 'critical', p99_ms: '2410' },
+    },
+    {
+      id: 'node-db-01',
+      label: 'pg-primary-01',
+      entity_type: 'database',
+      external_id: 'prod-core-00008',
+      severity: 'critical',
+      incident_count: 1,
+      attributes: { engine: 'PostgreSQL 19', connections: '200/200' },
+    },
+  ],
+  edges: [
+    {
+      id: 'edge-gw-api',
+      source: 'node-gw-01',
+      target: 'node-api-01',
+      relationship_type: 'routes_to',
+      label: 'routes_to',
+    },
+    {
+      id: 'edge-api-db',
+      source: 'node-api-01',
+      target: 'node-db-01',
+      relationship_type: 'depends_on',
+      label: 'depends_on',
+    },
+  ],
+  incidents: [
+    {
+      id: 'inc-demo-101',
+      title: 'Payment Gateway Latency Spike',
+      severity: 'critical',
+      status: 'open',
+      root_cause_entity_id: 'node-db-01',
+      alert_count: 12,
+    },
+  ],
+};
+
+const DEMO_CMDB_DIFF: CmdbDiffData = {
+  monitored_missing_from_cmdb: [
+    {
+      id: 'host-untracked-demo',
+      name: 'prod-ephemeral-042',
+      entity_type: 'host',
+      external_id: 'prod-ephemeral-042',
+      ip_address: '10.24.8.42',
+    },
+  ],
+  cmdb_unmonitored: [
+    {
+      id: 'ci-unmonitored-demo',
+      name: 'legacy-batch-09',
+      entity_type: 'cmdb_ci',
+      cmdb_sys_id: 'sn-ci-4410',
+      cmdb_class: 'cmdb_ci_linux_server',
+      fqdn: 'legacy-batch-09.corp.local',
+    },
+  ],
+  matched_count: 9998,
+};
 
 function severityTone(severity?: string): 'ok' | 'warn' | 'crit' | 'neutral' {
   if (severity === 'critical') {
@@ -47,6 +128,8 @@ function severityTone(severity?: string): 'ok' | 'warn' | 'crit' | 'neutral' {
 export function TopologyView() {
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
+  const dataMode = useAppSelector((s) => s.uiShell.dataMode);
+  const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
   const themeMode = useAppSelector((s) => s.uiShell.themeMode);
   const systemTheme = useAppSelector((s) => s.uiShell.systemTheme);
   const resolvedTheme = resolveTheme(themeMode, systemTheme);
@@ -65,9 +148,35 @@ export function TopologyView() {
   const loading = topologyState?.loading ?? true;
   const error = topologyState?.error ?? null;
 
+  const prevDataModeRef = useRef(dataMode);
+  const epochRef = useRef(0);
+
   useEffect(() => {
+    const prevMode = prevDataModeRef.current;
+    prevDataModeRef.current = dataMode;
+
+    if (dataMode === 'demo') {
+      epochRef.current += 1;
+      dispatch(setTopologyData({ topology: DEMO_TOPOLOGY, cmdbDiff: DEMO_CMDB_DIFF }));
+      return;
+    }
+
+    if (prevMode === 'demo') {
+      dispatch(
+        setTopologyData({
+          topology: { nodes: [], edges: [], incidents: [] },
+          cmdbDiff: {
+            monitored_missing_from_cmdb: [],
+            cmdb_unmonitored: [],
+            matched_count: 0,
+          },
+        }),
+      );
+    }
+
+    epochRef.current += 1;
+    const currentEpoch = epochRef.current;
     const controller = new AbortController();
-    let active = true;
 
     async function load() {
       dispatch(setTopologyLoading(true));
@@ -76,11 +185,11 @@ export function TopologyView() {
           fetchTopology(token, controller.signal),
           fetchCmdbDiff(token, controller.signal),
         ]);
-        if (active && !controller.signal.aborted) {
+        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
           dispatch(setTopologyData({ topology: graphData, cmdbDiff: diffData }));
         }
       } catch (err) {
-        if (active && !controller.signal.aborted) {
+        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
           dispatch(
             setTopologyError(err instanceof Error ? err.message : 'Failed to load topology'),
           );
@@ -90,10 +199,9 @@ export function TopologyView() {
 
     void load();
     return () => {
-      active = false;
       controller.abort();
     };
-  }, [dispatch, token]);
+  }, [dataMode, activeTenantId, dispatch, token]);
 
   const selectedNode = useMemo(
     () => topology.nodes.find((n) => n.id === selectedNodeId) ?? null,
