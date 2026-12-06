@@ -188,9 +188,10 @@ test.describe('Phase U0 Truth Parity (U0-13)', () => {
     await expect(
       page.getByText(/Workspace: default · 5 active hosts \(5 agent \/ 0 remote monitoring/i),
     ).toBeVisible();
-    await expect(page.getByLabel('Active Hosts')).toContainText('5');
-    await expect(page.getByLabel('Ingestion Rate')).toContainText('125');
-    await expect(page.getByLabel('Open Incidents')).toContainText('2');
+    await expect(page.getByLabel('Servers & devices', { exact: true })).toContainText('3 / 5');
+    await expect(page.getByLabel('Open problems', { exact: true })).toContainText('2');
+    await expect(page.getByLabel('Alerts firing', { exact: true })).toContainText('3');
+    await expect(page.getByLabel('Data flowing', { exact: true })).toContainText('Yes');
 
     // Sidebar badges must reflect real counts (2 open incidents, 3 firing rules; never 3 / 12)
     const incidentsBadge = page.getByTestId('nav-badge-incidents');
@@ -214,21 +215,23 @@ test.describe('Phase U0 Truth Parity (U0-13)', () => {
       fullPage: true,
     });
 
+    const nav = page.getByRole('navigation', { name: 'Primary sections' });
+
     // Navigate to Servers & Devices (#/servers)
-    await page.getByRole('link', { name: 'Servers & Devices' }).click();
-    await expect(page.getByText('truth-host-01')).toBeVisible();
+    await nav.getByRole('link', { name: 'Servers & Devices' }).click();
+    await expect(page.getByText('truth-host-01', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Total Hosts')).toContainText('5');
     await expect(page.getByLabel('Online')).toContainText('3');
     await expect(page.getByLabel('Degraded / Offline')).toContainText('2');
     await expect(page.getByLabel('Ingestion Rate')).toContainText('125.0/s');
 
     // Navigate to Problems (#/problems)
-    await page.getByRole('link', { name: /Problems/ }).click();
+    await nav.getByRole('link', { name: /Problems/ }).click();
     await expect(page.getByText('Truth Incident 01: High CPU on truth-host-01')).toBeVisible();
     await expect(page.getByText('Truth Incident 02: Stale heartbeat on truth-host-04')).toBeVisible();
 
     // Navigate to Alert Rules (#/alert-rules)
-    await page.getByRole('link', { name: /Alert Rules/ }).click();
+    await nav.getByRole('link', { name: /Alert Rules/ }).click();
     await expect(page.getByText('Truth Alert Rule 1')).toBeVisible();
     await expect(page.getByText('Truth Alert Rule 7')).toBeVisible();
   });

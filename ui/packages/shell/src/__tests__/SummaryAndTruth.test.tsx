@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { Provider } from 'react-redux';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -192,19 +192,30 @@ describe('SummaryAndTruth — summarySlice parity, Demo/Live isolation & 6 UI st
     let resolveOverview!: (res: Response) => void;
     vi.stubGlobal(
       'fetch',
-      vi.fn(
-        () =>
-          new Promise<Response>((resolve) => {
+      vi.fn((input: RequestInfo | URL) => {
+        if (String(input) === '/api/v1/overview') {
+          return new Promise<Response>((resolve) => {
             resolveOverview = resolve;
+          });
+        }
+        return Promise.resolve(
+          jsonResponse({
+            incidents: [],
+            hosts: [],
+            tokens: [],
+            logs: [],
+            rules: [],
+            webhooks: [],
           }),
-      ),
+        );
+      }),
     );
 
     const store = createAppStore();
     store.dispatch(setToken('live-token'));
     store.dispatch(setDataMode('live'));
 
-    const { container, unmount } = render(
+    const { container, rerender, unmount } = render(
       <Provider store={store}>
         <OverviewView />
       </Provider>,
@@ -217,8 +228,11 @@ describe('SummaryAndTruth — summarySlice parity, Demo/Live isolation & 6 UI st
     await act(async () => {
       resolveOverview(jsonResponse(makeOverview()));
     });
+    expect(await screen.findByText('3 / 5')).toBeInTheDocument();
+    expect(screen.getByText('Yes')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Per-source breakdown' }));
     expect(await screen.findByText('ClickHouse Live')).toBeInTheDocument();
-    expect(screen.getByText('Updated 0s ago')).toBeInTheDocument();
+    expect(screen.getAllByText('Updated 0s ago').length).toBeGreaterThanOrEqual(1);
     expect(container.querySelector('[data-tone="neutral"]')).toBeInTheDocument();
 
     // 3. Stale state (> 30s without refresh -> amber warn)
@@ -226,7 +240,12 @@ describe('SummaryAndTruth — summarySlice parity, Demo/Live isolation & 6 UI st
       vi.advanceTimersByTime(65_000);
       store.dispatch(setThemeMode('light'));
     });
-    expect(screen.getByText('Updated 1m ago')).toBeInTheDocument();
+    rerender(
+      <Provider store={store}>
+        <OverviewView />
+      </Provider>,
+    );
+    expect(screen.getAllByText('Updated 1m ago').length).toBeGreaterThanOrEqual(1);
     expect(container.querySelector('[data-tone="warn"]')).toBeInTheDocument();
     unmount();
 

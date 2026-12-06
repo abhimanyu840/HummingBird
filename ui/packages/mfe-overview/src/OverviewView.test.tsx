@@ -74,12 +74,25 @@ beforeEach(() => {
 describe('OverviewView', () => {
   it('calls GET /api/v1/overview with Bearer auth, renders skeleton first, then executive KPIs and subsystem panels', async () => {
     let resolveFetch!: (res: Response) => void;
-    const fetchMock = vi.fn(
-      () =>
-        new Promise<Response>((resolve) => {
+    let callCount = 0;
+    const fetchMock = vi.fn(() => {
+      callCount += 1;
+      if (callCount === 1) {
+        return new Promise<Response>((resolve) => {
           resolveFetch = resolve;
+        });
+      }
+      return Promise.resolve(
+        jsonResponse({
+          incidents: [],
+          hosts: [],
+          tokens: [],
+          logs: [],
+          rules: [],
+          webhooks: [],
         }),
-    );
+      );
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     const store = createAppStore();
@@ -107,20 +120,20 @@ describe('OverviewView', () => {
       expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
     });
 
-    expect(screen.getByText('Active Hosts')).toBeInTheDocument();
-    expect(screen.getByText('640')).toBeInTheDocument();
-    expect(screen.getByText('Ingestion Rate')).toBeInTheDocument();
-    expect(screen.getByText('22,500')).toBeInTheDocument();
-    expect(screen.getByText('Open Incidents')).toBeInTheDocument();
-    expect(screen.getByText('Noise Reduction')).toBeInTheDocument();
-    expect(screen.getByText('91%')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Servers & devices: 635 of 640 online/i })).toHaveTextContent('635 / 640');
+    expect(screen.getByRole('link', { name: /Open problems: 2/i })).toHaveTextContent('2');
+    expect(screen.getByRole('link', { name: /Alerts firing: 5/i })).toHaveTextContent('5');
+    expect(screen.getByRole('link', { name: /Data flowing: Yes/i })).toHaveTextContent('Yes');
+    expect(screen.getByTestId('compact-fleet-map')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Per-source breakdown' }));
     expect(screen.getByText('ClickHouse Primary')).toBeInTheDocument();
     expect(screen.getByText('ServiceNow <script>alert(1)</script>')).toBeInTheDocument();
     expect(screen.queryByText(/All systems operational/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/10,000\+/)).not.toBeInTheDocument();
   });
 
-  it('renders deterministic Pitch Demo KPIs and clusters in demo mode with zero fetch calls', async () => {
+  it('renders deterministic Pitch Demo KPIs and U4 Home sections in demo mode with zero fetch calls', async () => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
@@ -139,13 +152,15 @@ describe('OverviewView', () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(screen.getByText('Pitch Demo')).toBeInTheDocument();
-    expect(screen.getByText('1,248')).toBeInTheDocument();
-    expect(screen.getByText('48,620')).toBeInTheDocument();
-    expect(screen.getByText('94%')).toBeInTheDocument();
-    expect(await screen.findByText('prod-us-east-01', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.getByText('1,239 / 1,248')).toBeInTheDocument();
+    expect(screen.getByText('Yes')).toBeInTheDocument();
+    expect(screen.getByTestId('needs-attention-card')).toBeInTheDocument();
+    expect(screen.getByTestId('recent-changes-card')).toBeInTheDocument();
+    expect(screen.getByTestId('data-freshness-card')).toBeInTheDocument();
+    expect(screen.getByTestId('compact-fleet-map')).toBeInTheDocument();
   });
 
-  it('gracefully falls back to 2D Canvas/Summary in jsdom without console.error', async () => {
+  it('renders CompactFleetMap 2D summary without console.error and supports one-click Acknowledge in demo mode', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const store = createAppStore();
     store.dispatch(setDataMode('demo'));
@@ -157,34 +172,23 @@ describe('OverviewView', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByTestId('fleet-twin-2d-fallback')).toBeInTheDocument();
+      expect(screen.getByTestId('compact-fleet-map')).toBeInTheDocument();
     });
 
-    expect(screen.getByText('2D Fallback · WebGL unavailable')).toBeInTheDocument();
-    expect(screen.getByText('core-payments-02')).toBeInTheDocument();
+    expect(screen.getByText('1,248 total')).toBeInTheDocument();
+    expect(screen.queryByText(/Fleet Cluster Twin/i)).not.toBeInTheDocument();
+
+    const ackButtons = screen.getAllByRole('button', { name: 'Acknowledge' });
+    expect(ackButtons.length).toBeGreaterThan(0);
+    fireEvent.click(ackButtons[0]!);
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Acknowledge' })).toHaveLength(
+        ackButtons.length - 1,
+      );
+    });
+
     expect(errorSpy).not.toHaveBeenCalled();
     errorSpy.mockRestore();
-  });
-
-  it('opens the XSS-safe Drawer inspector when a cluster tile is clicked', async () => {
-    const store = createAppStore();
-    store.dispatch(setDataMode('demo'));
-
-    render(
-      <Provider store={store}>
-        <OverviewView />
-      </Provider>,
-    );
-
-    const clusterButton = await screen.findByRole('button', { name: /prod-us-east-01/i });
-    fireEvent.click(clusterButton);
-
-    await waitFor(() => {
-      expect(screen.getByText('Region: us-east-1')).toBeInTheDocument();
-    });
-
-    expect(screen.getByText('14,200')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'View Servers & Devices' })).toBeInTheDocument();
   });
 
   it('dispatches setWallboardActive(true) when Wallboard is clicked', async () => {
@@ -250,6 +254,10 @@ describe('OverviewView', () => {
         <OverviewView />
       </Provider>,
     );
+
+    expect(await screen.findByTestId('setup-checklist-chip')).toBeInTheDocument();
+    expect(screen.getByText('Setup 6/6')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand checklist' }));
 
     expect(await screen.findByText('Workspace setup checklist')).toBeInTheDocument();
     expect(screen.getByText('Add your first server')).toBeInTheDocument();

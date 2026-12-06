@@ -158,14 +158,16 @@ test.describe('Phase 23 First-Run Experience & Onboarding', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto('/#/home');
 
-    // Admin sees 6-step SetupChecklistCard
-    await expect(page.getByText('Workspace setup checklist')).toBeVisible();
-    await expect(page.getByText('Add your first server')).toBeVisible();
-    await expect(page.getByText('Create your first alert rule')).toBeVisible();
-    await expect(page.getByText('Add a notification channel')).toBeVisible();
-    await expect(page.getByText('Invite a teammate')).toBeVisible();
-    await expect(page.getByText('Connect an existing tool (optional)')).toBeVisible();
-    await expect(page.getByText('Turn on AI explanations (optional)')).toBeVisible();
+    // Admin sees EmptyWorkspaceHero + expanded 6-step SetupChecklistCard (0/6 complete)
+    await expect(page.getByTestId('empty-workspace-hero')).toBeVisible();
+    const checklist = page.getByRole('region', { name: 'Workspace setup checklist' });
+    await expect(checklist).toBeVisible();
+    await expect(checklist.getByText('Add your first server')).toBeVisible();
+    await expect(checklist.getByText('Create your first alert rule')).toBeVisible();
+    await expect(checklist.getByText('Add a notification channel')).toBeVisible();
+    await expect(checklist.getByText('Invite a teammate')).toBeVisible();
+    await expect(checklist.getByText('Connect an existing tool (optional)')).toBeVisible();
+    await expect(checklist.getByText('Turn on AI explanations (optional)')).toBeVisible();
 
     // Sign out (sets role to viewer), sign back in with token, and verify viewer Home
     await page.getByRole('button', { name: 'Workspace authentication menu' }).click();
