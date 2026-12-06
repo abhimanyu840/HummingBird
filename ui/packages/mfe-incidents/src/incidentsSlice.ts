@@ -1,10 +1,60 @@
 import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit';
 import { rootReducer, type SerializedApiError } from '@hummingbird/shell';
-import type { Incident, IncidentStatus } from './incidentsApi';
+import type {
+  Incident,
+  IncidentSeverity,
+  IncidentStatus,
+  IncidentsSummary,
+  SavedProblemView,
+} from './incidentsApi';
+
+const SAVED_VIEWS_STORAGE_KEY = 'hb.problems.savedViews.v1';
+
+function loadSavedViews(): SavedProblemView[] {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return [];
+    }
+    const raw = localStorage.getItem(SAVED_VIEWS_STORAGE_KEY);
+    if (!raw) {
+      return [];
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter(
+      (item): item is SavedProblemView =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as SavedProblemView).id === 'string' &&
+        typeof (item as SavedProblemView).name === 'string',
+    );
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedViews(views: SavedProblemView[]): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SAVED_VIEWS_STORAGE_KEY, JSON.stringify(views));
+    }
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
 
 export interface IncidentsState {
   incidents: Incident[];
+  summary: IncidentsSummary | null;
+  selectedIds: string[];
   statusFilter: 'all' | IncidentStatus;
+  severityFilter: 'all' | IncidentSeverity;
+  ownerFilter: string;
+  searchQuery: string;
+  savedViews: SavedProblemView[];
+  activeViewId: string | null;
   loading: boolean;
   error: SerializedApiError | string | null;
   lastFetchedAt: number | null;
@@ -12,7 +62,14 @@ export interface IncidentsState {
 
 const initialState: IncidentsState = {
   incidents: [],
+  summary: null,
+  selectedIds: [],
   statusFilter: 'all',
+  severityFilter: 'all',
+  ownerFilter: '',
+  searchQuery: '',
+  savedViews: loadSavedViews(),
+  activeViewId: null,
   loading: true,
   error: null,
   lastFetchedAt: null,
@@ -31,14 +88,76 @@ export const incidentsSlice = createSlice({
       state.error = null;
       state.lastFetchedAt = Date.now();
     },
+    setIncidentsSummary(state, action: PayloadAction<IncidentsSummary | null>) {
+      state.summary = action.payload;
+    },
     patchIncident(state, action: PayloadAction<Incident>) {
       const idx = state.incidents.findIndex((i) => i.id === action.payload.id);
       if (idx >= 0) {
         state.incidents[idx] = action.payload;
       }
     },
+    toggleSelectIncident(state, action: PayloadAction<string>) {
+      const id = action.payload;
+      if (state.selectedIds.includes(id)) {
+        state.selectedIds = state.selectedIds.filter((item) => item !== id);
+      } else {
+        state.selectedIds.push(id);
+      }
+    },
+    setSelectedIncidents(state, action: PayloadAction<string[]>) {
+      state.selectedIds = action.payload;
+    },
     setStatusFilter(state, action: PayloadAction<'all' | IncidentStatus>) {
       state.statusFilter = action.payload;
+      state.activeViewId = null;
+    },
+    setSeverityFilter(state, action: PayloadAction<'all' | IncidentSeverity>) {
+      state.severityFilter = action.payload;
+      state.activeViewId = null;
+    },
+    setOwnerFilter(state, action: PayloadAction<string>) {
+      state.ownerFilter = action.payload;
+      state.activeViewId = null;
+    },
+    setSearchQuery(state, action: PayloadAction<string>) {
+      state.searchQuery = action.payload;
+      state.activeViewId = null;
+    },
+    saveProblemView(state, action: PayloadAction<{ name: string }>) {
+      const trimmed = action.payload.name.trim();
+      if (!trimmed) {
+        return;
+      }
+      const view: SavedProblemView = {
+        id: `view-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: trimmed,
+        statusFilter: state.statusFilter,
+        severityFilter: state.severityFilter,
+        ownerFilter: state.ownerFilter,
+        searchQuery: state.searchQuery,
+      };
+      state.savedViews.push(view);
+      state.activeViewId = view.id;
+      persistSavedViews(state.savedViews);
+    },
+    deleteProblemView(state, action: PayloadAction<string>) {
+      state.savedViews = state.savedViews.filter((v) => v.id !== action.payload);
+      if (state.activeViewId === action.payload) {
+        state.activeViewId = null;
+      }
+      persistSavedViews(state.savedViews);
+    },
+    applySavedView(state, action: PayloadAction<string>) {
+      const view = state.savedViews.find((v) => v.id === action.payload);
+      if (!view) {
+        return;
+      }
+      state.statusFilter = view.statusFilter;
+      state.severityFilter = view.severityFilter;
+      state.ownerFilter = view.ownerFilter;
+      state.searchQuery = view.searchQuery;
+      state.activeViewId = view.id;
     },
     setIncidentsError(state, action: PayloadAction<SerializedApiError | string | null>) {
       state.error = action.payload;
@@ -55,7 +174,16 @@ export const injectedIncidentsReducer = incidentsSlice.injectInto(rootReducer);
 export const {
   setIncidentsLoading,
   setIncidents,
+  setIncidentsSummary,
   patchIncident,
+  toggleSelectIncident,
+  setSelectedIncidents,
   setStatusFilter,
+  setSeverityFilter,
+  setOwnerFilter,
+  setSearchQuery,
+  saveProblemView,
+  deleteProblemView,
+  applySavedView,
   setIncidentsError,
 } = incidentsSlice.actions;

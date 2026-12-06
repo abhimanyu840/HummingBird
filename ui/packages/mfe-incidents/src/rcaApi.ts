@@ -35,6 +35,23 @@ export interface RcaResultDto {
   created_at?: string;
 }
 
+export interface RcaFeedbackPayload {
+  rca_result_id?: string;
+  evidence_id?: string;
+  verdict: 'wrong' | 'helpful';
+  reason?: string;
+}
+
+export interface RcaFeedbackResponse {
+  id: string;
+  incident_id: string;
+  rca_result_id?: string | null;
+  evidence_id?: string;
+  verdict: 'wrong' | 'helpful';
+  reason?: string;
+  created_at: string;
+}
+
 export async function fetchIncidentRca(
   incidentId: string,
   token: string,
@@ -66,6 +83,21 @@ export async function runIncidentRca(
     token,
     {
       method: 'POST',
+    },
+  );
+}
+
+export async function submitRcaFeedback(
+  incidentId: string,
+  payload: RcaFeedbackPayload,
+  token: string,
+): Promise<RcaFeedbackResponse> {
+  return apiFetch<RcaFeedbackResponse>(
+    `/api/v1/incidents/${encodeURIComponent(incidentId)}/rca/feedback`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
     },
   );
 }
