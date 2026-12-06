@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -6,6 +7,8 @@ import {
   useState,
   type KeyboardEvent,
   type ReactNode,
+  type RefObject,
+  type UIEventHandler,
 } from 'react';
 import {
   flexRender,
@@ -87,6 +90,8 @@ export interface DataTableProps<TData> {
   rowSelection?: Record<string, boolean>;
   onRowSelectionChange?: (next: Record<string, boolean>) => void;
   toolbarExtras?: ReactNode;
+  onScroll?: UIEventHandler<HTMLDivElement>;
+  scrollContainerRef?: RefObject<HTMLDivElement | null>;
 }
 
 const styles = stylex.create({
@@ -295,8 +300,19 @@ function DataTableInner<TData>({
   rowSelection: rowSelectionProp,
   onRowSelectionChange: onRowSelectionChangeProp,
   toolbarExtras,
+  onScroll,
+  scrollContainerRef,
 }: DataTableProps<TData>) {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const setScrollContainerRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      scrollRef.current = node;
+      if (scrollContainerRef) {
+        scrollContainerRef.current = node;
+      }
+    },
+    [scrollContainerRef],
+  );
   const sentinelRef = useRef<HTMLDivElement>(null);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [internalColumnVisibility, setInternalColumnVisibility] = useState<VisibilityState>({});
@@ -536,7 +552,8 @@ function DataTableInner<TData>({
       ) : null}
 
       <div
-        ref={scrollRef}
+        ref={setScrollContainerRef}
+        onScroll={onScroll}
         tabIndex={0}
         role="region"
         aria-label={label}

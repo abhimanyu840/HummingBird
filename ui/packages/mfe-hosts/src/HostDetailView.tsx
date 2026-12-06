@@ -322,6 +322,10 @@ export function HostDetailView() {
 
   const drillTo = (route: 'metrics' | 'logs') => {
     dispatch(navigateToHost({ hostId, route }));
+    if (route === 'logs') {
+      void navigate(`/logs?host=${encodeURIComponent(hostId)}`);
+      return;
+    }
     void navigate(`/${route}`);
   };
 
