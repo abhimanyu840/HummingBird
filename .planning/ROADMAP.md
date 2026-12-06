@@ -74,7 +74,7 @@
     - [x] `26-03-PLAN.md` — `mfe-hosts` API/Slice, `HostDetailView` (`#/servers/:hostId`), and Inventory Modals (Wave 2)
     - [x] `26-04-PLAN.md` — `HostInventoryView` (`U5-01..U5-10`) Refactor & `AppRouter` `/servers/:hostId` Route (Wave 3)
     - [x] `26-05-PLAN.md` — Unit Tests, Playwright E2E/Truth/Visual Specs & Full Verification (Wave 4)
-- [ ] **Phase 27 (U6): Metrics (replaces Performance)** (`U6-01..U6-10`)
+- [x] **Phase 27 (U6): Metrics (replaces Performance)** (`U6-01..U6-10`) — completed 2026-12-07 (6/6 plans, verified `passed`) — Friendly metric picker, multi-target picker, time presets/compare/auto-refresh, plain aggregations & p95, ECharts thresholds/zoom/brush/markers/PNG, auto live-vs-history, chart actions, Advanced query PromQL Studio, sortable Table view, starter views
 - [ ] **Phase 28 (U7): Logs** (`U7-01..U7-09`)
 - [ ] **Phase 29 (U8): Alert Rules (replaces Alert Policies)** (`U8-01..U8-10`)
 - [ ] **Phase 30 (U9): Problems (replaces Problems & RCA)** (`U9-01..U9-10`)

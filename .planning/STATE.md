@@ -29,10 +29,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 ## Current Position
 
-Phase: 26 (U5: Servers & Devices) — COMPLETE (`passed` 10/10 requirements, 5/5 plans; `[HUMAN REVIEW]` pending on `26-01` agent update; next: Phase 27 / U6)
-Plan: 5 of 5 complete (`26-01` through `26-05` + `26-VERIFICATION.md`)
-Status: Phase 26 (U5) shipped (pending `[HUMAN REVIEW]` sign-off on `POST /api/v1/connections/agents/{host_id}/update`); ready for `/gsd-plan-phase 27` (U6: Metrics)
-Last activity: 2026-12-06 — Completed Phase 26 (U5) Servers & Devices across Postgres/ClickHouse/FastAPI, Design System, Shell, and `mfe-hosts` (including `U5-07` alert suppression)
+Phase: 27 (U6: Metrics) — COMPLETE (`passed` 10/10 requirements, 6/6 plans; next: Phase 28 / U7)
+Plan: 6 of 6 complete (`27-01` through `27-06` + `27-VERIFICATION.md`)
+Status: Phase 27 (U6) shipped; ready for `/gsd-plan-phase 28` (U7: Logs)
+Last activity: 2026-12-07 — Completed Phase 27 (U6) Metrics across PromQL p95 backend, metricCatalog, ECharts/Table, and MetricsView
 
 ## Performance Metrics
 
