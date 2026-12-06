@@ -17,7 +17,9 @@ import {
   type StatusPillTone,
 } from '@hummingbird/design-system';
 import {
+  dismissChecklist,
   fetchOverview,
+  openHelpDrawer,
   resolveTheme,
   serializeApiError,
   setRoute,
@@ -32,6 +34,8 @@ import {
   type SerializedApiError,
   type SubsystemStatus,
 } from '@hummingbird/shell';
+import { SetupChecklistCard } from './components/SetupChecklistCard';
+import { WelcomeCard } from './components/WelcomeCard';
 import { overviewStyles } from './overview.stylex';
 import {
   DEMO_OVERVIEW,
@@ -54,10 +58,13 @@ export function OverviewView() {
   const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
+  const role = useAppSelector((s) => s.auth.role);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
   const themeMode = useAppSelector((s) => s.uiShell.themeMode);
   const systemTheme = useAppSelector((s) => s.uiShell.systemTheme);
+  const welcomeDismissed = useAppSelector((s) => s.uiShell.welcomeDismissed);
+  const checklistDismissed = useAppSelector((s) => s.uiShell.checklistDismissed);
   const resolvedTheme = resolveTheme(themeMode, systemTheme);
 
   const fleetSummary = useFleetSummary();
@@ -161,6 +168,8 @@ export function OverviewView() {
             </Button>
           }
           helpTo="/help/scope"
+          inContextHelpLabel={t('inContextHelp.quickHelpLabel')}
+          onInContextHelpClick={() => dispatch(openHelpDrawer('home'))}
         />
         <ErrorPanel error={error} onRetry={() => void reload()} context={t('nav.home')} />
       </div>
@@ -191,6 +200,22 @@ export function OverviewView() {
   const alertsTotal =
     alertSummary.lastFetchedAt !== null ? alertSummary.totalEvents : data.alerts_total;
   const noisePct = Math.round(data.noise_reduction_ratio * 100);
+  const onlineHosts =
+    fleetSummary.lastFetchedAt !== null
+      ? fleetSummary.onlineHosts
+      : (data.online_hosts ?? activeHosts);
+  const staleHosts =
+    fleetSummary.lastFetchedAt !== null ? fleetSummary.staleHosts : (data.stale_hosts ?? 0);
+  const offlineHosts =
+    fleetSummary.lastFetchedAt !== null
+      ? fleetSummary.offlineHosts
+      : (data.offline_hosts ?? 0);
+  const attentionHosts = staleHosts + offlineHosts;
+  const firingRules =
+    alertSummary.lastFetchedAt !== null
+      ? alertSummary.firingCount
+      : (data.firing_rules ?? 0);
+  const normalizedRole = role.toLowerCase();
 
   return (
     <div {...stylex.props(overviewStyles.stack)}>
@@ -210,11 +235,116 @@ export function OverviewView() {
           </Button>
         }
         helpTo="/help/scope"
+        inContextHelpLabel={t('inContextHelp.quickHelpLabel')}
+        onInContextHelpClick={() => dispatch(openHelpDrawer('home'))}
       />
 
       {error && (
         <ErrorPanel error={error} onRetry={() => void reload()} context={t('nav.home')} />
       )}
+
+      {!welcomeDismissed && <WelcomeCard />}
+
+      {overview !== null && !loading && normalizedRole === 'admin' && !checklistDismissed && (
+        <SetupChecklistCard
+          overview={data}
+          dataMode={dataMode}
+          token={token}
+          onDismiss={() => dispatch(dismissChecklist())}
+        />
+      )}
+
+      {overview !== null && !loading && normalizedRole === 'operator' && (
+        <Card>
+          <section
+            aria-label="Needs Attention"
+            data-testid="role-focus-operator"
+            {...stylex.props(overviewStyles.panelBody)}
+          >
+            <div {...stylex.props(overviewStyles.twinHeader)}>
+              <div {...stylex.props(overviewStyles.titleGroup)}>
+                <h3 {...stylex.props(overviewStyles.sectionTitle)}>Needs Attention</h3>
+                <p {...stylex.props(overviewStyles.subtitle)}>
+                  {t('onboarding.roles.operatorHeading')}
+                </p>
+              </div>
+              <Badge tone={openIncidents > 0 || firingRules > 0 ? 'warn' : 'ok'}>
+                {openIncidents + firingRules} active
+              </Badge>
+            </div>
+            <div {...stylex.props(overviewStyles.summaryRow)}>
+              <div {...stylex.props(overviewStyles.summaryLabel)}>
+                Open problems: {openIncidents}
+              </div>
+              <a href="#/problems" {...stylex.props(overviewStyles.subtitle)}>
+                View Problems
+              </a>
+            </div>
+            <div {...stylex.props(overviewStyles.summaryRow)}>
+              <div {...stylex.props(overviewStyles.summaryLabel)}>
+                Firing alert rules: {firingRules}
+              </div>
+              <a href="#/alert-rules" {...stylex.props(overviewStyles.subtitle)}>
+                View Alert Rules
+              </a>
+            </div>
+            <div {...stylex.props(overviewStyles.summaryRow)}>
+              <div {...stylex.props(overviewStyles.summaryLabel)}>
+                Stale or offline hosts: {attentionHosts}
+              </div>
+              <a href="#/servers" {...stylex.props(overviewStyles.subtitle)}>
+                View Servers &amp; Devices
+              </a>
+            </div>
+          </section>
+        </Card>
+      )}
+
+      {overview !== null &&
+        !loading &&
+        normalizedRole !== 'admin' &&
+        normalizedRole !== 'operator' && (
+          <Card>
+            <section
+              aria-label="Workspace Health Summary"
+              data-testid="role-focus-viewer"
+              {...stylex.props(overviewStyles.panelBody)}
+            >
+              <div {...stylex.props(overviewStyles.twinHeader)}>
+                <div {...stylex.props(overviewStyles.titleGroup)}>
+                  <h3 {...stylex.props(overviewStyles.sectionTitle)}>Workspace Health Summary</h3>
+                  <p {...stylex.props(overviewStyles.subtitle)}>
+                    {t('onboarding.roles.viewerHeading')} · Read-only overview
+                  </p>
+                </div>
+                <StatusPill
+                  tone={openIncidents > 0 ? 'warn' : 'ok'}
+                  label={openIncidents > 0 ? 'attention needed' : 'healthy'}
+                />
+              </div>
+              <div {...stylex.props(overviewStyles.summaryRow)}>
+                <div {...stylex.props(overviewStyles.summaryLabel)}>Online hosts</div>
+                <div {...stylex.props(overviewStyles.summarySub)}>
+                  {onlineHosts.toLocaleString()} / {activeHosts.toLocaleString()}
+                </div>
+              </div>
+              <div {...stylex.props(overviewStyles.summaryRow)}>
+                <div {...stylex.props(overviewStyles.summaryLabel)}>Open problems</div>
+                <div {...stylex.props(overviewStyles.summarySub)}>{openIncidents}</div>
+              </div>
+              <div {...stylex.props(overviewStyles.summaryRow)}>
+                <div {...stylex.props(overviewStyles.summaryLabel)}>Data freshness</div>
+                <div {...stylex.props(overviewStyles.summarySub)}>
+                  {dataMode === 'demo'
+                    ? 'Sample workspace'
+                    : lastFetchedAt
+                      ? 'Live'
+                      : 'Pending'}
+                </div>
+              </div>
+            </section>
+          </Card>
+        )}
 
       <div {...stylex.props(overviewStyles.kpiGrid)}>
         <KpiSparkCard

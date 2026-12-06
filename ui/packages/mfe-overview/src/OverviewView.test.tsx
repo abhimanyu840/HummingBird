@@ -2,7 +2,13 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import '@testing-library/jest-dom/vitest';
 import { Provider } from 'react-redux';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAppStore, setDataMode, setToken, type OverviewResponse } from '@hummingbird/shell';
+import {
+  createAppStore,
+  setAuthSession,
+  setDataMode,
+  setToken,
+  type OverviewResponse,
+} from '@hummingbird/shell';
 import { OverviewView } from './OverviewView';
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -61,6 +67,7 @@ const sampleLiveOverview: OverviewResponse = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
   window.location.hash = '#/overview';
 });
 
@@ -194,5 +201,114 @@ describe('OverviewView', () => {
     fireEvent.click(launchBtn);
 
     expect(store.getState().uiShell.wallboardActive).toBe(true);
+  });
+
+  it('renders non-blocking WelcomeCard without HummingbirdLogo, toggles sample data, tour, and dismiss', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => Promise.resolve(jsonResponse(sampleLiveOverview))),
+    );
+
+    const store = createAppStore();
+    store.dispatch(setToken('test-bearer-token'));
+    store.dispatch(setDataMode('live'));
+
+    render(
+      <Provider store={store}>
+        <OverviewView />
+      </Provider>,
+    );
+
+    expect(await screen.findByText('Welcome to Hummingbird')).toBeInTheDocument();
+    expect(screen.queryByTestId('hummingbird-logo')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Take a 60-second tour' }));
+    expect(store.getState().uiShell.tourOpen).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Explore with sample data' }));
+    expect(store.getState().uiShell.dataMode).toBe('demo');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss welcome' }));
+    expect(store.getState().uiShell.welcomeDismissed).toBe(true);
+    expect(screen.queryByText('Welcome to Hummingbird')).not.toBeInTheDocument();
+  });
+
+  it('renders 6-step SetupChecklistCard for admin and dismisses cleanly', async () => {
+    const store = createAppStore();
+    store.dispatch(setDataMode('demo'));
+    store.dispatch(
+      setAuthSession({
+        token: 'demo-token',
+        authMethod: 'demo',
+        userLabel: 'Admin User',
+        role: 'admin',
+      }),
+    );
+
+    render(
+      <Provider store={store}>
+        <OverviewView />
+      </Provider>,
+    );
+
+    expect(await screen.findByText('Workspace setup checklist')).toBeInTheDocument();
+    expect(screen.getByText('Add your first server')).toBeInTheDocument();
+    expect(screen.getByText('Create your first alert rule')).toBeInTheDocument();
+    expect(screen.getByText('Add a notification channel')).toBeInTheDocument();
+    expect(screen.getByText('Invite a teammate')).toBeInTheDocument();
+    expect(screen.getByText('Connect an existing tool (optional)')).toBeInTheDocument();
+    expect(screen.getByText('Turn on AI explanations (optional)')).toBeInTheDocument();
+    expect(screen.getByText('6 of 6 complete')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss checklist' }));
+    expect(store.getState().uiShell.checklistDismissed).toBe(true);
+    expect(screen.queryByText('Workspace setup checklist')).not.toBeInTheDocument();
+  });
+
+  it('switches role-specific starting point for operator and viewer/auditor and wires ? quick help', async () => {
+    const operatorStore = createAppStore();
+    operatorStore.dispatch(setDataMode('demo'));
+    operatorStore.dispatch(
+      setAuthSession({
+        token: 'demo-token',
+        authMethod: 'demo',
+        userLabel: 'Ops User',
+        role: 'operator',
+      }),
+    );
+
+    const { unmount } = render(
+      <Provider store={operatorStore}>
+        <OverviewView />
+      </Provider>,
+    );
+
+    expect(await screen.findByTestId('role-focus-operator')).toBeInTheDocument();
+    expect(screen.getByText('Needs Attention')).toBeInTheDocument();
+    expect(screen.queryByText('Workspace setup checklist')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quick help' }));
+    expect(operatorStore.getState().uiShell.helpDrawerTopic).toBe('home');
+    unmount();
+
+    const viewerStore = createAppStore();
+    viewerStore.dispatch(setDataMode('demo'));
+    viewerStore.dispatch(
+      setAuthSession({
+        token: 'demo-token',
+        authMethod: 'demo',
+        userLabel: 'Auditor User',
+        role: 'auditor',
+      }),
+    );
+
+    render(
+      <Provider store={viewerStore}>
+        <OverviewView />
+      </Provider>,
+    );
+
+    expect(await screen.findByTestId('role-focus-viewer')).toBeInTheDocument();
+    expect(screen.getByText('Workspace Health Summary')).toBeInTheDocument();
   });
 });
