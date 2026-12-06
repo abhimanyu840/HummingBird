@@ -29,10 +29,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 ## Current Position
 
-Phase: 29 (U8: Alert Rules) — COMPLETE (`passed` 9/9 active requirements, `U8-08` deferred, 6/6 plans; next: Phase 30 / U9)
-Plan: 6 of 6 complete (`29-01` through `29-06` + `29-VERIFICATION.md`)
-Status: Phase 29 (U8) shipped; ready for `/gsd-plan-phase 30` (U9: Problems)
-Last activity: 2026-12-07 — Completed Phase 29 (U8) Alert Rules across Postgres/evaluator/API, guided rule builder, backtest ECharts, channels/firing/silences, and Playwright E2E
+Phase: 30 (U9: Problems) — COMPLETE (`passed` 10/10 requirements, 7/7 plans; next: Phase 31 / U10)
+Plan: 7 of 7 complete (`30-01` through `30-07` + `30-VERIFICATION.md`)
+Status: Phase 30 (U9) shipped; ready for `/gsd-plan-phase 31` (U10: Service Map)
+Last activity: 2026-12-07 — Completed Phase 30 (U9) Problems across Postgres/RCA/Incidents API, IncidentListView, ProblemDetailView, and Playwright E2E
 
 ## Performance Metrics
 
