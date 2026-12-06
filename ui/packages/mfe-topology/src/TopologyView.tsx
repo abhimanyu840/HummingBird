@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Badge,
@@ -6,12 +6,15 @@ import {
   Card,
   ChartSkeleton,
   EmptyState,
+  ErrorPanel,
+  FreshnessBadge,
   Select,
   TableSkeleton,
 } from '@hummingbird/design-system';
 import {
   navigateToHost,
   resolveTheme,
+  serializeApiError,
   useAppDispatch,
   useAppSelector,
 } from '@hummingbird/shell';
@@ -151,22 +154,47 @@ export function TopologyView() {
   const layoutName = topologyState?.layoutName ?? 'cose';
   const loading = topologyState?.loading ?? true;
   const error = topologyState?.error ?? null;
+  const lastFetchedAt = topologyState?.lastFetchedAt ?? null;
 
   const [rendererMode, setRendererMode] = useState<'2d' | '3d'>('2d');
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    const prevMode = prevDataModeRef.current;
-    prevDataModeRef.current = dataMode;
-
+  const loadTopology = useCallback(async () => {
     if (dataMode === 'demo') {
       epochRef.current += 1;
       dispatch(setTopologyData({ topology: DEMO_TOPOLOGY, cmdbDiff: DEMO_CMDB_DIFF }));
       return;
     }
 
-    if (prevMode === 'demo') {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    epochRef.current += 1;
+    const currentEpoch = epochRef.current;
+
+    dispatch(setTopologyLoading(true));
+    try {
+      const [graphData, diffData] = await Promise.all([
+        fetchTopology(token, controller.signal),
+        fetchCmdbDiff(token, controller.signal),
+      ]);
+      if (!controller.signal.aborted && currentEpoch === epochRef.current) {
+        dispatch(setTopologyData({ topology: graphData, cmdbDiff: diffData }));
+      }
+    } catch (err) {
+      if (!controller.signal.aborted && currentEpoch === epochRef.current) {
+        dispatch(setTopologyError(serializeApiError(err)));
+      }
+    }
+  }, [dataMode, dispatch, token]);
+
+  useEffect(() => {
+    const prevMode = prevDataModeRef.current;
+    prevDataModeRef.current = dataMode;
+
+    if (dataMode !== 'demo' && prevMode === 'demo') {
       dispatch(
         setTopologyData({
           topology: { nodes: [], edges: [], incidents: [] },
@@ -179,34 +207,11 @@ export function TopologyView() {
       );
     }
 
-    epochRef.current += 1;
-    const currentEpoch = epochRef.current;
-    const controller = new AbortController();
-
-    async function load() {
-      dispatch(setTopologyLoading(true));
-      try {
-        const [graphData, diffData] = await Promise.all([
-          fetchTopology(token, controller.signal),
-          fetchCmdbDiff(token, controller.signal),
-        ]);
-        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
-          dispatch(setTopologyData({ topology: graphData, cmdbDiff: diffData }));
-        }
-      } catch (err) {
-        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
-          dispatch(
-            setTopologyError(err instanceof Error ? err.message : 'Failed to load topology'),
-          );
-        }
-      }
-    }
-
-    void load();
+    void loadTopology();
     return () => {
-      controller.abort();
+      abortRef.current?.abort();
     };
-  }, [dataMode, activeTenantId, dispatch, token]);
+  }, [dataMode, activeTenantId, dispatch, loadTopology]);
 
   const selectedNode = useMemo(
     () => topology.nodes.find((n) => n.id === selectedNodeId) ?? null,
@@ -238,6 +243,7 @@ export function TopologyView() {
           </div>
 
           <div {...stylex.props(topologyStyles.controls)}>
+            <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
             <div role="tablist" aria-label="Topology views" {...stylex.props(topologyStyles.tabBar)}>
               <button
                 type="button"
@@ -313,9 +319,11 @@ export function TopologyView() {
       </Card>
 
       {error && (
-        <div role="alert" {...stylex.props(topologyStyles.errorBanner)}>
-          {error}
-        </div>
+        <ErrorPanel
+          error={error}
+          onRetry={() => void loadTopology()}
+          context="Service Topology"
+        />
       )}
 
       {loading ? (

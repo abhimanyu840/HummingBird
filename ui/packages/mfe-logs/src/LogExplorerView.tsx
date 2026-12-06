@@ -5,6 +5,8 @@ import {
   Card,
   DataTable,
   Drawer,
+  ErrorPanel,
+  FreshnessBadge,
   Input,
   KpiSparkCard,
   paginateArray,
@@ -12,7 +14,7 @@ import {
   StatusPill,
   type ColumnDef,
 } from '@hummingbird/design-system';
-import { setSelectedHostId, useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import { serializeApiError, setSelectedHostId, useAppDispatch, useAppSelector } from '@hummingbird/shell';
 import { fetchLogs, type LogEntry, type LogSeverity } from './logsApi';
 import { setLogSearch, setLogSeverity, setLogs, setLogsError, setLogsLoading } from './logsSlice';
 import { logsStyles } from './logs.stylex';
@@ -89,6 +91,7 @@ export function LogExplorerView() {
   const search = logsState?.search ?? '';
   const loading = logsState?.loading ?? true;
   const error = logsState?.error ?? null;
+  const lastFetchedAt = logsState?.lastFetchedAt ?? null;
 
   const [selectedEntry, setSelectedEntry] = useState<LogEntry | null>(null);
   const prevDataModeRef = useRef(dataMode);
@@ -115,7 +118,7 @@ export function LogExplorerView() {
       }
     } catch (err) {
       if (!signal?.aborted && currentEpoch === epochRef.current) {
-        dispatch(setLogsError(err instanceof Error ? err.message : 'Failed to load logs'));
+        dispatch(setLogsError(serializeApiError(err)));
       }
     }
   };
@@ -210,29 +213,23 @@ export function LogExplorerView() {
           delta={dataMode === 'demo' ? 'Demo Stream' : 'ClickHouse'}
           deltaTone="neutral"
           icon="logs"
-          sparkline={[180, 195, 210, 225, kpis.total]}
         />
         <KpiSparkCard
           label="Fatal / Error"
           value={kpis.errors.toLocaleString()}
           delta={kpis.errors > 0 ? 'Investigate' : 'Clear'}
           deltaTone={kpis.errors > 0 ? 'crit' : 'ok'}
-          sparkline={[42, 55, 68, 72, kpis.errors]}
-          sparklineTone={kpis.errors > 0 ? 'crit' : 'ok'}
         />
         <KpiSparkCard
           label="Warnings"
           value={kpis.warns.toLocaleString()}
           deltaTone={kpis.warns > 0 ? 'warn' : 'ok'}
-          sparkline={[30, 44, 52, 58, kpis.warns]}
-          sparklineTone={kpis.warns > 0 ? 'warn' : 'ok'}
         />
         <KpiSparkCard
           label="Active Hosts"
           value={kpis.activeHosts.toLocaleString()}
           delta="Filtered scope"
           deltaTone="neutral"
-          sparkline={[12, 15, 18, 19, kpis.activeHosts]}
         />
       </div>
 
@@ -276,48 +273,35 @@ export function LogExplorerView() {
           <Button type="submit" variant="primary">
             Query Logs
           </Button>
+          <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
         </form>
       </Card>
 
-      <DataTable
-        label="Log records"
-        columns={columns}
-        queryKey={['logs-table', dataMode, hostId, severity, search, entries.length]}
-        fetchPage={(page) => Promise.resolve(paginateArray(entries, page, 50))}
-        initialPage={!loading ? paginateArray(entries, 0, 50) : undefined}
-        enabled={!loading}
-        isLoading={loading}
-        isError={Boolean(error)}
-        errorMessage={error ?? undefined}
-        onRetry={() => {
-          if (dataMode === 'live') {
-            dispatch(setLogsError(null));
-            dispatch(setLogsLoading(true));
-            void fetchLogs(
-              {
-                host_id: hostId || undefined,
-                severity: severity === 'ALL' ? undefined : severity,
-                search: search || undefined,
-                limit: 150,
-              },
-              token,
-            )
-              .then((rows) => dispatch(setLogs(rows)))
-              .catch((err: unknown) =>
-                dispatch(setLogsError(err instanceof Error ? err.message : 'Failed to load logs')),
-              )
-              .finally(() => dispatch(setLogsLoading(false)));
-          }
-        }}
-        height={520}
-        rowHeight={44}
-        virtualize={true}
-        initialSkeletonRows={8}
-        nextPageSkeletonRows={4}
-        getRowId={(entry, idx) => `${entry.timestamp}-${entry.host_id}-${idx}`}
-        onRowActivate={(entry) => setSelectedEntry(entry)}
-        emptyMessage="No log records matched the current query."
-      />
+      {error ? (
+        <ErrorPanel
+          error={error}
+          onRetry={() => void runQuery()}
+          context="Log Stream"
+        />
+      ) : (
+        <DataTable
+          label="Log records"
+          columns={columns}
+          queryKey={['logs-table', dataMode, hostId, severity, search, entries.length]}
+          fetchPage={(page) => Promise.resolve(paginateArray(entries, page, 50))}
+          initialPage={!loading ? paginateArray(entries, 0, 50) : undefined}
+          enabled={!loading}
+          isLoading={loading}
+          height={520}
+          rowHeight={44}
+          virtualize={true}
+          initialSkeletonRows={8}
+          nextPageSkeletonRows={4}
+          getRowId={(entry, idx) => `${entry.timestamp}-${entry.host_id}-${idx}`}
+          onRowActivate={(entry) => setSelectedEntry(entry)}
+          emptyMessage="No log records matched the current query."
+        />
+      )}
 
       <Drawer
         open={Boolean(selectedEntry)}

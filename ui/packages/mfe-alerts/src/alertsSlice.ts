@@ -1,17 +1,19 @@
 import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit';
-import { rootReducer } from '@hummingbird/shell';
+import { rootReducer, type SerializedApiError } from '@hummingbird/shell';
 import type { AlertRule } from './alertsApi';
 
 export interface AlertsState {
   rules: AlertRule[];
   loading: boolean;
-  error: string | null;
+  error: SerializedApiError | string | null;
+  lastFetchedAt: number | null;
 }
 
 const initialState: AlertsState = {
   rules: [],
   loading: true,
   error: null,
+  lastFetchedAt: null,
 };
 
 export const alertsSlice = createSlice({
@@ -25,6 +27,7 @@ export const alertsSlice = createSlice({
       state.rules = action.payload;
       state.loading = false;
       state.error = null;
+      state.lastFetchedAt = Date.now();
     },
     addRule(state, action: PayloadAction<AlertRule>) {
       state.rules.unshift(action.payload);
@@ -38,7 +41,7 @@ export const alertsSlice = createSlice({
     removeRule(state, action: PayloadAction<string>) {
       state.rules = state.rules.filter((r) => r.id !== action.payload);
     },
-    setRulesError(state, action: PayloadAction<string | null>) {
+    setRulesError(state, action: PayloadAction<SerializedApiError | string | null>) {
       state.error = action.payload;
       state.loading = false;
     },

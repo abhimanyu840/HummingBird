@@ -1,12 +1,13 @@
 import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit';
-import { rootReducer } from '@hummingbird/shell';
+import { rootReducer, type SerializedApiError } from '@hummingbird/shell';
 import type { Incident, IncidentStatus } from './incidentsApi';
 
 export interface IncidentsState {
   incidents: Incident[];
   statusFilter: 'all' | IncidentStatus;
   loading: boolean;
-  error: string | null;
+  error: SerializedApiError | string | null;
+  lastFetchedAt: number | null;
 }
 
 const initialState: IncidentsState = {
@@ -14,6 +15,7 @@ const initialState: IncidentsState = {
   statusFilter: 'all',
   loading: true,
   error: null,
+  lastFetchedAt: null,
 };
 
 export const incidentsSlice = createSlice({
@@ -27,6 +29,7 @@ export const incidentsSlice = createSlice({
       state.incidents = action.payload;
       state.loading = false;
       state.error = null;
+      state.lastFetchedAt = Date.now();
     },
     patchIncident(state, action: PayloadAction<Incident>) {
       const idx = state.incidents.findIndex((i) => i.id === action.payload.id);
@@ -37,7 +40,7 @@ export const incidentsSlice = createSlice({
     setStatusFilter(state, action: PayloadAction<'all' | IncidentStatus>) {
       state.statusFilter = action.payload;
     },
-    setIncidentsError(state, action: PayloadAction<string | null>) {
+    setIncidentsError(state, action: PayloadAction<SerializedApiError | string | null>) {
       state.error = action.payload;
       state.loading = false;
     },

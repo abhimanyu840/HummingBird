@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Button,
@@ -6,6 +6,8 @@ import {
   CardListSkeleton,
   Drawer,
   EmptyState,
+  ErrorPanel,
+  FreshnessBadge,
   Input,
   KpiSparkCard,
   Select,
@@ -13,7 +15,7 @@ import {
   ToastRegion,
   type ToastItem,
 } from '@hummingbird/design-system';
-import { useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import { serializeApiError, useAppDispatch, useAppSelector } from '@hummingbird/shell';
 import {
   createAlertRule,
   deleteAlertRule,
@@ -82,6 +84,7 @@ export function AlertRuleBuilderView() {
   const rules = alertsState?.rules ?? [];
   const loading = alertsState?.loading ?? true;
   const error = alertsState?.error ?? null;
+  const lastFetchedAt = alertsState?.lastFetchedAt ?? null;
 
   const [name, setName] = useState('High CPU');
   const [metricName, setMetricName] = useState('system.cpu.utilization');
@@ -95,49 +98,52 @@ export function AlertRuleBuilderView() {
 
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const pushToast = (title: string, tone: ToastItem['tone'] = 'ok') => {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     setToasts((prev) => [...prev.slice(-2), { id, title, tone }]);
   };
 
-  useEffect(() => {
-    const prevMode = prevDataModeRef.current;
-    prevDataModeRef.current = dataMode;
-
+  const loadRules = useCallback(async () => {
     if (dataMode === 'demo') {
       epochRef.current += 1;
       dispatch(setRules(DEMO_RULES));
       return;
     }
 
-    if (prevMode === 'demo') {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    epochRef.current += 1;
+    const currentEpoch = epochRef.current;
+
+    dispatch(setRulesLoading(true));
+    try {
+      const items = await fetchAlertRules(token, controller.signal);
+      if (!controller.signal.aborted && currentEpoch === epochRef.current) {
+        dispatch(setRules(items));
+      }
+    } catch (err) {
+      if (!controller.signal.aborted && currentEpoch === epochRef.current) {
+        dispatch(setRulesError(serializeApiError(err)));
+      }
+    }
+  }, [dataMode, dispatch, token]);
+
+  useEffect(() => {
+    const prevMode = prevDataModeRef.current;
+    prevDataModeRef.current = dataMode;
+
+    if (dataMode !== 'demo' && prevMode === 'demo') {
       dispatch(setRules([]));
     }
 
-    epochRef.current += 1;
-    const currentEpoch = epochRef.current;
-    const controller = new AbortController();
-
-    async function load() {
-      dispatch(setRulesLoading(true));
-      try {
-        const items = await fetchAlertRules(token, controller.signal);
-        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
-          dispatch(setRules(items));
-        }
-      } catch (err) {
-        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
-          dispatch(setRulesError(err instanceof Error ? err.message : 'Failed to load rules'));
-        }
-      }
-    }
-
-    void load();
+    void loadRules();
     return () => {
-      controller.abort();
+      abortRef.current?.abort();
     };
-  }, [dataMode, activeTenantId, dispatch, token]);
+  }, [dataMode, activeTenantId, dispatch, loadRules]);
 
   const kpis = useMemo(() => {
     let active = 0;
@@ -181,7 +187,7 @@ export function AlertRuleBuilderView() {
       dispatch(addRule(created));
       pushToast(`Created rule "${created.name}"`, 'ok');
     } catch (err) {
-      dispatch(setRulesError(err instanceof Error ? err.message : 'Failed to create rule'));
+      dispatch(setRulesError(serializeApiError(err)));
     }
   };
 
@@ -196,7 +202,7 @@ export function AlertRuleBuilderView() {
       dispatch(updateRule(updated));
       pushToast(`${updated.name} ${updated.enabled ? 'enabled' : 'disabled'}`, 'info');
     } catch (err) {
-      dispatch(setRulesError(err instanceof Error ? err.message : 'Failed to toggle rule'));
+      dispatch(setRulesError(serializeApiError(err)));
     }
   };
 
@@ -211,7 +217,7 @@ export function AlertRuleBuilderView() {
       dispatch(removeRule(id));
       pushToast('Alert rule deleted', 'warn');
     } catch (err) {
-      dispatch(setRulesError(err instanceof Error ? err.message : 'Failed to delete rule'));
+      dispatch(setRulesError(serializeApiError(err)));
     }
   };
 
@@ -224,40 +230,29 @@ export function AlertRuleBuilderView() {
           delta={`${rules.length} total`}
           deltaTone="ok"
           icon="alerts"
-          sparkline={[2, 3, 3, 4, kpis.active]}
-          sparklineTone="ok"
         />
         <KpiSparkCard
           label="Critical Rules"
           value={kpis.critical}
           delta={kpis.critical > 0 ? 'Page on-call' : 'Nominal'}
           deltaTone={kpis.critical > 0 ? 'crit' : 'ok'}
-          sparkline={[1, 1, 2, 1, kpis.critical]}
-          sparklineTone={kpis.critical > 0 ? 'crit' : 'ok'}
         />
         <KpiSparkCard
           label="Warning Rules"
           value={kpis.warning}
           deltaTone={kpis.warning > 0 ? 'warn' : 'ok'}
-          sparkline={[1, 2, 1, 2, kpis.warning]}
-          sparklineTone={kpis.warning > 0 ? 'warn' : 'ok'}
         />
         <KpiSparkCard
           label="Muted / Disabled"
           value={kpis.disabled}
           deltaTone="neutral"
-          sparkline={[0, 1, 1, 1, kpis.disabled]}
         />
       </div>
 
       <Card>
         <div {...stylex.props(alertsStyles.titleRow)}>
           <h2 {...stylex.props(alertsStyles.title)}>Create Alert Rule</h2>
-          <StatusPill
-            tone={dataMode === 'demo' ? 'info' : 'ok'}
-            label={dataMode === 'demo' ? 'Demo Evaluator' : 'Live Evaluator'}
-            pulse={dataMode !== 'demo'}
-          />
+          <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
         </div>
         <form onSubmit={handleCreate} {...stylex.props(alertsStyles.formGrid)}>
           <label {...stylex.props(alertsStyles.label)}>
@@ -336,9 +331,11 @@ export function AlertRuleBuilderView() {
       </Card>
 
       {error && (
-        <div role="alert" {...stylex.props(alertsStyles.errorBanner)}>
-          {error}
-        </div>
+        <ErrorPanel
+          error={error}
+          onRetry={() => void loadRules()}
+          context="Alert Policies"
+        />
       )}
 
       {loading ? (

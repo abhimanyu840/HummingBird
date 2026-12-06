@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit';
-import { rootReducer } from '@hummingbird/shell';
+import { rootReducer, type SerializedApiError } from '@hummingbird/shell';
 import type {
   MetricPoint,
   PromqlAggregation,
@@ -140,7 +140,8 @@ export interface MetricsState {
   seriesList: Record<string, string>[];
   loading: boolean;
   streamStatus: StreamStatus;
-  error: string | null;
+  error: SerializedApiError | string | null;
+  lastFetchedAt: number | null;
 }
 
 const initialState: MetricsState = {
@@ -159,6 +160,7 @@ const initialState: MetricsState = {
   loading: true,
   streamStatus: 'connecting',
   error: null,
+  lastFetchedAt: null,
 };
 
 export const metricsSlice = createSlice({
@@ -195,16 +197,19 @@ export const metricsSlice = createSlice({
         data.length > MAX_CHART_POINTS ? data.slice(data.length - MAX_CHART_POINTS) : data;
       state.loading = false;
       state.error = null;
+      state.lastFetchedAt = Date.now();
     },
     setMatrixSeries(state, action: PayloadAction<PromqlMatrixSeries[]>) {
       state.matrixSeries = action.payload;
       state.loading = false;
       state.error = null;
+      state.lastFetchedAt = Date.now();
     },
     setInstantSamples(state, action: PayloadAction<PromqlVectorSample[]>) {
       state.instantSamples = action.payload;
       state.loading = false;
       state.error = null;
+      state.lastFetchedAt = Date.now();
     },
     setLabels(state, action: PayloadAction<string[]>) {
       state.labels = action.payload;
@@ -217,11 +222,12 @@ export const metricsSlice = createSlice({
       if (state.points.length > MAX_CHART_POINTS) {
         state.points.splice(0, state.points.length - MAX_CHART_POINTS);
       }
+      state.lastFetchedAt = Date.now();
     },
     setStreamStatus(state, action: PayloadAction<StreamStatus>) {
       state.streamStatus = action.payload;
     },
-    setQueryError(state, action: PayloadAction<string | null>) {
+    setQueryError(state, action: PayloadAction<SerializedApiError | string | null>) {
       state.error = action.payload;
       if (action.payload !== null) {
         state.loading = false;
@@ -234,6 +240,7 @@ export const metricsSlice = createSlice({
       state.labels = [];
       state.seriesList = [];
       state.error = null;
+      state.lastFetchedAt = null;
     },
   },
 });

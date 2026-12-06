@@ -1,5 +1,5 @@
 import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit';
-import { rootReducer } from '@hummingbird/shell';
+import { rootReducer, type SerializedApiError } from '@hummingbird/shell';
 import type { LogEntry, LogSeverity } from './logsApi';
 
 export interface LogsState {
@@ -7,7 +7,8 @@ export interface LogsState {
   severity: LogSeverity;
   search: string;
   loading: boolean;
-  error: string | null;
+  error: SerializedApiError | string | null;
+  lastFetchedAt: number | null;
 }
 
 const initialState: LogsState = {
@@ -16,6 +17,7 @@ const initialState: LogsState = {
   search: '',
   loading: true,
   error: null,
+  lastFetchedAt: null,
 };
 
 export const logsSlice = createSlice({
@@ -29,8 +31,9 @@ export const logsSlice = createSlice({
       state.entries = action.payload.slice(0, 500);
       state.loading = false;
       state.error = null;
+      state.lastFetchedAt = Date.now();
     },
-    setLogsError(state, action: PayloadAction<string | null>) {
+    setLogsError(state, action: PayloadAction<SerializedApiError | string | null>) {
       state.error = action.payload;
       state.loading = false;
     },

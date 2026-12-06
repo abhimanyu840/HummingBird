@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Button,
   Card,
   CardListSkeleton,
   EmptyState,
+  ErrorPanel,
+  FreshnessBadge,
   KpiSparkCard,
   StatusPill,
 } from '@hummingbird/design-system';
-import { useAppDispatch, useAppSelector } from '@hummingbird/shell';
+import { serializeApiError, useAppDispatch, useAppSelector } from '@hummingbird/shell';
 import {
   fetchIncidents,
   updateIncidentStatus,
@@ -64,48 +66,52 @@ export function IncidentListView() {
   const statusFilter = incState?.statusFilter ?? 'all';
   const loading = incState?.loading ?? true;
   const error = incState?.error ?? null;
+  const lastFetchedAt = incState?.lastFetchedAt ?? null;
   const [drawerIncident, setDrawerIncident] = useState<Incident | null>(null);
 
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    const prevMode = prevDataModeRef.current;
-    prevDataModeRef.current = dataMode;
-
+  const loadIncidents = useCallback(async () => {
     if (dataMode === 'demo') {
       epochRef.current += 1;
       dispatch(setIncidents(DEMO_INCIDENTS));
       return;
     }
 
-    if (prevMode === 'demo') {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    epochRef.current += 1;
+    const currentEpoch = epochRef.current;
+
+    dispatch(setIncidentsLoading(true));
+    try {
+      const items = await fetchIncidents(token, controller.signal);
+      if (!controller.signal.aborted && currentEpoch === epochRef.current) {
+        dispatch(setIncidents(items));
+      }
+    } catch (err) {
+      if (!controller.signal.aborted && currentEpoch === epochRef.current) {
+        dispatch(setIncidentsError(serializeApiError(err)));
+      }
+    }
+  }, [dataMode, dispatch, token]);
+
+  useEffect(() => {
+    const prevMode = prevDataModeRef.current;
+    prevDataModeRef.current = dataMode;
+
+    if (dataMode !== 'demo' && prevMode === 'demo') {
       dispatch(setIncidents([]));
     }
 
-    epochRef.current += 1;
-    const currentEpoch = epochRef.current;
-    const controller = new AbortController();
-
-    async function load() {
-      dispatch(setIncidentsLoading(true));
-      try {
-        const items = await fetchIncidents(token, controller.signal);
-        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
-          dispatch(setIncidents(items));
-        }
-      } catch (err) {
-        if (!controller.signal.aborted && currentEpoch === epochRef.current) {
-          dispatch(setIncidentsError(err instanceof Error ? err.message : 'Failed to load incidents'));
-        }
-      }
-    }
-
-    void load();
+    void loadIncidents();
     return () => {
-      controller.abort();
+      abortRef.current?.abort();
     };
-  }, [dataMode, activeTenantId, dispatch, token]);
+  }, [dataMode, activeTenantId, dispatch, loadIncidents]);
 
   const filtered = useMemo(() => {
     if (statusFilter === 'all') {
@@ -138,7 +144,7 @@ export function IncidentListView() {
       const updated = await updateIncidentStatus(inc.id, next, token);
       dispatch(patchIncident(updated));
     } catch (err) {
-      dispatch(setIncidentsError(err instanceof Error ? err.message : 'Failed to update incident'));
+      dispatch(setIncidentsError(serializeApiError(err)));
     }
   };
 
@@ -151,31 +157,22 @@ export function IncidentListView() {
           delta={kpis.open > 0 ? 'Active Triage' : 'Clear'}
           deltaTone={kpis.open > 0 ? 'crit' : 'ok'}
           icon="incidents"
-          sparkline={[3, 2, 2, 1, kpis.open]}
-          sparklineTone={kpis.open > 0 ? 'crit' : 'ok'}
         />
         <KpiSparkCard
           label="Critical"
           value={kpis.critical}
           delta={kpis.critical > 0 ? 'RCA Ready' : 'Nominal'}
           deltaTone={kpis.critical > 0 ? 'crit' : 'ok'}
-          sparkline={[2, 2, 1, 1, kpis.critical]}
-          sparklineTone={kpis.critical > 0 ? 'crit' : 'ok'}
         />
         <KpiSparkCard
           label="Acknowledged"
           value={kpis.acknowledged}
           deltaTone={kpis.acknowledged > 0 ? 'warn' : 'neutral'}
-          sparkline={[1, 2, 1, 1, kpis.acknowledged]}
-          sparklineTone="warn"
         />
         <KpiSparkCard
           label="Resolved (24h)"
           value={kpis.resolved}
-          delta="MTTR 11m"
           deltaTone="ok"
-          sparkline={[4, 6, 8, 9, kpis.resolved]}
-          sparklineTone="ok"
         />
       </div>
 
@@ -188,6 +185,7 @@ export function IncidentListView() {
               label={dataMode === 'demo' ? 'Demo Correlation' : 'Live Correlation'}
               pulse={dataMode !== 'demo'}
             />
+            <FreshnessBadge updatedAt={lastFetchedAt} hasError={Boolean(error)} />
           </div>
           <div role="group" aria-label="Incident status filter" {...stylex.props(incidentsStyles.filterRow)}>
             {FILTERS.map((f) => (
@@ -206,9 +204,11 @@ export function IncidentListView() {
       </Card>
 
       {error && (
-        <div role="alert" {...stylex.props(incidentsStyles.errorBanner)}>
-          {error}
-        </div>
+        <ErrorPanel
+          error={error}
+          onRetry={() => void loadIncidents()}
+          context="Problems & RCA"
+        />
       )}
 
       {loading ? (

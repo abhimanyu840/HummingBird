@@ -5,14 +5,16 @@ import {
   Card,
   ChartSkeleton,
   DataTable,
+  ErrorPanel,
+  FreshnessBadge,
   Input,
   paginateArray,
   Select,
-  StatusPill,
   type ColumnDef,
 } from '@hummingbird/design-system';
 import {
   resolveTheme,
+  serializeApiError,
   setSelectedHostId,
   useAppDispatch,
   useAppSelector,
@@ -125,10 +127,12 @@ export function MetricsView() {
   const loading = metricsState?.loading ?? true;
   const streamStatus = metricsState?.streamStatus ?? 'connecting';
   const queryError = metricsState?.error ?? null;
+  const lastFetchedAt = metricsState?.lastFetchedAt ?? null;
 
   const [studioRunning, setStudioRunning] = useState(false);
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
 
   const activeUnit = useMemo(() => {
     const matched = METRIC_OPTIONS.find((m) => m.name === metricName);
@@ -150,50 +154,45 @@ export function MetricsView() {
     dispatch(setPromqlExpr(compiledBuilderExpr));
   }, [compiledBuilderExpr, dispatch]);
 
-  useEffect(() => {
-    const prevMode = prevDataModeRef.current;
-    prevDataModeRef.current = dataMode;
-    const trimmedHost = hostId.trim() || undefined;
+  const runQuery = useCallback(
+    async (prevMode?: string) => {
+      const trimmedHost = hostId.trim() || undefined;
 
-    if (dataMode === 'demo') {
+      if (dataMode === 'demo') {
+        epochRef.current += 1;
+        dispatch(setQueryError(null));
+        dispatch(setBackfill(buildDemoPoints(metricName, trimmedHost, windowRange)));
+        dispatch(
+          setMatrixSeries(
+            buildDemoMatrix({
+              metric: metricName,
+              aggregation,
+              hostId: trimmedHost,
+              window: windowRange,
+            }),
+          ),
+        );
+        dispatch(
+          setInstantSamples(
+            buildDemoVector({
+              metric: metricName,
+              aggregation,
+              hostId: trimmedHost,
+            }),
+          ),
+        );
+        dispatch(setLabels(DEMO_LABELS));
+        dispatch(setSeriesList(DEMO_SERIES));
+        dispatch(setStreamStatus('live'));
+        return;
+      }
+
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
       epochRef.current += 1;
-      dispatch(setQueryError(null));
-      dispatch(setBackfill(buildDemoPoints(metricName, trimmedHost, windowRange)));
-      dispatch(
-        setMatrixSeries(
-          buildDemoMatrix({
-            metric: metricName,
-            aggregation,
-            hostId: trimmedHost,
-            window: windowRange,
-          }),
-        ),
-      );
-      dispatch(
-        setInstantSamples(
-          buildDemoVector({
-            metric: metricName,
-            aggregation,
-            hostId: trimmedHost,
-          }),
-        ),
-      );
-      dispatch(setLabels(DEMO_LABELS));
-      dispatch(setSeriesList(DEMO_SERIES));
-      dispatch(setStreamStatus('live'));
-      return;
-    }
+      const currentEpoch = epochRef.current;
 
-    if (prevMode === 'demo') {
-      dispatch(resetPromqlData());
-    }
-
-    epochRef.current += 1;
-    const currentEpoch = epochRef.current;
-    const controller = new AbortController();
-    let active = true;
-
-    async function loadAndStream() {
       dispatch(setLoading(true));
       dispatch(setQueryError(null));
       dispatch(setStreamStatus('connecting'));
@@ -217,7 +216,7 @@ export function MetricsView() {
             fetchPromqlSeries(metricName, token, controller.signal),
           ]);
 
-          if (!active || controller.signal.aborted || currentEpoch !== epochRef.current) {
+          if (controller.signal.aborted || currentEpoch !== epochRef.current) {
             return;
           }
 
@@ -241,7 +240,7 @@ export function MetricsView() {
           controller.signal,
         );
 
-        if (!active || controller.signal.aborted || currentEpoch !== epochRef.current) {
+        if (controller.signal.aborted || currentEpoch !== epochRef.current) {
           return;
         }
         dispatch(setBackfill(backfill));
@@ -256,44 +255,53 @@ export function MetricsView() {
           },
           token,
           (sample) => {
-            if (active && currentEpoch === epochRef.current) {
+            if (!controller.signal.aborted && currentEpoch === epochRef.current) {
               dispatch(appendSample(sample));
             }
           },
           (status) => {
-            if (active && currentEpoch === epochRef.current) {
+            if (!controller.signal.aborted && currentEpoch === epochRef.current) {
               dispatch(setStreamStatus(status));
             }
           },
           controller.signal,
         );
       } catch (err) {
-        if (controller.signal.aborted || !active || currentEpoch !== epochRef.current) {
+        if (controller.signal.aborted || currentEpoch !== epochRef.current) {
           return;
         }
         dispatch(setStreamStatus('error'));
-        dispatch(setQueryError(err instanceof Error ? err.message : 'Failed to load metrics'));
+        dispatch(setQueryError(serializeApiError(err)));
       }
+    },
+    [
+      aggregation,
+      compiledBuilderExpr,
+      dataMode,
+      dispatch,
+      hostId,
+      metricName,
+      resultView,
+      streamSource,
+      token,
+      windowRange,
+    ],
+  );
+
+  useEffect(() => {
+    const prevMode = prevDataModeRef.current;
+    prevDataModeRef.current = dataMode;
+
+    if (dataMode !== 'demo' && prevMode === 'demo') {
+      dispatch(resetPromqlData());
     }
 
-    void loadAndStream();
+    void runQuery(prevMode);
 
     return () => {
-      active = false;
-      controller.abort();
+      abortRef.current?.abort();
     };
-  }, [
-    dispatch,
-    dataMode,
-    metricName,
-    aggregation,
-    compiledBuilderExpr,
-    hostId,
-    windowRange,
-    streamSource,
-    resultView,
-    token,
-  ]);
+  }, [dataMode, dispatch, runQuery]);
 
   useEffect(() => {
     if (dataMode === 'demo' || !studioOpen || labels.length > 0) {
@@ -374,22 +382,13 @@ export function MetricsView() {
           dispatch(setInstantSamples(vector));
         }
       } catch (err) {
-        dispatch(setQueryError(err instanceof Error ? err.message : 'PromQL execution failed'));
+        dispatch(setQueryError(serializeApiError(err)));
       } finally {
         setStudioRunning(false);
       }
     },
     [aggregation, dataMode, dispatch, hostId, metricName, token, windowRange],
   );
-
-  const statusTone =
-    dataMode === 'demo'
-      ? 'info'
-      : streamStatus === 'live'
-        ? 'ok'
-        : streamStatus === 'connecting'
-          ? 'warn'
-          : 'crit';
 
   const instantColumns = useMemo<ColumnDef<(typeof instantSamples)[number]>[]>(
     () => [
@@ -545,19 +544,21 @@ export function MetricsView() {
             >
               PromQL Studio
             </Button>
-            <StatusPill
-              tone={statusTone}
-              pulse={streamStatus === 'live' && dataMode === 'live'}
-              label={dataMode === 'demo' ? 'demo' : streamStatus}
+            <FreshnessBadge
+              updatedAt={lastFetchedAt}
+              streamConnected={streamStatus === 'live' && dataMode === 'live'}
+              hasError={Boolean(queryError)}
             />
           </div>
         </div>
       </Card>
 
       {queryError && (
-        <div role="alert" {...stylex.props(metricsStyles.errorBanner)}>
-          {queryError}
-        </div>
+        <ErrorPanel
+          error={queryError}
+          onRetry={() => void runQuery()}
+          context="Performance"
+        />
       )}
 
       {loading ? (
@@ -610,7 +611,7 @@ export function MetricsView() {
         onResultViewChange={(mode) => dispatch(setResultView(mode))}
         onRunQuery={(expr, mode) => void handleRunStudioQuery(expr, mode)}
         running={studioRunning}
-        error={queryError}
+        error={typeof queryError === 'string' ? queryError : (queryError?.message ?? null)}
       />
     </div>
   );
