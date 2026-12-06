@@ -27,7 +27,8 @@ describe('HostInventoryView VirtualTable (10k+ demo hosts), Drawer & Demo/Live p
       </Provider>,
     );
 
-    const grid = screen.getByRole('grid', { name: 'Discovered hosts' });
+    expect(screen.getByRole('region', { name: 'Discovered hosts' })).toBeInTheDocument();
+    const grid = screen.getByRole('grid');
     expect(grid).toHaveAttribute('aria-rowcount', '10000');
 
     const rows = grid.querySelectorAll('tbody tr');
