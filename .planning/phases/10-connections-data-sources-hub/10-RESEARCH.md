@@ -443,11 +443,11 @@ export function validateSecretRef(rawValue: string): string | null {
 | A1 | Sample JSON fixture payloads for the 5 built-in presets (`dmtf-redfish-volume-metrics`, `hitachi-ops-center-analyzer`, `netapp-ontap-rest`, `switch-cisco-nxapi-arista-eapi`, `brocade-fos-rest`) and `custom_json` follow the `array_path`, `value_expr`, `timestamp_path`, and `labels` paths declared in `api/app/telemetry_presets.py:65-205` | Pattern 4 / Discretion | Minimal — verified directly against `BUILTIN_PRESETS` paths in `telemetry_presets.py:65-205`, though live vendor APIs may include extra fields ignored by dot-path extraction. |
 | A2 | Adding `'@hummingbird/mfe-connections'` to `ui/vite.config.ts` and `ui/tsconfig.base.json` resolves cleanly under `tsc -b`, `tsc --noEmit`, `vitest run`, and `vite build` without re-running `npm install` (or via offline workspace resolution) | Standard Stack | Low — if `tsc -b` or `vitest` expects a `node_modules/@hummingbird/mfe-connections` symlink, running `npm --prefix ui install --offline --ignore-scripts` creates the local symlink with zero network requests. |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
 1. **Extending `Icon.tsx` or reusing existing `IconName` union?**
+   - **RESOLVED:** Reuse existing `IconName` values (`admin`, `shield`, `key`, `hosts`, `metrics`, `topology`, `check`, `close`, `search`) across all 5 tabs and KPI cards without modifying `@hummingbird/design-system`.
    - What we know: `ui/packages/design-system/src/primitives/Icon.tsx:3-24` defines 20 icons (`metrics`, `hosts`, `logs`, `alerts`, `incidents`, `topology`, `admin`, `search`, `tenant`, `user`, `sun`, `moon`, `monitor`, `chevronLeft`, `chevronRight`, `menu`, `close`, `check`, `shield`, `key`).
-   - Recommendation: Existing icons (`admin`, `shield`, `key`, `hosts`, `metrics`, `topology`, `check`, `close`, `search`) cover all 5 tabs and KPI cards without modifying `@hummingbird/design-system`; optionally add `'plug'` or `'copy'` only if desired, keeping all existing `IconName` values intact.
 
 ## Environment Availability
 
