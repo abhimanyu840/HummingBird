@@ -57,11 +57,11 @@ function jsonResponse(data: unknown, status = 200): Response {
   });
 }
 
-function renderShell() {
+function renderShell(initialEntry = '/metrics') {
   const testStore = createAppStore();
   const result = render(
     <Provider store={testStore}>
-      <MemoryRouter initialEntries={['/metrics']}>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <AppShell />
       </MemoryRouter>
     </Provider>,
@@ -217,10 +217,29 @@ beforeEach(() => {
       }
       if (url === '/api/v1/overview') {
         return jsonResponse({
+          tenant_id: 'default',
+          active_hosts: 42,
+          agent_hosts: 30,
+          agentless_hosts: 12,
+          metrics_per_sec: 12500,
+          open_incidents: 1,
+          alerts_total: 4,
+          noise_reduction_ratio: 0.85,
+          data_sources: [],
+          connectors: [],
+          ai_engine: {
+            provider: 'deterministic',
+            model_name: 'local-rag',
+            pii_masking_enabled: true,
+            rag_enabled: true,
+            status: 'healthy',
+          },
           agent_footprint: {
+            max_binary_mb: 7.0,
+            max_rss_mb: 10.0,
             release_binary_mb: 2.75,
             idle_rss_mb: 7.36,
-            enrolled_agents: 0,
+            enrolled_agents: 30,
           },
         });
       }
@@ -464,5 +483,92 @@ describe('Hummingbird MFE Console', () => {
     await expect(apiFetch('/api/v1/connections/sources', 'test-token')).rejects.toThrow(
       'HTTP 422: body.secret_ref: secret_ref must not contain inline Bearer token; body.endpoint_url: URL must not contain userinfo',
     );
+  });
+
+  it('mounts #/overview lazily and renders Command Center', async () => {
+    renderShell('/overview');
+    expect(await screen.findByRole('heading', { name: 'Command Center' })).toBeInTheDocument();
+  });
+
+  it('enters NOC Wallboard mode, hides chrome, and renders wallboard-hud', async () => {
+    const { store } = renderShell('/overview');
+    await screen.findByRole('heading', { name: 'Command Center' });
+    expect(screen.getByRole('complementary', { name: 'Workspace navigation rail' })).toBeInTheDocument();
+    expect(screen.getByRole('banner')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'NOC Wallboard' }));
+
+    expect(store.getState().uiShell.wallboardActive).toBe(true);
+    expect(
+      screen.queryByRole('complementary', { name: 'Workspace navigation rail' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('banner')).not.toBeInTheDocument();
+    expect(screen.getByTestId('wallboard-hud')).toBeInTheDocument();
+  });
+
+  it('auto-rotates NOC Wallboard across 4 routes with Pause/Resume and interval switching', async () => {
+    renderShell('/overview');
+    await screen.findByRole('heading', { name: 'Command Center' });
+
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole('button', { name: 'NOC Wallboard' }));
+      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Command Center');
+
+      // Default 30s interval: /overview -> /topology
+      act(() => {
+        vi.advanceTimersByTime(30000);
+      });
+      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Service Topology');
+
+      // Pause stops rotation
+      fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+      act(() => {
+        vi.advanceTimersByTime(30000);
+      });
+      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Service Topology');
+
+      // Resume & switch to 15s interval: /topology -> /incidents -> /metrics -> /overview
+      fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+      fireEvent.click(screen.getByRole('button', { name: '15s' }));
+
+      act(() => {
+        vi.advanceTimersByTime(15000);
+      });
+      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Problems & RCA');
+
+      act(() => {
+        vi.advanceTimersByTime(15000);
+      });
+      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Performance');
+
+      act(() => {
+        vi.advanceTimersByTime(15000);
+      });
+      expect(screen.getByTestId('wallboard-hud')).toHaveTextContent('Command Center');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('exits NOC Wallboard on Escape key and Exit Wallboard button', async () => {
+    const { store } = renderShell('/overview');
+    await screen.findByRole('heading', { name: 'Command Center' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'NOC Wallboard' }));
+    expect(screen.getByTestId('wallboard-hud')).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(store.getState().uiShell.wallboardActive).toBe(false);
+    expect(screen.queryByTestId('wallboard-hud')).not.toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Workspace navigation rail' })).toBeInTheDocument();
+    expect(screen.getByRole('banner')).toBeInTheDocument();
+
+    // Re-enter and exit via HUD button
+    fireEvent.click(screen.getByRole('button', { name: 'NOC Wallboard' }));
+    expect(screen.getByTestId('wallboard-hud')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Exit Wallboard/ }));
+    expect(store.getState().uiShell.wallboardActive).toBe(false);
+    expect(screen.queryByTestId('wallboard-hud')).not.toBeInTheDocument();
   });
 });

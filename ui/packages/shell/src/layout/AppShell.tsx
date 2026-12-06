@@ -27,9 +27,14 @@ import {
   setRoute,
   setSystemTheme,
   setThemeMode,
+  setWallboardActive,
+  setWallboardIntervalSec,
+  setWallboardPaused,
   toggleRailCollapsed,
+  toggleWallboardActive,
   type DataMode,
   type ThemeMode,
+  type WallboardIntervalSec,
 } from '../store/uiShellSlice';
 
 interface NavEntry {
@@ -137,6 +142,15 @@ const DATA_MODES: ReadonlyArray<{ id: DataMode; label: string }> = [
   { id: 'demo', label: 'Pitch Demo' },
 ];
 
+const WALLBOARD_ROUTES = ['/overview', '/topology', '/incidents', '/metrics'] as const;
+const WALLBOARD_INTERVALS: ReadonlyArray<WallboardIntervalSec> = [15, 30, 60];
+const WALLBOARD_ROUTE_LABELS: Record<(typeof WALLBOARD_ROUTES)[number], string> = {
+  '/overview': 'Command Center',
+  '/topology': 'Service Topology',
+  '/incidents': 'Problems & RCA',
+  '/metrics': 'Performance',
+};
+
 function userInitials(label: string): string {
   const parts = label.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) {
@@ -165,6 +179,9 @@ export function AppShell() {
   const tenants = useAppSelector((s) => s.uiShell.tenants);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
   const commandPaletteOpen = useAppSelector((s) => s.uiShell.commandPaletteOpen);
+  const wallboardActive = useAppSelector((s) => s.uiShell.wallboardActive);
+  const wallboardPaused = useAppSelector((s) => s.uiShell.wallboardPaused);
+  const wallboardIntervalSec = useAppSelector((s) => s.uiShell.wallboardIntervalSec);
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
@@ -201,11 +218,45 @@ export function AppShell() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         dispatch(setCommandPaletteOpen(!commandPaletteOpen));
+        return;
+      }
+      if (wallboardActive && event.key === 'Escape') {
+        event.preventDefault();
+        dispatch(setWallboardActive(false));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [dispatch, commandPaletteOpen]);
+  }, [dispatch, commandPaletteOpen, wallboardActive]);
+
+  const advanceWallboardRoute = () => {
+    const idx = WALLBOARD_ROUTES.indexOf(
+      location.pathname as (typeof WALLBOARD_ROUTES)[number],
+    );
+    const nextPath = WALLBOARD_ROUTES[(idx + 1) % WALLBOARD_ROUTES.length];
+    navigate(nextPath);
+  };
+
+  useEffect(() => {
+    if (!wallboardActive || wallboardPaused || isLoginRoute) {
+      return;
+    }
+    const timerId = window.setInterval(() => {
+      const idx = WALLBOARD_ROUTES.indexOf(
+        location.pathname as (typeof WALLBOARD_ROUTES)[number],
+      );
+      const nextPath = WALLBOARD_ROUTES[(idx + 1) % WALLBOARD_ROUTES.length];
+      navigate(nextPath);
+    }, wallboardIntervalSec * 1000);
+    return () => window.clearInterval(timerId);
+  }, [
+    wallboardActive,
+    wallboardPaused,
+    wallboardIntervalSec,
+    isLoginRoute,
+    location.pathname,
+    navigate,
+  ]);
 
   const tenantMenuItems: PopoverMenuItem[] = useMemo(
     () =>
@@ -278,8 +329,15 @@ export function AppShell() {
         icon: 'shield',
         keywords: ['login', 'sign in', 'portal'],
       },
+      {
+        id: 'action:toggle-wallboard',
+        label: wallboardActive ? 'Exit NOC Wallboard' : 'Launch NOC Wallboard',
+        group: 'Actions',
+        icon: 'metrics',
+        keywords: ['wallboard', 'noc', 'kiosk', 'rotate'],
+      },
     ],
-    [resolved, dataMode],
+    [resolved, dataMode, wallboardActive],
   );
 
   const handleCommandSelect = (item: CommandItem) => {
@@ -301,6 +359,17 @@ export function AppShell() {
     }
     if (item.id === 'action:login-page') {
       navigate('/login');
+      return;
+    }
+    if (item.id === 'action:toggle-wallboard') {
+      const nextActive = !wallboardActive;
+      dispatch(toggleWallboardActive());
+      if (
+        nextActive &&
+        !WALLBOARD_ROUTES.includes(location.pathname as (typeof WALLBOARD_ROUTES)[number])
+      ) {
+        navigate('/overview');
+      }
     }
   };
 
@@ -354,6 +423,57 @@ export function AppShell() {
       {isLoginRoute ? (
         <main {...stylex.props(shellStyles.loginMain)}>
           <AppRouter />
+        </main>
+      ) : wallboardActive ? (
+        <main {...stylex.props(shellStyles.wallboardMain)}>
+          <AppRouter />
+          <div
+            data-testid="wallboard-hud"
+            role="region"
+            aria-label="NOC Wallboard controls"
+            {...stylex.props(shellStyles.wallboardHud)}
+          >
+            <span {...stylex.props(shellStyles.wallboardHudBadge)}>
+              {WALLBOARD_ROUTE_LABELS[
+                location.pathname as (typeof WALLBOARD_ROUTES)[number]
+              ] ?? 'NOC Wallboard'}
+            </span>
+            <button
+              type="button"
+              onClick={() => dispatch(setWallboardPaused(!wallboardPaused))}
+              {...stylex.props(shellStyles.wallboardHudBtn)}
+            >
+              {wallboardPaused ? 'Resume' : 'Pause'}
+            </button>
+            {WALLBOARD_INTERVALS.map((sec) => (
+              <button
+                key={sec}
+                type="button"
+                aria-pressed={wallboardIntervalSec === sec}
+                onClick={() => dispatch(setWallboardIntervalSec(sec))}
+                {...stylex.props(
+                  shellStyles.wallboardHudBtn,
+                  wallboardIntervalSec === sec && shellStyles.wallboardHudBtnActive,
+                )}
+              >
+                {sec}s
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={advanceWallboardRoute}
+              {...stylex.props(shellStyles.wallboardHudBtn)}
+            >
+              Next
+            </button>
+            <button
+              type="button"
+              onClick={() => dispatch(setWallboardActive(false))}
+              {...stylex.props(shellStyles.wallboardHudBtn)}
+            >
+              Exit Wallboard (Esc)
+            </button>
+          </div>
         </main>
       ) : (
         <div {...stylex.props(shellStyles.workspaceBody)}>
@@ -505,6 +625,24 @@ export function AppShell() {
                     </button>
                   ))}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    dispatch(setWallboardActive(true));
+                    if (
+                      !WALLBOARD_ROUTES.includes(
+                        location.pathname as (typeof WALLBOARD_ROUTES)[number],
+                      )
+                    ) {
+                      navigate('/overview');
+                    }
+                  }}
+                  {...stylex.props(shellStyles.wallboardToggleBtn)}
+                >
+                  <Icon name="metrics" size={14} />
+                  <span>NOC Wallboard</span>
+                </button>
 
                 <PopoverMenu
                   align="right"
