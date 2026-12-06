@@ -1,8 +1,9 @@
-"""Stateless alert rule evaluator polling ClickHouse and dispatching SSRF-safe webhooks."""
+"""Stateless alert rule evaluator polling ClickHouse and dispatching SSRF-safe channels."""
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import operator as py_op
 import os
@@ -48,6 +49,21 @@ class EvaluatedIncident:
     value: float
     threshold: float
     webhooks_dispatched: int
+
+
+@dataclass(frozen=True)
+class _SilenceRules:
+    silence_all: bool
+    silenced_rule_ids: frozenset[str]
+    silenced_hosts: frozenset[str]
+    silenced_rule_hosts: frozenset[tuple[str, str]]
+
+    def is_suppressed(self, rule_id: str, host_id: str) -> bool:
+        if self.silence_all or rule_id in self.silenced_rule_ids:
+            return True
+        if host_id in self.silenced_hosts:
+            return True
+        return (rule_id, host_id) in self.silenced_rule_hosts
 
 
 def _allow_private_webhooks() -> bool:
@@ -107,6 +123,63 @@ def _evaluate_rule_ch(
     return [(str(row[0]), float(row[1])) for row in result.result_rows]
 
 
+def _check_metric_exists_ch(
+    ch_client: Any,
+    tenant_id: str,
+    metric_name: str,
+) -> bool:
+    sql = (
+        "SELECT count() FROM metrics_series FINAL "
+        "WHERE tenant_id = %(tenant_id)s AND metric_name = %(metric_name)s"
+    )
+    result = ch_client.query(
+        sql,
+        parameters={"tenant_id": tenant_id, "metric_name": metric_name},
+    )
+    if not result.result_rows:
+        return False
+    return int(result.result_rows[0][0]) > 0
+
+
+def _match_tag(tags: dict[str, Any], tag_expr: str) -> bool:
+    if "=" in tag_expr:
+        k, v = tag_expr.split("=", 1)
+        return str(tags.get(k, "")) == v
+    return tag_expr in tags
+
+
+def _resolve_hosts_for_target(
+    host_rows: list[tuple[Any, ...]],
+    target_type: str,
+    target_value: str,
+) -> set[str]:
+    if target_type == "host":
+        return {target_value} if target_value else set()
+    matched: set[str] = set()
+    for row in host_rows:
+        if not isinstance(row, (tuple, list)) or len(row) < 3:
+            continue
+        host_id = str(row[0])
+        group_name = row[1]
+        tags = row[2] if isinstance(row[2], dict) else {}
+        if target_type == "group" and group_name is not None and str(group_name) == target_value:
+            matched.add(host_id)
+        elif target_type == "tag" and target_value and _match_tag(tags, target_value):
+            matched.add(host_id)
+    return matched
+
+
+def _load_host_metadata(cur: Any) -> list[tuple[Any, ...]]:
+    cur.execute(
+        """
+        SELECT host_id, group_name, tags
+        FROM host_metadata
+        WHERE decommissioned_at IS NULL
+        """
+    )
+    return [r for r in cur.fetchall() if isinstance(r, (tuple, list)) and len(r) >= 3]
+
+
 def _load_suppressed_hosts(cur: Any, eval_now: datetime) -> set[str]:
     """Return host_ids suppressed by active maintenance windows for the current RLS tenant."""
     cur.execute(
@@ -138,30 +211,148 @@ def _load_suppressed_hosts(cur: Any, eval_now: datetime) -> set[str]:
             tag_targets.append(t_val)
 
     if group_targets or tag_targets:
-        cur.execute(
-            """
-            SELECT host_id, group_name, tags
-            FROM host_metadata
-            WHERE decommissioned_at IS NULL
-            """
-        )
-        for host_id_raw, group_name, tags_raw in cur.fetchall():
+        for host_id_raw, group_name, tags_raw in _load_host_metadata(cur):
             host_id = str(host_id_raw)
             if group_name is not None and str(group_name) in group_targets:
                 suppressed.add(host_id)
                 continue
             tags = tags_raw if isinstance(tags_raw, dict) else {}
             for tag_expr in tag_targets:
-                if "=" in tag_expr:
-                    k, v = tag_expr.split("=", 1)
-                    if str(tags.get(k, "")) == v:
-                        suppressed.add(host_id)
-                        break
-                elif tag_expr in tags:
+                if _match_tag(tags, tag_expr):
                     suppressed.add(host_id)
                     break
 
     return suppressed
+
+
+def _load_active_silences(
+    cur: Any,
+    eval_now: datetime,
+    host_rows_cache: list[tuple[Any, ...]] | None = None,
+) -> tuple[_SilenceRules, list[tuple[Any, ...]] | None]:
+    """Load active, non-expired alert_silences for the current RLS tenant."""
+    cur.execute(
+        """
+        SELECT rule_id, target_type, target_value
+        FROM alert_silences
+        WHERE cancelled_at IS NULL AND starts_at <= %s AND ends_at > %s
+        """,
+        (eval_now, eval_now),
+    )
+    rows = cur.fetchall()
+    silence_all = False
+    silenced_rule_ids: set[str] = set()
+    silenced_hosts: set[str] = set()
+    silenced_rule_hosts: set[tuple[str, str]] = set()
+    meta_rows = host_rows_cache
+
+    for row in rows:
+        if not isinstance(row, (tuple, list)) or len(row) < 3:
+            continue
+        rule_id_raw, t_type_raw, t_val_raw = row[0], row[1], row[2]
+        t_type = str(t_type_raw)
+        t_val = str(t_val_raw or "")
+        rule_id_str = str(rule_id_raw) if rule_id_raw is not None else None
+
+        if t_type == "all" and rule_id_str is None:
+            silence_all = True
+        elif t_type == "all" and rule_id_str is not None:
+            silenced_rule_ids.add(rule_id_str)
+        elif t_type == "rule":
+            target_rule = rule_id_str or t_val
+            if target_rule:
+                silenced_rule_ids.add(target_rule)
+        elif t_type in ("host", "group", "tag"):
+            if t_type == "host":
+                matched_hosts = {t_val} if t_val else set()
+            else:
+                if meta_rows is None:
+                    meta_rows = _load_host_metadata(cur)
+                matched_hosts = _resolve_hosts_for_target(meta_rows, t_type, t_val)
+            if rule_id_str is not None:
+                for h in matched_hosts:
+                    silenced_rule_hosts.add((rule_id_str, h))
+            else:
+                silenced_hosts.update(matched_hosts)
+
+    return (
+        _SilenceRules(
+            silence_all=silence_all,
+            silenced_rule_ids=frozenset(silenced_rule_ids),
+            silenced_hosts=frozenset(silenced_hosts),
+            silenced_rule_hosts=frozenset(silenced_rule_hosts),
+        ),
+        meta_rows,
+    )
+
+
+def _parse_channel_ids(raw: Any) -> list[str]:
+    if not raw:
+        return []
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(raw, list):
+        return []
+    return [str(x) for x in raw if x is not None]
+
+
+def _unpack_rule_row(
+    rule_row: tuple[Any, ...],
+) -> tuple[str, str, str, str, float, int, str, str, str, str, list[str]]:
+    rule_id = str(rule_row[0])
+    rule_name = str(rule_row[1])
+    metric_name = str(rule_row[2])
+    op_str = str(rule_row[3])
+    threshold = float(rule_row[4])
+    win_s = int(rule_row[5])
+    agg = str(rule_row[6])
+    sev = str(rule_row[7])
+    target_type = str(rule_row[8]) if len(rule_row) > 8 and rule_row[8] else "all"
+    target_value = str(rule_row[9]) if len(rule_row) > 9 and rule_row[9] is not None else ""
+    channel_ids = _parse_channel_ids(rule_row[10]) if len(rule_row) > 10 else []
+    return (
+        rule_id,
+        rule_name,
+        metric_name,
+        op_str,
+        threshold,
+        win_s,
+        agg,
+        sev,
+        target_type,
+        target_value,
+        channel_ids,
+    )
+
+
+def _unpack_channels(rows: list[tuple[Any, ...]]) -> list[tuple[str | None, str, str]]:
+    channels: list[tuple[str | None, str, str]] = []
+    for row in rows:
+        if not isinstance(row, (tuple, list)) or not row:
+            continue
+        if len(row) == 1:
+            channels.append((None, str(row[0]), "webhook"))
+        elif len(row) == 2:
+            channels.append((str(row[0]), str(row[1]), "webhook"))
+        else:
+            channels.append((str(row[0]), str(row[1]), str(row[2] or "webhook")))
+    return channels
+
+
+def _select_urls_for_rule(
+    channels: list[tuple[str | None, str, str]],
+    rule_channel_ids: list[str],
+) -> list[str]:
+    http_channels = [
+        (cid, url) for cid, url, ctype in channels if ctype != "email" and url.strip() != ""
+    ]
+    if rule_channel_ids:
+        wanted = set(rule_channel_ids)
+        return [url for cid, url in http_channels if cid is not None and cid in wanted]
+    return [url for _, url in http_channels]
 
 
 async def evaluate_once(
@@ -207,7 +398,8 @@ async def evaluate_once(
                         cur.execute(
                             """
                             SELECT id, name, metric_name, operator, threshold,
-                                   window_seconds, aggregation, severity
+                                   window_seconds, aggregation, severity,
+                                   target_type, target_value, channel_ids
                             FROM alert_rules
                             WHERE enabled = true
                             """
@@ -218,17 +410,18 @@ async def evaluate_once(
 
                         cur.execute(
                             """
-                            SELECT url
+                            SELECT id, url, channel_type
                             FROM webhook_targets
                             WHERE enabled = true
                             """
                         )
-                        webhook_urls = [str(r[0]) for r in cur.fetchall()]
+                        channels = _unpack_channels(cur.fetchall())
                         suppressed_hosts = _load_suppressed_hosts(cur, eval_now)
+                        silences, host_meta_cache = _load_active_silences(cur, eval_now)
 
                         for rule_row in rules:
                             (
-                                rule_id_raw,
+                                rule_id,
                                 rule_name,
                                 metric_name,
                                 op_str,
@@ -236,9 +429,11 @@ async def evaluate_once(
                                 win_s,
                                 agg,
                                 sev,
-                            ) = rule_row
-                            rule_id = str(rule_id_raw)
-                            op_fn = _OP_FUNCS.get(str(op_str))
+                                target_type,
+                                target_value,
+                                rule_channel_ids,
+                            ) = _unpack_rule_row(rule_row)
+                            op_fn = _OP_FUNCS.get(op_str)
                             if op_fn is None:
                                 logger.warning(
                                     "Skipping rule %s with unsupported operator %r",
@@ -247,36 +442,76 @@ async def evaluate_once(
                                 )
                                 continue
 
-                            host_values = _evaluate_rule_ch(
-                                ch_client,
-                                tenant_id=tenant_id,
-                                metric_name=str(metric_name),
-                                aggregation=str(agg),
-                                window_seconds=int(win_s),
-                                now=eval_now,
-                            )
+                            eval_error: str | None = None
+                            eval_error_code: str | None = None
+                            rule_fired = False
+
+                            try:
+                                host_values = _evaluate_rule_ch(
+                                    ch_client,
+                                    tenant_id=tenant_id,
+                                    metric_name=metric_name,
+                                    aggregation=agg,
+                                    window_seconds=win_s,
+                                    now=eval_now,
+                                )
+                            except Exception as exc:
+                                eval_error_code = "query_error"
+                                eval_error = f"Metric query failed: {exc}"
+                                host_values = []
+
+                            if eval_error is None and not host_values:
+                                try:
+                                    if _check_metric_exists_ch(ch_client, tenant_id, metric_name):
+                                        eval_error_code = "no_data"
+                                        eval_error = "No data received in evaluation window"
+                                    else:
+                                        eval_error_code = "metric_not_found"
+                                        eval_error = "Metric not found in ingested telemetry"
+                                except Exception:
+                                    eval_error_code = "no_data"
+                                    eval_error = "No data received in evaluation window"
+
+                            allowed_hosts: set[str] | None = None
+                            if target_type != "all" and target_value:
+                                if target_type == "host":
+                                    allowed_hosts = {target_value}
+                                else:
+                                    if host_meta_cache is None:
+                                        host_meta_cache = _load_host_metadata(cur)
+                                    allowed_hosts = _resolve_hosts_for_target(
+                                        host_meta_cache, target_type, target_value
+                                    )
+
+                            rule_urls = _select_urls_for_rule(channels, rule_channel_ids)
+
                             for host_id, val in host_values:
-                                if host_id in suppressed_hosts:
+                                if allowed_hosts is not None and host_id not in allowed_hosts:
+                                    continue
+                                if host_id in suppressed_hosts or silences.is_suppressed(
+                                    rule_id, host_id
+                                ):
                                     logger.info(
-                                        "Suppressing alert for host %s (maintenance window)",
+                                        "Suppressing alert for rule %s host %s (muted/maintenance)",
+                                        rule_id,
                                         host_id,
                                     )
                                     continue
-                                if not op_fn(val, float(threshold)):
+                                if not op_fn(val, threshold):
                                     continue
 
                                 title = f"{rule_name} on {host_id}"
                                 summary = (
                                     f"{agg}({metric_name})={val:.4g} {op_str} "
-                                    f"{float(threshold):.4g} over {int(win_s)}s"
+                                    f"{threshold:.4g} over {win_s}s"
                                 )
                                 firing = AlertFiring(
                                     rule_id=rule_id,
                                     host_id=host_id,
-                                    metric_name=str(metric_name),
+                                    metric_name=metric_name,
                                     value=val,
-                                    threshold=float(threshold),
-                                    severity=str(sev),
+                                    threshold=threshold,
+                                    severity=sev,
                                     title=title,
                                     summary=summary,
                                     fired_at=eval_now,
@@ -290,17 +525,18 @@ async def evaluate_once(
                                 if not corr.created:
                                     continue
 
+                                rule_fired = True
                                 incident_id = corr.incident_id
                                 payload = {
                                     "incident_id": incident_id,
                                     "tenant_id": tenant_id,
                                     "rule_id": rule_id,
-                                    "rule_name": str(rule_name),
+                                    "rule_name": rule_name,
                                     "host_id": host_id,
-                                    "metric_name": str(metric_name),
+                                    "metric_name": metric_name,
                                     "value": val,
-                                    "threshold": float(threshold),
-                                    "severity": str(sev),
+                                    "threshold": threshold,
+                                    "severity": sev,
                                     "title": title,
                                     "summary": summary,
                                     "triggered_at": eval_now.isoformat(),
@@ -311,15 +547,37 @@ async def evaluate_once(
                                     rule_id=rule_id,
                                     host_id=host_id,
                                     value=val,
-                                    threshold=float(threshold),
+                                    threshold=threshold,
                                     webhooks_dispatched=0,
                                 )
-                                pending_notifications.append((item, payload, webhook_urls))
+                                pending_notifications.append((item, payload, rule_urls))
+
+                            cur.execute(
+                                """
+                                UPDATE alert_rules
+                                SET last_eval_at = %s,
+                                    last_eval_error = %s,
+                                    last_eval_error_code = %s,
+                                    last_triggered_at = CASE
+                                        WHEN %s THEN %s ELSE last_triggered_at
+                                    END
+                                WHERE id = %s
+                                """,
+                                (
+                                    eval_now,
+                                    eval_error,
+                                    eval_error_code,
+                                    rule_fired,
+                                    eval_now,
+                                    rule_id,
+                                ),
+                            )
 
             for item, payload, urls in pending_notifications:
                 dispatched = 0
                 for raw_url in urls:
                     try:
+                        # [HUMAN REVIEW] Re-validate URL before outbound dispatch
                         safe_url = validate_webhook_url(raw_url, allow_private=allow_private)
                         resp = await client.post(safe_url, json=payload)
                         resp.raise_for_status()
@@ -358,33 +616,16 @@ async def run_loop() -> None:
 
     for sig in (signal.SIGINT, signal.SIGTERM):
         try:
-            signal.signal(sig, _handle_stop)
-        except (ValueError, OSError):
+            asyncio.get_running_loop().add_signal_handler(sig, _handle_stop)
+        except NotImplementedError:
             pass
 
-    logger.info("Alert evaluator started (interval=%.1fs)", interval)
     while not stop_event.is_set():
         try:
-            triggered = await evaluate_once()
-            if triggered:
-                logger.info("Triggered %d new incident(s)", len(triggered))
+            await evaluate_once()
         except Exception:
             logger.exception("Alert evaluation cycle failed")
-
         try:
             await asyncio.wait_for(stop_event.wait(), timeout=interval)
         except TimeoutError:
             continue
-    logger.info("Alert evaluator stopped")
-
-
-def main() -> None:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-    )
-    asyncio.run(run_loop())
-
-
-if __name__ == "__main__":
-    main()
