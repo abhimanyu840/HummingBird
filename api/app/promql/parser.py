@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from typing import Literal
@@ -22,7 +23,7 @@ _DURATION_MULTIPLIERS: dict[str, int] = {
 }
 
 _DURATION_PART_RE = re.compile(r"(\d+)([smhdwy])")
-_AGGREGATORS = frozenset({"sum", "avg", "min", "max"})
+_AGGREGATORS = frozenset({"sum", "avg", "min", "max", "quantile"})
 _RANGE_FUNCTIONS = frozenset({"rate", "avg_over_time"})
 
 
@@ -200,9 +201,10 @@ class CallExpr:
 
 @dataclass(frozen=True)
 class AggrExpr:
-    op: Literal["sum", "avg", "min", "max"]
+    op: Literal["sum", "avg", "min", "max", "quantile"]
     grouping: tuple[str, ...]
     expr: VectorSelector | CallExpr
+    quantile: float | None = None
 
 
 PromQLExpr = VectorSelector | MatrixSelector | CallExpr | AggrExpr
@@ -285,6 +287,25 @@ class _Parser:
             grouping = self._parse_by_clause()
 
         self._expect(TokenType.LPAREN, f"Expected '(' after {op_name}")
+        quantile_val: float | None = None
+        if op_name == "quantile":
+            q_tok = self._expect(
+                TokenType.NUMBER,
+                "quantile() requires a numeric parameter between 0 and 1 (exclusive)",
+            )
+            try:
+                q_num = float(q_tok.value)
+            except ValueError as exc:
+                raise PromQLError(
+                    f"Invalid quantile parameter {q_tok.value!r}"
+                ) from exc
+            if not math.isfinite(q_num) or not (0.0 < q_num < 1.0):
+                raise PromQLError(
+                    f"quantile() parameter must be strictly between 0 and 1, got {q_tok.value!r}"
+                )
+            quantile_val = q_num
+            self._expect(TokenType.COMMA, "Expected ',' after quantile parameter")
+
         inner = self._parse_expr()
         if not isinstance(inner, (VectorSelector, CallExpr)):
             raise PromQLError(
@@ -299,7 +320,12 @@ class _Parser:
         ):
             grouping = self._parse_by_clause()
 
-        return AggrExpr(op=op_name, grouping=grouping, expr=inner)  # type: ignore[arg-type]
+        return AggrExpr(
+            op=op_name,
+            grouping=grouping,
+            expr=inner,
+            quantile=quantile_val,
+        )  # type: ignore[arg-type]
 
     def _parse_call(self) -> CallExpr:
         fn_tok = self._advance()

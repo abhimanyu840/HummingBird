@@ -331,3 +331,104 @@ def test_instant_and_metadata_compilers_bind_tenant_id() -> None:
     q4 = compile_label_values_query("env", [], TENANT_A)
     assert q4.params["tenant_id"] == str(TENANT_A)
     assert q4.params["target_label"] == "env"
+
+
+def test_parser_quantile_aggregation() -> None:
+    ast1 = parse_promql("quantile(0.95, system.cpu.utilization)")
+    assert isinstance(ast1, AggrExpr)
+    assert ast1.op == "quantile"
+    assert ast1.quantile == 0.95
+    assert ast1.grouping == ()
+    assert isinstance(ast1.expr, VectorSelector)
+    assert ast1.expr.metric_name == "system.cpu.utilization"
+
+    ast2 = parse_promql('quantile by (host_id) (0.95, system.cpu.utilization{env="prod"})')
+    assert isinstance(ast2, AggrExpr)
+    assert ast2.op == "quantile"
+    assert ast2.quantile == 0.95
+    assert ast2.grouping == ("host_id",)
+    assert isinstance(ast2.expr, VectorSelector)
+    assert ast2.expr.matchers == (LabelMatcher(name="env", op="=", value="prod"),)
+
+    ast3 = parse_promql("quantile(0.95, system.cpu.utilization) by (host_id)")
+    assert isinstance(ast3, AggrExpr)
+    assert ast3.op == "quantile"
+    assert ast3.quantile == 0.95
+    assert ast3.grouping == ("host_id",)
+
+
+@pytest.mark.parametrize(
+    "bad_quantile_query",
+    [
+        "quantile(0, system.cpu.utilization)",
+        "quantile(1, system.cpu.utilization)",
+        "quantile(1.5, system.cpu.utilization)",
+        "quantile(-0.1, system.cpu.utilization)",
+        "quantile(system.cpu.utilization)",
+        "quantile(0.95 system.cpu.utilization)",
+    ],
+)
+def test_parser_rejects_invalid_quantile(bad_quantile_query: str) -> None:
+    with pytest.raises(PromQLError):
+        parse_promql(bad_quantile_query)
+
+
+def test_compiler_quantile_parameterized_raw_and_rollup() -> None:
+    ast = parse_promql("quantile by (host_id) (0.95, system.cpu.utilization)")
+    start = datetime(2026, 12, 5, 10, 0, tzinfo=UTC)
+    end = datetime(2026, 12, 5, 11, 0, tzinfo=UTC)
+
+    q_raw = compile_query_range(ast, TENANT_A, start, end, step_seconds=15)
+    assert q_raw.table == "metrics_samples"
+    assert "quantile(%(q_param)s)(r.value) AS val" in q_raw.sql
+    assert q_raw.params["q_param"] == 0.95
+    assert q_raw.params["tenant_id"] == str(TENANT_A)
+    assert "r.tenant_id = %(tenant_id)s" in q_raw.sql
+
+    q_rollup = compile_query_range(ast, TENANT_A, start, end, step_seconds=60)
+    assert q_rollup.table == "metrics_1m"
+    assert "quantile(%(q_param)s)(val) AS val" in q_rollup.sql
+    assert "avgMerge(r.avg_val) AS val" in q_rollup.sql
+    assert q_rollup.params["q_param"] == 0.95
+    assert q_rollup.params["tenant_id"] == str(TENANT_A)
+    assert "r.tenant_id = %(tenant_id)s" in q_rollup.sql
+
+    q_instant = compile_query(ast, TENANT_A, end)
+    assert "quantile(%(q_param)s)(val) AS val" in q_instant.sql
+    assert q_instant.params["q_param"] == 0.95
+    assert q_instant.params["tenant_id"] == str(TENANT_A)
+    assert "r.tenant_id = %(tenant_id)s" in q_instant.sql
+
+
+def test_query_range_endpoint_quantile_passes_q_param() -> None:
+    rows = [
+        ("web-01", 1764928800, 77.4),
+        ("web-01", 1764928860, 81.2),
+    ]
+    client, fake_ch = _make_client(rows=rows)
+
+    resp = client.get(
+        "/api/v1/query_range",
+        params={
+            "query": "quantile by (host_id) (0.95, system.cpu.utilization)",
+            "start": "1764928800",
+            "end": "1764932400",
+            "step": "60",
+        },
+        headers=_auth_headers(),
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "success"
+    assert body["data"]["resultType"] == "matrix"
+    assert body["data"]["result"] == [
+        {
+            "metric": {"host_id": "web-01"},
+            "values": [[1764928800.0, "77.4"], [1764928860.0, "81.2"]],
+        }
+    ]
+    assert len(fake_ch.calls) == 1
+    sql, params = fake_ch.calls[0]
+    assert "quantile(%(q_param)s)" in sql
+    assert params["q_param"] == 0.95
+    assert params["tenant_id"] == str(TENANT_A)

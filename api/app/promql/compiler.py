@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -25,6 +26,22 @@ _ALLOWED_AGGR_SQL = {
     "min": "min",
     "max": "max",
 }
+
+
+def _resolve_aggr_sql(aggr: AggrExpr, params: dict[str, Any]) -> str:
+    """Resolve aggregation operator to a safe ClickHouse SQL function and bind params."""
+    if aggr.op == "quantile":
+        if (
+            aggr.quantile is None
+            or not math.isfinite(aggr.quantile)
+            or not (0.0 < aggr.quantile < 1.0)
+        ):
+            raise PromQLError(f"Invalid quantile parameter {aggr.quantile!r}")
+        params["q_param"] = float(aggr.quantile)
+        return "quantile(%(q_param)s)"
+    if aggr.op not in _ALLOWED_AGGR_SQL:
+        raise PromQLError(f"Unsupported aggregation operator {aggr.op!r}")
+    return _ALLOWED_AGGR_SQL[aggr.op]
 
 
 @dataclass(frozen=True)
@@ -201,12 +218,12 @@ def compile_query_range(
         )
         return CompiledQuery(sql=sql, params=params, table=table, is_aggregated=False)
 
-    agg_sql = _ALLOWED_AGGR_SQL[aggr.op]
+    agg_sql = _resolve_aggr_sql(aggr, params)
     by_selects, by_aliases = _compile_by_projections(aggr.grouping, params)
     outer_cols = ", ".join(by_aliases + ["ts"]) if by_aliases else "ts"
     inner_cols = ", ".join(by_selects + [ts_bucket]) if by_selects else ts_bucket
 
-    if is_rate or (table != "metrics_samples" and aggr.op == "sum"):
+    if is_rate or (table != "metrics_samples" and aggr.op in ("sum", "quantile")):
         # Compute per-series rate or per-series avgMerge first, then aggregate across series
         sub_group_cols = ", ".join(["r.series_id"] + by_aliases + ["ts"])
         sql = (
@@ -312,7 +329,7 @@ def compile_query(
         )
         return CompiledQuery(sql=sql, params=params, table=table, is_aggregated=False)
 
-    agg_sql = _ALLOWED_AGGR_SQL[aggr.op]
+    agg_sql = _resolve_aggr_sql(aggr, params)
     by_selects, by_aliases = _compile_by_projections(aggr.grouping, params)
     outer_group = ", ".join(by_aliases)
     inner_cols = ", ".join(by_selects) if by_selects else ""
