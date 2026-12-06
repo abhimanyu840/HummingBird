@@ -1,0 +1,190 @@
+import { createSlice, type PayloadAction, type WithSlice } from '@reduxjs/toolkit';
+import { rootReducer } from '@hummingbird/shell';
+import type {
+  AgentFootprintSummary,
+  AiEngineConfig,
+  ConnectorConfig,
+  DataSourceConnection,
+  EnrolledAgent,
+  EnrollmentTokenRecord,
+  JsonIngestEndpoint,
+  MappingProfile,
+  PollTarget,
+} from './connectionsApi';
+
+export type ConnectionsTab = 'databases' | 'connectors' | 'telemetry' | 'agents' | 'ai';
+
+export interface ConnectionsState {
+  activeTab: ConnectionsTab;
+  sources: DataSourceConnection[];
+  connectors: ConnectorConfig[];
+  profiles: MappingProfile[];
+  selectedProfileId: string | null;
+  pollTargets: PollTarget[];
+  jsonEndpoints: JsonIngestEndpoint[];
+  enrollmentTokens: EnrollmentTokenRecord[];
+  enrolledAgents: EnrolledAgent[];
+  aiEngine: AiEngineConfig | null;
+  agentFootprint: AgentFootprintSummary | null;
+  requestEpoch: number;
+  loading: boolean;
+  error: string | null;
+}
+
+const initialState: ConnectionsState = {
+  activeTab: 'databases',
+  sources: [],
+  connectors: [],
+  profiles: [],
+  selectedProfileId: null,
+  pollTargets: [],
+  jsonEndpoints: [],
+  enrollmentTokens: [],
+  enrolledAgents: [],
+  aiEngine: null,
+  agentFootprint: null,
+  requestEpoch: 0,
+  loading: false,
+  error: null,
+};
+
+export const connectionsSlice = createSlice({
+  name: 'connections',
+  initialState,
+  reducers: {
+    setActiveTab(state, action: PayloadAction<ConnectionsTab>) {
+      state.activeTab = action.payload;
+    },
+    setSelectedProfileId(state, action: PayloadAction<string | null>) {
+      state.selectedProfileId = action.payload;
+    },
+    setConnectionsLoading(state, action: PayloadAction<boolean>) {
+      state.loading = action.payload;
+    },
+    setConnectionsError(state, action: PayloadAction<string | null>) {
+      state.error = action.payload;
+      state.loading = false;
+    },
+    bumpRequestEpoch(state) {
+      state.requestEpoch += 1;
+    },
+    setConnectionsData(
+      state,
+      action: PayloadAction<
+        Partial<
+          Pick<
+            ConnectionsState,
+            | 'sources'
+            | 'connectors'
+            | 'profiles'
+            | 'selectedProfileId'
+            | 'pollTargets'
+            | 'jsonEndpoints'
+            | 'enrollmentTokens'
+            | 'enrolledAgents'
+            | 'aiEngine'
+            | 'agentFootprint'
+          >
+        >
+      >,
+    ) {
+      if (action.payload.sources !== undefined) state.sources = action.payload.sources;
+      if (action.payload.connectors !== undefined) state.connectors = action.payload.connectors;
+      if (action.payload.profiles !== undefined) state.profiles = action.payload.profiles;
+      if (action.payload.selectedProfileId !== undefined) {
+        state.selectedProfileId = action.payload.selectedProfileId;
+      }
+      if (action.payload.pollTargets !== undefined) state.pollTargets = action.payload.pollTargets;
+      if (action.payload.jsonEndpoints !== undefined) {
+        state.jsonEndpoints = action.payload.jsonEndpoints;
+      }
+      if (action.payload.enrollmentTokens !== undefined) {
+        state.enrollmentTokens = action.payload.enrollmentTokens;
+      }
+      if (action.payload.enrolledAgents !== undefined) {
+        state.enrolledAgents = action.payload.enrolledAgents;
+      }
+      if (action.payload.aiEngine !== undefined) state.aiEngine = action.payload.aiEngine;
+      if (action.payload.agentFootprint !== undefined) {
+        state.agentFootprint = action.payload.agentFootprint;
+      }
+      state.loading = false;
+      state.error = null;
+    },
+    setSources(state, action: PayloadAction<DataSourceConnection[]>) {
+      state.sources = action.payload;
+      state.loading = false;
+      state.error = null;
+    },
+    setConnectors(state, action: PayloadAction<ConnectorConfig[]>) {
+      state.connectors = action.payload;
+      state.loading = false;
+      state.error = null;
+    },
+    setProfiles(state, action: PayloadAction<MappingProfile[]>) {
+      state.profiles = action.payload;
+      state.loading = false;
+      state.error = null;
+    },
+    setPollTargets(state, action: PayloadAction<PollTarget[]>) {
+      state.pollTargets = action.payload;
+      state.loading = false;
+      state.error = null;
+    },
+    setJsonEndpoints(state, action: PayloadAction<JsonIngestEndpoint[]>) {
+      state.jsonEndpoints = action.payload;
+      state.loading = false;
+      state.error = null;
+    },
+    setEnrollmentTokens(state, action: PayloadAction<EnrollmentTokenRecord[]>) {
+      state.enrollmentTokens = action.payload;
+      state.loading = false;
+      state.error = null;
+    },
+    setEnrolledAgents(state, action: PayloadAction<EnrolledAgent[]>) {
+      state.enrolledAgents = action.payload;
+      state.loading = false;
+      state.error = null;
+    },
+    setAiEngine(state, action: PayloadAction<AiEngineConfig | null>) {
+      state.aiEngine = action.payload;
+      state.loading = false;
+      state.error = null;
+    },
+    setAgentFootprint(state, action: PayloadAction<AgentFootprintSummary | null>) {
+      state.agentFootprint = action.payload;
+    },
+    resetConnectionsState(state) {
+      const nextEpoch = state.requestEpoch + 1;
+      return {
+        ...initialState,
+        activeTab: state.activeTab,
+        requestEpoch: nextEpoch,
+      };
+    },
+  },
+});
+
+declare module '@hummingbird/shell' {
+  interface LazyLoadedSlices extends WithSlice<typeof connectionsSlice> {}
+}
+
+export const injectedConnectionsReducer = connectionsSlice.injectInto(rootReducer);
+export const {
+  setActiveTab,
+  setSelectedProfileId,
+  setConnectionsLoading,
+  setConnectionsError,
+  bumpRequestEpoch,
+  setConnectionsData,
+  setSources,
+  setConnectors,
+  setProfiles,
+  setPollTargets,
+  setJsonEndpoints,
+  setEnrollmentTokens,
+  setEnrolledAgents,
+  setAiEngine,
+  setAgentFootprint,
+  resetConnectionsState,
+} = connectionsSlice.actions;
