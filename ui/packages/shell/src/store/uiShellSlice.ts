@@ -1,6 +1,7 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
 
 export type MfeRoute =
+  | 'overview'
   | 'metrics'
   | 'hosts'
   | 'logs'
@@ -9,6 +10,7 @@ export type MfeRoute =
   | 'topology'
   | 'admin'
   | 'connections';
+export type WallboardIntervalSec = 15 | 30 | 60;
 export type ThemeMode = 'system' | 'dark' | 'light';
 export type ResolvedTheme = 'dark' | 'light';
 export type DataMode = 'live' | 'demo';
@@ -113,6 +115,7 @@ export function resolveTheme(mode: ThemeMode, systemTheme: ResolvedTheme): Resol
 export function routeFromHash(hash: string): MfeRoute {
   const cleaned = hash.replace(/^#\/?/, '').split('?')[0];
   if (
+    cleaned === 'overview' ||
     cleaned === 'metrics' ||
     cleaned === 'hosts' ||
     cleaned === 'logs' ||
@@ -137,6 +140,9 @@ export interface UiShellState {
   tenants: TenantOption[];
   dataMode: DataMode;
   commandPaletteOpen: boolean;
+  wallboardActive: boolean;
+  wallboardPaused: boolean;
+  wallboardIntervalSec: WallboardIntervalSec;
 }
 
 const initialThemeMode = loadStoredThemeMode();
@@ -151,6 +157,9 @@ const initialState: UiShellState = {
   tenants: DEFAULT_TENANTS,
   dataMode: loadStoredDataMode(),
   commandPaletteOpen: false,
+  wallboardActive: false,
+  wallboardPaused: false,
+  wallboardIntervalSec: 30,
 };
 
 export const uiShellSlice = createSlice({
@@ -205,6 +214,24 @@ export const uiShellSlice = createSlice({
     setCommandPaletteOpen(state, action: PayloadAction<boolean>) {
       state.commandPaletteOpen = action.payload;
     },
+    setWallboardActive(state, action: PayloadAction<boolean>) {
+      state.wallboardActive = action.payload;
+      if (!action.payload) {
+        state.wallboardPaused = false;
+      }
+    },
+    toggleWallboardActive(state) {
+      state.wallboardActive = !state.wallboardActive;
+      if (!state.wallboardActive) {
+        state.wallboardPaused = false;
+      }
+    },
+    setWallboardPaused(state, action: PayloadAction<boolean>) {
+      state.wallboardPaused = action.payload;
+    },
+    setWallboardIntervalSec(state, action: PayloadAction<WallboardIntervalSec>) {
+      state.wallboardIntervalSec = action.payload;
+    },
   },
 });
 
@@ -219,4 +246,8 @@ export const {
   setActiveTenantId,
   setDataMode,
   setCommandPaletteOpen,
+  setWallboardActive,
+  toggleWallboardActive,
+  setWallboardPaused,
+  setWallboardIntervalSec,
 } = uiShellSlice.actions;
