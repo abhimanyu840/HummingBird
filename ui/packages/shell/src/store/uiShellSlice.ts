@@ -44,6 +44,14 @@ export const DEFAULT_HOME_SECTIONS: HomeSectionsConfig = {
 export type ThemeMode = 'system' | 'dark' | 'light';
 export type ResolvedTheme = 'dark' | 'light';
 export type DataMode = 'live' | 'demo';
+export type HostsDensity = 'comfortable' | 'compact';
+export interface HostsSavedView {
+  id: string;
+  name: string;
+  filters: Record<string, string | boolean>;
+  columnVisibility: Record<string, boolean>;
+  groupBy: string;
+}
 export type HelpTopicId =
   | 'home'
   | 'hosts'
@@ -85,6 +93,53 @@ const WELCOME_DISMISSED_PREFIX = 'hummingbird.welcomeDismissed';
 const CHECKLIST_DISMISSED_PREFIX = 'hummingbird.checklistDismissed';
 const HOME_SECTIONS_PREFIX = 'hummingbird.homeSections';
 const WALLBOARD_ROUTES_STORAGE_KEY = 'hummingbird.wallboardRoutes';
+const HOSTS_DENSITY_PREFIX = 'hb.hostsDensity';
+const HOSTS_SAVED_VIEWS_PREFIX = 'hb.hostsSavedViews';
+
+function loadStoredHostsDensity(tenantId: string): HostsDensity {
+  if (typeof window === 'undefined') {
+    return 'comfortable';
+  }
+  try {
+    const raw = window.localStorage.getItem(`${HOSTS_DENSITY_PREFIX}.${tenantId}`);
+    if (raw === 'comfortable' || raw === 'compact') {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'comfortable';
+}
+
+function loadStoredHostsSavedViews(tenantId: string): HostsSavedView[] {
+  if (typeof window === 'undefined') {
+    return [];
+  }
+  try {
+    const raw = window.localStorage.getItem(`${HOSTS_SAVED_VIEWS_PREFIX}.${tenantId}`);
+    if (!raw) {
+      return [];
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed.filter(
+      (item): item is HostsSavedView =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof (item as HostsSavedView).id === 'string' &&
+        typeof (item as HostsSavedView).name === 'string' &&
+        typeof (item as HostsSavedView).groupBy === 'string' &&
+        Boolean((item as HostsSavedView).filters) &&
+        typeof (item as HostsSavedView).filters === 'object' &&
+        Boolean((item as HostsSavedView).columnVisibility) &&
+        typeof (item as HostsSavedView).columnVisibility === 'object',
+    );
+  } catch {
+    return [];
+  }
+}
 
 function loadStoredHomeSections(tenantId: string): HomeSectionsConfig {
   if (typeof window === 'undefined') {
@@ -409,6 +464,8 @@ export interface UiShellState {
   timezone: string;
   rememberDevice: boolean;
   rememberedEmail: string;
+  hostsDensity: HostsDensity;
+  hostsSavedViews: HostsSavedView[];
 }
 
 const initialThemeMode = loadStoredThemeMode();
@@ -439,6 +496,8 @@ const initialState: UiShellState = {
   timezone: loadStoredTimezone(),
   rememberDevice: loadStoredRememberDevice(),
   rememberedEmail: loadStoredRememberedEmail(),
+  hostsDensity: loadStoredHostsDensity(initialTenantId),
+  hostsSavedViews: loadStoredHostsSavedViews(initialTenantId),
 };
 
 export const uiShellSlice = createSlice({
@@ -482,6 +541,8 @@ export const uiShellSlice = createSlice({
       state.welcomeDismissed = loadTenantFlag(WELCOME_DISMISSED_PREFIX, nextId);
       state.checklistDismissed = loadTenantFlag(CHECKLIST_DISMISSED_PREFIX, nextId);
       state.homeSections = loadStoredHomeSections(nextId);
+      state.hostsDensity = loadStoredHostsDensity(nextId);
+      state.hostsSavedViews = loadStoredHostsSavedViews(nextId);
       if (DEFAULT_TENANTS.some((tenant) => tenant.id === nextId)) {
         persistStorageItem(TENANT_STORAGE_KEY, nextId);
       }
@@ -631,6 +692,49 @@ export const uiShellSlice = createSlice({
       state.rememberedEmail = trimmed;
       persistStorageItem(REMEMBERED_EMAIL_STORAGE_KEY, trimmed);
     },
+    setHostsDensity(state, action: PayloadAction<HostsDensity>) {
+      if (action.payload !== 'comfortable' && action.payload !== 'compact') {
+        return;
+      }
+      state.hostsDensity = action.payload;
+      persistStorageItem(`${HOSTS_DENSITY_PREFIX}.${state.activeTenantId}`, action.payload);
+    },
+    saveHostsView(
+      state,
+      action: PayloadAction<Omit<HostsSavedView, 'id'> & { id?: string }>,
+    ) {
+      const name = action.payload.name.trim();
+      if (!name) {
+        return;
+      }
+      const id =
+        action.payload.id?.trim() ||
+        `view-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+      const entry: HostsSavedView = {
+        id,
+        name,
+        filters: { ...action.payload.filters },
+        columnVisibility: { ...action.payload.columnVisibility },
+        groupBy: action.payload.groupBy,
+      };
+      const idx = state.hostsSavedViews.findIndex((v) => v.id === id);
+      if (idx >= 0) {
+        state.hostsSavedViews[idx] = entry;
+      } else {
+        state.hostsSavedViews.push(entry);
+      }
+      persistStorageItem(
+        `${HOSTS_SAVED_VIEWS_PREFIX}.${state.activeTenantId}`,
+        JSON.stringify(state.hostsSavedViews),
+      );
+    },
+    deleteHostsView(state, action: PayloadAction<string>) {
+      state.hostsSavedViews = state.hostsSavedViews.filter((v) => v.id !== action.payload);
+      persistStorageItem(
+        `${HOSTS_SAVED_VIEWS_PREFIX}.${state.activeTenantId}`,
+        JSON.stringify(state.hostsSavedViews),
+      );
+    },
   },
 });
 
@@ -668,4 +772,7 @@ export const {
   setTimezone,
   setRememberDevice,
   setRememberedEmail,
+  setHostsDensity,
+  saveHostsView,
+  deleteHostsView,
 } = uiShellSlice.actions;

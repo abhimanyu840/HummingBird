@@ -1,5 +1,6 @@
 import * as stylex from '@stylexjs/stylex';
 import { tokens } from '../tokens.stylex';
+import { Icon, type IconName } from './Icon';
 
 export type StatusPillTone = 'ok' | 'warn' | 'crit' | 'info' | 'neutral';
 
@@ -7,6 +8,7 @@ export interface StatusPillProps {
   tone?: StatusPillTone;
   label: string;
   pulse?: boolean;
+  icon?: IconName;
 }
 
 const pulseAnimation = stylex.keyframes({
@@ -89,7 +91,7 @@ const styles = stylex.create({
   },
 });
 
-export function StatusPill({ tone = 'neutral', label, pulse = false }: StatusPillProps) {
+export function StatusPill({ tone = 'neutral', label, pulse = false, icon }: StatusPillProps) {
   const pillToneStyle =
     tone === 'ok'
       ? styles.toneOk
@@ -114,10 +116,14 @@ export function StatusPill({ tone = 'neutral', label, pulse = false }: StatusPil
 
   return (
     <span data-tone={tone} {...stylex.props(styles.pill, pillToneStyle)}>
-      <span
-        aria-hidden="true"
-        {...stylex.props(styles.dot, dotToneStyle, pulse && styles.dotPulse)}
-      />
+      {icon ? (
+        <Icon name={icon} size={14} />
+      ) : (
+        <span
+          aria-hidden="true"
+          {...stylex.props(styles.dot, dotToneStyle, pulse && styles.dotPulse)}
+        />
+      )}
       <span>{label}</span>
     </span>
   );

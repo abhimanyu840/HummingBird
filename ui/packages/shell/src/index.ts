@@ -90,6 +90,9 @@ export {
   setTimezone,
   setRememberDevice,
   setRememberedEmail,
+  setHostsDensity,
+  saveHostsView,
+  deleteHostsView,
   detectSystemTheme,
   loadStoredThemeMode,
   resolveTheme,
@@ -105,6 +108,8 @@ export {
   type HelpTopicId,
   type TenantOption,
   type LdapServerConfig,
+  type HostsDensity,
+  type HostsSavedView,
   type UiShellState,
 } from './store/uiShellSlice';
 export {

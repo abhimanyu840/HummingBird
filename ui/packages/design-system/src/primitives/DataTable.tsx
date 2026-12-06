@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type ReactNode,
 } from 'react';
 import {
   flexRender,
@@ -12,6 +13,7 @@ import {
   getSortedRowModel,
   useReactTable,
   type ColumnDef,
+  type RowSelectionState,
   type SortingState,
   type VisibilityState,
 } from '@tanstack/react-table';
@@ -71,6 +73,7 @@ export interface DataTableProps<TData> {
   /** Layout & interaction */
   height?: number;
   rowHeight?: number;
+  density?: 'comfortable' | 'compact';
   virtualize?: boolean;
   initialSkeletonRows?: number;
   nextPageSkeletonRows?: number;
@@ -78,6 +81,12 @@ export interface DataTableProps<TData> {
   emptyIcon?: IconName;
   onRowActivate?: (row: TData, index: number) => void;
   enableColumnVisibility?: boolean;
+  columnVisibility?: VisibilityState;
+  onColumnVisibilityChange?: (next: VisibilityState) => void;
+  enableRowSelection?: boolean;
+  rowSelection?: Record<string, boolean>;
+  onRowSelectionChange?: (next: Record<string, boolean>) => void;
+  toolbarExtras?: ReactNode;
 }
 
 const styles = stylex.create({
@@ -217,6 +226,9 @@ const styles = stylex.create({
     color: tokens.textPrimary,
     verticalAlign: 'middle',
   },
+  tdCompact: {
+    paddingBlock: '4px',
+  },
   stateBox: {
     display: 'flex',
     flexDirection: 'column',
@@ -268,7 +280,8 @@ function DataTableInner<TData>({
   initialPage,
   enabled = true,
   height = 460,
-  rowHeight = 42,
+  rowHeight: rowHeightProp,
+  density = 'comfortable',
   virtualize,
   initialSkeletonRows = 8,
   nextPageSkeletonRows = 3,
@@ -276,12 +289,23 @@ function DataTableInner<TData>({
   emptyIcon = 'search',
   onRowActivate,
   enableColumnVisibility = false,
+  columnVisibility: columnVisibilityProp,
+  onColumnVisibilityChange: onColumnVisibilityChangeProp,
+  enableRowSelection = false,
+  rowSelection: rowSelectionProp,
+  onRowSelectionChange: onRowSelectionChangeProp,
+  toolbarExtras,
 }: DataTableProps<TData>) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const [sorting, setSorting] = useState<SortingState>([]);
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [internalColumnVisibility, setInternalColumnVisibility] = useState<VisibilityState>({});
+  const [internalRowSelection, setInternalRowSelection] = useState<RowSelectionState>({});
   const [showColPicker, setShowColPicker] = useState(false);
+
+  const effectiveRowHeight = rowHeightProp ?? (density === 'compact' ? 34 : 44);
+  const resolvedColumnVisibility = columnVisibilityProp ?? internalColumnVisibility;
+  const resolvedRowSelection = rowSelectionProp ?? internalRowSelection;
 
   const useManagedQuery = Boolean(queryKey && fetchPage);
 
@@ -323,15 +347,74 @@ function DataTableInner<TData>({
   const handleFetchNext = useManagedQuery ? infiniteQuery.fetchNextPage : propFetchNext;
   const handleRetry = propRetry ?? (useManagedQuery ? infiniteQuery.refetch : undefined);
 
+  const effectiveColumns = useMemo<ColumnDef<TData, any>[]>(() => {
+    if (!enableRowSelection) {
+      return columns;
+    }
+    const selectColumn: ColumnDef<TData, any> = {
+      id: '__select__',
+      size: 40,
+      enableSorting: false,
+      enableHiding: false,
+      header: ({ table: t }) => (
+        <input
+          type="checkbox"
+          aria-label="Select all rows"
+          checked={t.getIsAllRowsSelected()}
+          ref={(el) => {
+            if (el) {
+              el.indeterminate = t.getIsSomeRowsSelected() && !t.getIsAllRowsSelected();
+            }
+          }}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            e.stopPropagation();
+            t.getToggleAllRowsSelectedHandler()(e);
+          }}
+        />
+      ),
+      cell: ({ row }) => (
+        <input
+          type="checkbox"
+          aria-label="Select row"
+          checked={row.getIsSelected()}
+          disabled={!row.getCanSelect()}
+          onClick={(e) => e.stopPropagation()}
+          onChange={(e) => {
+            e.stopPropagation();
+            row.getToggleSelectedHandler()(e);
+          }}
+        />
+      ),
+    };
+    return [selectColumn, ...columns];
+  }, [enableRowSelection, columns]);
+
   const table = useReactTable({
     data: resolvedData,
-    columns,
+    columns: effectiveColumns,
+    enableRowSelection,
     state: {
       sorting,
-      columnVisibility,
+      columnVisibility: resolvedColumnVisibility,
+      rowSelection: resolvedRowSelection,
     },
     onSortingChange: setSorting,
-    onColumnVisibilityChange: setColumnVisibility,
+    onColumnVisibilityChange: (updater) => {
+      const next =
+        typeof updater === 'function' ? updater(resolvedColumnVisibility) : updater;
+      if (columnVisibilityProp === undefined) {
+        setInternalColumnVisibility(next);
+      }
+      onColumnVisibilityChangeProp?.(next);
+    },
+    onRowSelectionChange: (updater) => {
+      const next = typeof updater === 'function' ? updater(resolvedRowSelection) : updater;
+      if (rowSelectionProp === undefined) {
+        setInternalRowSelection(next);
+      }
+      onRowSelectionChangeProp?.(next);
+    },
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     getRowId: getRowId ? (row, idx) => getRowId(row, idx) : undefined,
@@ -343,7 +426,7 @@ function DataTableInner<TData>({
   const rowVirtualizer = useVirtualizer({
     count: shouldVirtualize ? tableRows.length : 0,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => rowHeight,
+    estimateSize: () => effectiveRowHeight,
     overscan: 8,
   });
 
@@ -375,7 +458,10 @@ function DataTableInner<TData>({
     Array.from({ length: count }).map((_, rIdx) => (
       <tr key={`${prefix}-${rIdx}`} data-testid="datatable-skeleton-row" aria-hidden="true">
         {visibleColumns.map((col, cIdx) => (
-          <td key={`${prefix}-${rIdx}-${col.id}-${cIdx}`} {...stylex.props(styles.td)}>
+          <td
+            key={`${prefix}-${rIdx}-${col.id}-${cIdx}`}
+            {...stylex.props(styles.td, density === 'compact' && styles.tdCompact)}
+          >
             <SkeletonBlock
               height="h16"
               width={cIdx === 0 ? 'w75' : cIdx % 2 === 0 ? 'w50' : 'wFull'}
@@ -410,31 +496,41 @@ function DataTableInner<TData>({
     : tableRows.map((row, index) => ({ row, index }));
 
   return (
-    <div {...stylex.props(styles.wrapper)}>
-      {enableColumnVisibility ? (
+    <div {...stylex.props(styles.wrapper)} data-density={density}>
+      {enableColumnVisibility || toolbarExtras ? (
         <div {...stylex.props(styles.toolbar)}>
-          <button
-            type="button"
-            onClick={() => setShowColPicker((prev) => !prev)}
-            {...stylex.props(styles.colToggleBtn)}
-          >
-            Columns
-          </button>
-          {showColPicker ? (
-            <div role="group" aria-label="Toggle columns" {...stylex.props(styles.colToggleMenu)}>
-              {table.getAllLeafColumns().map((col) => (
-                <label key={col.id} {...stylex.props(styles.colToggleLabel)}>
-                  <input
-                    type="checkbox"
-                    checked={col.getIsVisible()}
-                    onChange={col.getToggleVisibilityHandler()}
-                  />
-                  <span>
-                    {typeof col.columnDef.header === 'string' ? col.columnDef.header : col.id}
-                  </span>
-                </label>
-              ))}
-            </div>
+          {toolbarExtras}
+          {enableColumnVisibility ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowColPicker((prev) => !prev)}
+                {...stylex.props(styles.colToggleBtn)}
+              >
+                Columns
+              </button>
+              {showColPicker ? (
+                <div role="group" aria-label="Toggle columns" {...stylex.props(styles.colToggleMenu)}>
+                  {table
+                    .getAllLeafColumns()
+                    .filter((col) => col.getCanHide())
+                    .map((col) => (
+                      <label key={col.id} {...stylex.props(styles.colToggleLabel)}>
+                        <input
+                          type="checkbox"
+                          checked={col.getIsVisible()}
+                          onChange={col.getToggleVisibilityHandler()}
+                        />
+                        <span>
+                          {typeof col.columnDef.header === 'string'
+                            ? col.columnDef.header
+                            : col.id}
+                        </span>
+                      </label>
+                    ))}
+                </div>
+              ) : null}
+            </>
           ) : null}
         </div>
       ) : null}
@@ -543,7 +639,10 @@ function DataTableInner<TData>({
                     {...stylex.props(styles.tr, onRowActivate && styles.trInteractive)}
                   >
                     {row.getVisibleCells().map((cell) => (
-                      <td key={cell.id} {...stylex.props(styles.td)}>
+                      <td
+                        key={cell.id}
+                        {...stylex.props(styles.td, density === 'compact' && styles.tdCompact)}
+                      >
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
                       </td>
                     ))}

@@ -642,5 +642,98 @@
       "viewsLabel": "Views",
       "intervalLabel": "Rotation"
     }
+  },
+  "servers": {
+    "kpis": {
+      "total": "Total",
+      "healthy": "Healthy",
+      "warning": "Warning",
+      "notReporting": "Not reporting",
+      "addServer": "Add server"
+    },
+    "columns": {
+      "name": "Name",
+      "status": "Status",
+      "type": "Type",
+      "os": "OS",
+      "cpu": "CPU %",
+      "memory": "Memory %",
+      "disk": "Disk %",
+      "lastSeen": "Last seen",
+      "agentVersion": "Agent version",
+      "tagsGroup": "Tags / Group",
+      "owner": "Owner",
+      "notReportedYet": "n/a"
+    },
+    "density": {
+      "comfortable": "Comfortable",
+      "compact": "Compact"
+    },
+    "views": {
+      "savedViews": "Saved views",
+      "saveView": "Save view",
+      "deleteView": "Delete view",
+      "viewNamePlaceholder": "View name..."
+    },
+    "filters": {
+      "searchPlaceholder": "Search by name or IP...",
+      "filterStatus": "Status",
+      "filterType": "Type",
+      "filterOs": "OS",
+      "filterSource": "Source",
+      "hasOpenProblem": "Has open problem",
+      "outdatedAgents": "Outdated agents",
+      "groupBy": "Group by",
+      "groupNone": "None",
+      "groupTag": "Tag",
+      "groupSite": "Site",
+      "groupEnvironment": "Environment"
+    },
+    "actions": {
+      "view": "View",
+      "openMetrics": "Open metrics",
+      "openLogs": "Open logs",
+      "addTag": "Add tag",
+      "muteMaintenance": "Mute / Maintenance window",
+      "remove": "Remove",
+      "copyId": "Copy ID",
+      "selectedCount": "{{count}} selected"
+    },
+    "notReporting": {
+      "notReportingTitle": "No data for {{minutes}} min.",
+      "notReportingCauses": "Possible causes: agent stopped, network blocked, or host down.",
+      "troubleshootLink": "Troubleshoot connection"
+    },
+    "maintenance": {
+      "title": "Schedule maintenance window",
+      "reasonLabel": "Reason",
+      "reasonPlaceholder": "OS patching or planned reboot",
+      "durationLabel": "Duration",
+      "submit": "Start maintenance",
+      "cancel": "Cancel",
+      "activeBadge": "In maintenance"
+    },
+    "csv": {
+      "exportCsv": "Export CSV",
+      "importTags": "Import tags",
+      "cmdbSynced": "CMDB synced",
+      "cmdbNotConnected": "CMDB not connected"
+    },
+    "agent": {
+      "agentPanelTitle": "Agent management",
+      "updateAgent": "Update agent",
+      "adminRequired": "Administrator role required to update agents"
+    },
+    "detail": {
+      "tabs": {
+        "overview": "Overview",
+        "metrics": "Metrics",
+        "logs": "Logs",
+        "processes": "Processes / Services",
+        "connections": "Connections",
+        "properties": "Properties / Tags",
+        "history": "History"
+      }
+    }
   }
 }

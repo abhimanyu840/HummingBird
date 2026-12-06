@@ -3,6 +3,7 @@ import '@testing-library/jest-dom/vitest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Dropdown } from '../primitives/Dropdown';
 import { DataTable, type DataTablePage } from '../primitives/DataTable';
+import { StatusPill } from '../primitives/StatusPill';
 import type { ColumnDef } from '@tanstack/react-table';
 
 describe('Dropdown', () => {
@@ -221,5 +222,85 @@ describe('DataTable', () => {
     });
     expect(fetchPage).toHaveBeenCalledTimes(2);
     expect(screen.getByTestId('datatable-end')).toHaveTextContent('End of list · 2 rows');
+  });
+
+  it('supports compact density, row selection propagation guard, controlled columnVisibility, and toolbarExtras', () => {
+    const onRowActivate = vi.fn();
+    const onRowSelectionChange = vi.fn();
+    const onColumnVisibilityChange = vi.fn();
+
+    const { container, rerender } = render(
+      <DataTable
+        label="Ops table"
+        columns={columns}
+        data={[
+          { id: 'h1', name: 'host-1', score: 42 },
+          { id: 'h2', name: 'host-2', score: 88 },
+        ]}
+        getRowId={(r) => r.id}
+        density="compact"
+        enableRowSelection={true}
+        rowSelection={{}}
+        onRowSelectionChange={onRowSelectionChange}
+        onRowActivate={onRowActivate}
+        enableColumnVisibility={true}
+        columnVisibility={{ score: false }}
+        onColumnVisibilityChange={onColumnVisibilityChange}
+        toolbarExtras={<button type="button">Saved views</button>}
+      />,
+    );
+
+    expect(container.querySelector('[data-density="compact"]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: 'Saved views' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Columns' })).toBeInTheDocument();
+    // Controlled columnVisibility hides 'Score' column header
+    expect(screen.queryByText('Score')).not.toBeInTheDocument();
+
+    // Toggling a row checkbox updates selection and does NOT fire onRowActivate
+    const rowCheckboxes = screen.getAllByRole('checkbox', { name: 'Select row' });
+    expect(rowCheckboxes).toHaveLength(2);
+    fireEvent.click(rowCheckboxes[0]);
+    expect(onRowSelectionChange).toHaveBeenCalledWith({ h1: true });
+    expect(onRowActivate).not.toHaveBeenCalled();
+
+    // Select all checkbox updates selection for all rows
+    const selectAll = screen.getByRole('checkbox', { name: 'Select all rows' });
+    fireEvent.click(selectAll);
+    expect(onRowSelectionChange).toHaveBeenLastCalledWith({ h1: true, h2: true });
+    expect(onRowActivate).not.toHaveBeenCalled();
+
+    // Clicking the row cell itself still triggers onRowActivate
+    fireEvent.click(screen.getByText('host-1'));
+    expect(onRowActivate).toHaveBeenCalledTimes(1);
+
+    // Column toggle invokes controlled onColumnVisibilityChange
+    fireEvent.click(screen.getByRole('button', { name: 'Columns' }));
+    const scoreToggle = screen.getByRole('checkbox', { name: 'Score' });
+    expect(scoreToggle).not.toBeChecked();
+    fireEvent.click(scoreToggle);
+    expect(onColumnVisibilityChange).toHaveBeenCalledWith({ score: true });
+
+    // Rerender with comfortable density
+    rerender(
+      <DataTable
+        label="Ops table"
+        columns={columns}
+        data={[{ id: 'h1', name: 'host-1', score: 42 }]}
+        density="comfortable"
+      />,
+    );
+    expect(container.querySelector('[data-density="comfortable"]')).not.toBeNull();
+  });
+});
+
+describe('StatusPill', () => {
+  it('renders an Icon when icon prop is provided and preserves dot when omitted', () => {
+    const { container, rerender } = render(<StatusPill tone="ok" label="Healthy" />);
+    expect(container.querySelector('svg')).toBeNull();
+    expect(screen.getByText('Healthy')).toBeInTheDocument();
+
+    rerender(<StatusPill tone="ok" label="Healthy" icon="check" />);
+    expect(container.querySelector('svg')).not.toBeNull();
+    expect(screen.getByText('Healthy')).toBeInTheDocument();
   });
 });
