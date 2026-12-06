@@ -48,7 +48,10 @@ import {
   setWallboardPaused,
   toggleRailCollapsed,
   toggleWallboardActive,
+  toggleWallboardRoute,
+  WALLBOARD_ROUTE_OPTIONS,
   type WallboardIntervalSec,
+  type WallboardRoute,
 } from '../store/uiShellSlice';
 
 type NavSectionId = 'top' | 'monitor' | 'respond' | 'report' | 'connect' | 'admin';
@@ -203,9 +206,8 @@ const NAV_SECTIONS: ReadonlyArray<{ id: NavSectionId; labelKey: string | null }>
   { id: 'admin', labelKey: 'nav.groups.admin' },
 ];
 
-const WALLBOARD_ROUTES = ['/home', '/service-map', '/problems', '/metrics'] as const;
 const WALLBOARD_INTERVALS: ReadonlyArray<WallboardIntervalSec> = [15, 30, 60];
-const WALLBOARD_ROUTE_LABEL_KEYS: Record<(typeof WALLBOARD_ROUTES)[number], string> = {
+const WALLBOARD_ROUTE_LABEL_KEYS: Record<WallboardRoute, string> = {
   '/home': 'nav.home',
   '/service-map': 'nav.serviceMap',
   '/problems': 'nav.problems',
@@ -314,6 +316,9 @@ export function AppShell() {
   const wallboardActive = useAppSelector((s) => s.uiShell.wallboardActive);
   const wallboardPaused = useAppSelector((s) => s.uiShell.wallboardPaused);
   const wallboardIntervalSec = useAppSelector((s) => s.uiShell.wallboardIntervalSec);
+  const storedWallboardRoutes = useAppSelector((s) => s.uiShell.wallboardRoutes);
+  const wallboardRoutes: ReadonlyArray<WallboardRoute> =
+    storedWallboardRoutes.length > 0 ? storedWallboardRoutes : WALLBOARD_ROUTE_OPTIONS;
   const language = useAppSelector((s) => s.uiShell.language);
   const timezone = useAppSelector((s) => s.uiShell.timezone);
 
@@ -413,10 +418,8 @@ export function AppShell() {
   }, [dispatch, commandPaletteOpen, wallboardActive]);
 
   const advanceWallboardRoute = () => {
-    const idx = WALLBOARD_ROUTES.indexOf(
-      location.pathname as (typeof WALLBOARD_ROUTES)[number],
-    );
-    const nextPath = WALLBOARD_ROUTES[(idx + 1) % WALLBOARD_ROUTES.length];
+    const idx = wallboardRoutes.indexOf(location.pathname as WallboardRoute);
+    const nextPath = wallboardRoutes[(idx + 1) % wallboardRoutes.length];
     navigate(nextPath);
   };
 
@@ -465,10 +468,8 @@ export function AppShell() {
       return;
     }
     const timerId = window.setInterval(() => {
-      const idx = WALLBOARD_ROUTES.indexOf(
-        location.pathname as (typeof WALLBOARD_ROUTES)[number],
-      );
-      const nextPath = WALLBOARD_ROUTES[(idx + 1) % WALLBOARD_ROUTES.length];
+      const idx = wallboardRoutes.indexOf(location.pathname as WallboardRoute);
+      const nextPath = wallboardRoutes[(idx + 1) % wallboardRoutes.length];
       navigate(nextPath);
     }, wallboardIntervalSec * 1000);
     return () => window.clearInterval(timerId);
@@ -476,6 +477,7 @@ export function AppShell() {
     wallboardActive,
     wallboardPaused,
     wallboardIntervalSec,
+    wallboardRoutes,
     isAuthStandaloneRoute,
     location.pathname,
     navigate,
@@ -610,9 +612,9 @@ export function AppShell() {
       dispatch(toggleWallboardActive());
       if (
         nextActive &&
-        !WALLBOARD_ROUTES.includes(location.pathname as (typeof WALLBOARD_ROUTES)[number])
+        !wallboardRoutes.includes(location.pathname as WallboardRoute)
       ) {
-        navigate('/home');
+        navigate(wallboardRoutes[0]);
       }
     }
   };
@@ -699,16 +701,36 @@ export function AppShell() {
             {...stylex.props(shellStyles.wallboardHud)}
           >
             <span {...stylex.props(shellStyles.wallboardHudBadge)}>
-              {WALLBOARD_ROUTE_LABEL_KEYS[
-                location.pathname as (typeof WALLBOARD_ROUTES)[number]
-              ]
-                ? t(
-                    WALLBOARD_ROUTE_LABEL_KEYS[
-                      location.pathname as (typeof WALLBOARD_ROUTES)[number]
-                    ],
-                  )
+              {WALLBOARD_ROUTE_LABEL_KEYS[location.pathname as WallboardRoute]
+                ? t(WALLBOARD_ROUTE_LABEL_KEYS[location.pathname as WallboardRoute])
                 : t('common.wallboard')}
             </span>
+            <span aria-hidden="true" {...stylex.props(shellStyles.wallboardHudDivider)} />
+            <div
+              role="group"
+              aria-label="Rotating views"
+              {...stylex.props(shellStyles.wallboardHudGroup)}
+            >
+              <span {...stylex.props(shellStyles.wallboardHudLabel)}>Views:</span>
+              {WALLBOARD_ROUTE_OPTIONS.map((route) => {
+                const selected = wallboardRoutes.includes(route);
+                return (
+                  <button
+                    key={route}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => dispatch(toggleWallboardRoute(route))}
+                    {...stylex.props(
+                      shellStyles.wallboardHudBtn,
+                      selected && shellStyles.wallboardHudBtnActive,
+                    )}
+                  >
+                    {t(WALLBOARD_ROUTE_LABEL_KEYS[route])}
+                  </button>
+                );
+              })}
+            </div>
+            <span aria-hidden="true" {...stylex.props(shellStyles.wallboardHudDivider)} />
             <button
               type="button"
               onClick={() => dispatch(setWallboardPaused(!wallboardPaused))}
@@ -716,20 +738,26 @@ export function AppShell() {
             >
               {wallboardPaused ? 'Resume' : 'Pause'}
             </button>
-            {WALLBOARD_INTERVALS.map((sec) => (
-              <button
-                key={sec}
-                type="button"
-                aria-pressed={wallboardIntervalSec === sec}
-                onClick={() => dispatch(setWallboardIntervalSec(sec))}
-                {...stylex.props(
-                  shellStyles.wallboardHudBtn,
-                  wallboardIntervalSec === sec && shellStyles.wallboardHudBtnActive,
-                )}
-              >
-                {sec}s
-              </button>
-            ))}
+            <div
+              role="group"
+              aria-label="Rotation interval"
+              {...stylex.props(shellStyles.wallboardHudGroup)}
+            >
+              {WALLBOARD_INTERVALS.map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  aria-pressed={wallboardIntervalSec === sec}
+                  onClick={() => dispatch(setWallboardIntervalSec(sec))}
+                  {...stylex.props(
+                    shellStyles.wallboardHudBtn,
+                    wallboardIntervalSec === sec && shellStyles.wallboardHudBtnActive,
+                  )}
+                >
+                  {sec}s
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               onClick={advanceWallboardRoute}

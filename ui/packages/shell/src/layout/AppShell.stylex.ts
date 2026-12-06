@@ -655,8 +655,10 @@ export const shellStyles = stylex.create({
     flexGrow: 1,
     width: '100%',
     minHeight: '100vh',
-    paddingBlock: tokens.spaceLg,
-    paddingInline: tokens.spaceLg,
+    paddingBlock: '28px',
+    paddingInline: '36px',
+    fontSize: '18px',
+    lineHeight: 1.45,
     containerType: 'inline-size',
   },
   wallboardHud: {
@@ -676,6 +678,23 @@ export const shellStyles = stylex.create({
     borderStyle: 'solid',
     borderColor: tokens.borderSubtle,
     boxShadow: '0 10px 28px rgba(0, 0, 0, 0.35)',
+  },
+  wallboardHudGroup: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: '4px',
+  },
+  wallboardHudLabel: {
+    fontSize: '11px',
+    fontWeight: 600,
+    color: tokens.textMuted,
+    marginRight: '2px',
+  },
+  wallboardHudDivider: {
+    width: '1px',
+    height: '16px',
+    backgroundColor: tokens.borderSubtle,
   },
   wallboardHudBadge: {
     display: 'inline-flex',
