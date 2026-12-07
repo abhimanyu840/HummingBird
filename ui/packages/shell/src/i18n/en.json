@@ -39,7 +39,27 @@
     },
     "serviceMap": {
       "title": "Service Map",
-      "description": "Explore how services depend on each other and spot possible duplicate servers."
+      "description": "Explore how services depend on each other and spot possible duplicate servers.",
+      "layouts": {
+        "tree": "Tree",
+        "layers": "Layers",
+        "spread": "Spread"
+      },
+      "legend": {
+        "healthy": "Healthy",
+        "warning": "Warning",
+        "critical": "Critical",
+        "unknown": "Unknown"
+      },
+      "possibleDuplicate": "Possible duplicate",
+      "openServerPage": "Open server page",
+      "showBlastRadius": "Show blast radius",
+      "showProblemPath": "Show path from cause to impact",
+      "inventoryCheck": {
+        "monitoredMissingFromCmdb": "Servers monitored but missing from your CMDB",
+        "cmdbUnmonitored": "CMDB items not seen in monitoring",
+        "createCmdbRecord": "Create CMDB record"
+      }
     },
     "metrics": {
       "title": "Metrics",
@@ -557,9 +577,9 @@
       "sampleAction": "Explore with sample data"
     },
     "topology": {
-      "title": "No service map connections yet",
-      "description": "As servers and external tools report relationships, your dependency map and inventory check will build automatically here.",
-      "primaryAction": "Connect data source",
+      "title": "No relationships discovered yet",
+      "description": "Hummingbird automatically maps dependencies as host agents, remote collectors, and CMDB connectors report telemetry and topology.",
+      "primaryAction": "Connect your CMDB",
       "secondaryAction": "Learn more",
       "sampleAction": "Explore with sample data"
     },
