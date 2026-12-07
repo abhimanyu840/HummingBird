@@ -17,15 +17,29 @@ import { openHelpDrawer, useAppDispatch, useAppSelector, useI18n } from '@hummin
 import {
   createConnector,
   deleteConnector,
+  fetchConnectorLogs,
   syncConnector,
   updateConnector,
   type ConnectorConfig,
   type ConnectorKind,
+  type ConnectorSyncLog,
 } from '../connectionsApi';
 import { setConnectors } from '../connectionsSlice';
 import { connectionsStyles } from '../connections.stylex';
+import {
+  getCatalogByCategory,
+  INTEGRATION_CATALOG,
+  type IntegrationCatalogItem,
+} from '../catalog/integrationCatalog';
+import { classifyConnectorError } from '../errorClassifier';
+import { createDemoConnectionsDataset } from '../demoFixtures';
 import { validateEndpointUrl, validateSecretRef } from '../validation';
 import { AllowPrivateField } from '../components/AllowPrivateField';
+import { DataFlowSummary } from '../components/DataFlowSummary';
+import {
+  IntegrationCatalogCard,
+  type IntegrationCardStatus,
+} from '../components/IntegrationCatalogCard';
 import { SecretRefField } from '../components/SecretRefField';
 
 const EMPTY_CONNECTORS: ConnectorConfig[] = [];
@@ -42,9 +56,50 @@ const CONNECTOR_KINDS: ReadonlyArray<{ value: ConnectorKind; label: string }> = 
   { value: 'otlp', label: 'OTLP / OpenTelemetry' },
 ];
 
+export type ConnectorsTabCategory = 'network' | 'cloud' | 'tools';
+
 export interface ConnectorsTabProps {
   onNotify: (toast: Omit<ToastItem, 'id'>) => void;
   onOpenRemoteMonitor?: () => void;
+  category?: ConnectorsTabCategory;
+  allowedKinds?: ConnectorKind[];
+  onConnectCatalogItem?: (item: IntegrationCatalogItem) => void;
+}
+
+function categoryHeading(category?: ConnectorsTabCategory): string {
+  if (category === 'network') return 'Network & Devices';
+  if (category === 'cloud') return 'Cloud Providers';
+  if (category === 'tools') return 'Existing Tools';
+  return 'Enterprise Connectors & Collectors';
+}
+
+function matchConnectorForCatalogItem(
+  item: IntegrationCatalogItem,
+  connectors: ConnectorConfig[],
+): ConnectorConfig | null {
+  if (!item.connectorKind) return null;
+  const byKind = connectors.filter((c) => c.kind === item.connectorKind);
+  if (byKind.length === 0) return null;
+  if (byKind.length === 1) return byKind[0];
+
+  const idLower = item.id.toLowerCase();
+  const keyword = idLower.includes('aws')
+    ? 'aws'
+    : idLower.includes('azure')
+      ? 'azure'
+      : idLower.includes('gcp')
+        ? 'gcp'
+        : idLower.includes('redfish')
+          ? 'redfish'
+          : '';
+  if (keyword) {
+    const exact = byKind.find(
+      (c) =>
+        c.name.toLowerCase().includes(keyword) || c.base_url.toLowerCase().includes(keyword),
+    );
+    if (exact) return exact;
+  }
+  return byKind[0];
 }
 
 function statusTone(status: string): StatusPillTone {
@@ -55,16 +110,35 @@ function statusTone(status: string): StatusPillTone {
   return 'neutral';
 }
 
-export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabProps) {
+export function ConnectorsTab({
+  onNotify,
+  onOpenRemoteMonitor,
+  category,
+  allowedKinds,
+  onConnectCatalogItem,
+}: ConnectorsTabProps) {
   const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
-  const connectors = useAppSelector((s) => s.connections?.connectors ?? EMPTY_CONNECTORS);
+  const allConnectors = useAppSelector((s) => s.connections?.connectors ?? EMPTY_CONNECTORS);
+  const connectors = allowedKinds
+    ? allConnectors.filter((c) => allowedKinds.includes(c.kind))
+    : allConnectors;
+
+  const catalogItems = category
+    ? getCatalogByCategory(category)
+    : INTEGRATION_CATALOG.filter(
+        (item) =>
+          item.category === 'network' || item.category === 'cloud' || item.category === 'tools',
+      );
+  const selectableKinds = allowedKinds
+    ? CONNECTOR_KINDS.filter((opt) => allowedKinds.includes(opt.value))
+    : CONNECTOR_KINDS;
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<ConnectorConfig | null>(null);
-  const [kind, setKind] = useState<ConnectorKind>('servicenow');
+  const [kind, setKind] = useState<ConnectorKind>(allowedKinds?.[0] ?? 'servicenow');
   const [name, setName] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [secretRef, setSecretRef] = useState('');
@@ -75,9 +149,14 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const openAdd = () => {
+  const [logsConnector, setLogsConnector] = useState<ConnectorConfig | null>(null);
+  const [logsLoading, setLogsLoading] = useState(false);
+  const [logsError, setLogsError] = useState<string | null>(null);
+  const [logs, setLogs] = useState<ConnectorSyncLog[]>([]);
+
+  const openAdd = (initialKind?: ConnectorKind) => {
     setEditing(null);
-    setKind('servicenow');
+    setKind(initialKind ?? allowedKinds?.[0] ?? 'servicenow');
     setName('');
     setBaseUrl('');
     setSecretRef('');
@@ -136,7 +215,7 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
 
     if (dataMode === 'demo') {
       if (editing) {
-        const next = connectors.map((item) =>
+        const next = allConnectors.map((item) =>
           item.id === editing.id
             ? {
                 ...item,
@@ -156,7 +235,7 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
           last_sync_at: null,
           last_status: 'unconfigured',
         };
-        dispatch(setConnectors([...connectors, created]));
+        dispatch(setConnectors([...allConnectors, created]));
         onNotify({ title: 'Connector added (Demo)', description: payload.name, tone: 'ok' });
       }
       setDrawerOpen(false);
@@ -167,11 +246,11 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
     try {
       if (editing) {
         const updated = await updateConnector(editing.id, payload, token);
-        dispatch(setConnectors(connectors.map((item) => (item.id === editing.id ? updated : item))));
+        dispatch(setConnectors(allConnectors.map((item) => (item.id === editing.id ? updated : item))));
         onNotify({ title: 'Connector updated', description: updated.name, tone: 'ok' });
       } else {
         const created = await createConnector(payload, token);
-        dispatch(setConnectors([...connectors, created]));
+        dispatch(setConnectors([...allConnectors, created]));
         onNotify({ title: 'Connector created', description: created.name, tone: 'ok' });
       }
       setDrawerOpen(false);
@@ -188,7 +267,7 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
     if (dataMode === 'demo') {
       dispatch(
         setConnectors(
-          connectors.map((item) =>
+          allConnectors.map((item) =>
             item.id === conn.id ? { ...item, enabled: nextEnabled } : item,
           ),
         ),
@@ -198,7 +277,7 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
 
     try {
       const updated = await updateConnector(conn.id, { enabled: nextEnabled }, token);
-      dispatch(setConnectors(connectors.map((item) => (item.id === conn.id ? updated : item))));
+      dispatch(setConnectors(allConnectors.map((item) => (item.id === conn.id ? updated : item))));
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to update connector state');
     }
@@ -212,9 +291,14 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
       const now = new Date().toISOString();
       dispatch(
         setConnectors(
-          connectors.map((item) =>
+          allConnectors.map((item) =>
             item.id === conn.id
-              ? { ...item, last_status: 'healthy', last_sync_at: now }
+              ? {
+                  ...item,
+                  last_status: 'healthy',
+                  last_sync_at: now,
+                  items_synced: (item.items_synced ?? 0) + 12,
+                }
               : item,
           ),
         ),
@@ -228,7 +312,7 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
       const res = await syncConnector(conn.id, token);
       dispatch(
         setConnectors(
-          connectors.map((item) =>
+          allConnectors.map((item) =>
             item.id === conn.id
               ? {
                   ...item,
@@ -256,38 +340,116 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
   const handleDelete = async (conn: ConnectorConfig) => {
     setActionError(null);
     if (dataMode === 'demo') {
-      dispatch(setConnectors(connectors.filter((item) => item.id !== conn.id)));
+      dispatch(setConnectors(allConnectors.filter((item) => item.id !== conn.id)));
       onNotify({ title: 'Connector removed (Demo)', description: conn.name, tone: 'info' });
       return;
     }
 
     try {
       await deleteConnector(conn.id, token);
-      dispatch(setConnectors(connectors.filter((item) => item.id !== conn.id)));
+      dispatch(setConnectors(allConnectors.filter((item) => item.id !== conn.id)));
       onNotify({ title: 'Connector deleted', description: conn.name, tone: 'info' });
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Failed to delete connector');
     }
   };
 
+  const openLogsDrawer = async (conn: ConnectorConfig) => {
+    setLogsConnector(conn);
+    setLogsError(null);
+    if (dataMode === 'demo') {
+      const demoLogs = createDemoConnectionsDataset().connectorLogs[conn.id] ?? [
+        {
+          id: `demo-log-${conn.id}`,
+          connector_id: conn.id,
+          status: conn.last_status,
+          items_synced: conn.items_synced ?? 0,
+          error_cause: conn.last_error ?? '',
+          detail:
+            conn.last_error ||
+            `Last sync ${conn.last_status} (${conn.items_synced ?? 0} items synced)`,
+          created_at: conn.last_sync_at ?? new Date().toISOString(),
+        },
+      ];
+      setLogs(demoLogs);
+      setLogsLoading(false);
+      return;
+    }
+
+    setLogs([]);
+    setLogsLoading(true);
+    try {
+      const rows = await fetchConnectorLogs(conn.id, token);
+      setLogs(rows);
+    } catch (err) {
+      setLogsError(err instanceof Error ? err.message : 'Failed to load connector sync logs');
+    } finally {
+      setLogsLoading(false);
+    }
+  };
+
+  const heading = categoryHeading(category);
+
   return (
     <div
       role="tabpanel"
-      aria-label="Enterprise Connectors & Collectors"
+      aria-label={heading}
       {...stylex.props(connectionsStyles.stack)}
     >
       <div {...stylex.props(connectionsStyles.toolbar)}>
-        <h3 {...stylex.props(connectionsStyles.sectionTitle)}>
-          Enterprise Connectors &amp; Collectors
-        </h3>
-        <Button type="button" variant="primary" onClick={openAdd}>
+        <h3 {...stylex.props(connectionsStyles.sectionTitle)}>{heading}</h3>
+        <Button type="button" variant="primary" onClick={() => openAdd()}>
           Add Connector
         </Button>
       </div>
 
+      {catalogItems.length > 0 ? (
+        <div {...stylex.props(connectionsStyles.catalogGrid)}>
+          {catalogItems.map((item) => {
+            const matched = matchConnectorForCatalogItem(item, connectors);
+            let cardStatus: IntegrationCardStatus = 'Not connected';
+            let errorSummary: string | null = null;
+            if (matched) {
+              const tone = statusTone(matched.last_status);
+              if (tone === 'crit' || Boolean(matched.last_error)) {
+                cardStatus = 'Error';
+                errorSummary = matched.last_error || matched.last_status;
+              } else if (tone === 'ok') {
+                cardStatus = 'Connected';
+              }
+            }
+            return (
+              <IntegrationCatalogCard
+                key={item.id}
+                item={item}
+                status={cardStatus}
+                dataFlow={
+                  matched
+                    ? {
+                        intervalSeconds: matched.poll_interval_sec,
+                        lastSuccessAt: matched.last_sync_at,
+                        itemsSynced: matched.items_synced,
+                      }
+                    : undefined
+                }
+                errorSummary={errorSummary}
+                onConnect={(catalogItem) => {
+                  if (onConnectCatalogItem) {
+                    onConnectCatalogItem(catalogItem);
+                  } else {
+                    openAdd(catalogItem.connectorKind);
+                  }
+                }}
+              />
+            );
+          })}
+        </div>
+      ) : null}
+
       {actionError ? (
         <div role="alert" {...stylex.props(connectionsStyles.errorBanner)}>
-          {actionError}
+          {classifyConnectorError(actionError).title}: {actionError}{' '}
+          <span>{classifyConnectorError(actionError).remediation}</span>
         </div>
       ) : null}
 
@@ -300,7 +462,7 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
             <Button
               type="button"
               variant="primary"
-              onClick={onOpenRemoteMonitor ?? openAdd}
+              onClick={onOpenRemoteMonitor ?? (() => openAdd())}
             >
               Monitor without installing
             </Button>
@@ -363,21 +525,51 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
             {
               accessorKey: 'last_status',
               header: 'Status',
+              cell: ({ row }) => {
+                const isCrit =
+                  statusTone(row.original.last_status) === 'crit' ||
+                  Boolean(row.original.last_error);
+                const classified = isCrit
+                  ? classifyConnectorError(
+                      row.original.last_error || row.original.last_status,
+                    )
+                  : null;
+                return (
+                  <div {...stylex.props(connectionsStyles.stack)}>
+                    <StatusPill
+                      tone={statusTone(row.original.last_status)}
+                      label={row.original.last_status}
+                    />
+                    {classified ? (
+                      <span {...stylex.props(connectionsStyles.fieldError)}>
+                        {classified.title} — {classified.remediation}
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              },
+            },
+            {
+              id: 'items_synced',
+              header: 'Items Synced',
+              accessorFn: (c) => c.items_synced ?? 0,
               cell: ({ row }) => (
-                <StatusPill
-                  tone={statusTone(row.original.last_status)}
-                  label={row.original.last_status}
-                />
+                <span {...stylex.props(connectionsStyles.monoCell)}>
+                  {row.original.items_synced ?? 0}
+                </span>
               ),
             },
             {
               id: 'last_sync_at',
-              header: 'Last Sync',
+              header: 'Data Flow & Last Sync',
               accessorFn: (c) => c.last_sync_at ?? '—',
               cell: ({ row }) => (
-                <span {...stylex.props(connectionsStyles.monoCell)}>
-                  {row.original.last_sync_at ?? '—'}
-                </span>
+                <DataFlowSummary
+                  sourceName={row.original.name}
+                  intervalSeconds={row.original.poll_interval_sec}
+                  lastSuccessAt={row.original.last_sync_at}
+                  itemsSynced={row.original.items_synced}
+                />
               ),
             },
             {
@@ -393,6 +585,13 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
                     onClick={() => void handleSync(row.original)}
                   >
                     {syncingId === row.original.id ? 'Syncing...' : 'Sync Now'}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => void openLogsDrawer(row.original)}
+                  >
+                    View logs
                   </Button>
                   <Button
                     type="button"
@@ -460,7 +659,7 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
                 disabled={saving}
                 onChange={(e) => setKind(e.target.value as ConnectorKind)}
               >
-                {CONNECTOR_KINDS.map((opt) => (
+                {selectableKinds.map((opt) => (
                   <option key={opt.value} value={opt.value}>
                     {opt.label}
                   </option>
@@ -509,6 +708,67 @@ export function ConnectorsTab({ onNotify, onOpenRemoteMonitor }: ConnectorsTabPr
               disabled={saving}
             />
           </form>
+        </Drawer>
+      ) : null}
+
+      {logsConnector ? (
+        <Drawer
+          open={true}
+          onClose={() => setLogsConnector(null)}
+          side="right"
+          title={`Sync Logs: ${logsConnector.name}`}
+          description="Recent connector sync runs, item counts, and classified remediation hints."
+          footer={
+            <Button type="button" variant="secondary" onClick={() => setLogsConnector(null)}>
+              Close
+            </Button>
+          }
+        >
+          <div {...stylex.props(connectionsStyles.stack)}>
+            {logsLoading ? (
+              <p {...stylex.props(connectionsStyles.bodyText)}>Loading sync logs...</p>
+            ) : logsError ? (
+              <div role="alert" {...stylex.props(connectionsStyles.errorBanner)}>
+                <strong>{classifyConnectorError(logsError).title}:</strong> {logsError}{' '}
+                <span>{classifyConnectorError(logsError).remediation}</span>
+              </div>
+            ) : logs.length === 0 ? (
+              <p {...stylex.props(connectionsStyles.bodyText)}>
+                No sync logs recorded for this connector yet.
+              </p>
+            ) : (
+              <div {...stylex.props(connectionsStyles.logsList)}>
+                {logs.map((entry) => {
+                  const hasError =
+                    Boolean(entry.error_cause) || statusTone(entry.status) === 'crit';
+                  const classified = hasError
+                    ? classifyConnectorError(entry.error_cause || entry.detail)
+                    : null;
+                  return (
+                    <div key={entry.id} {...stylex.props(connectionsStyles.infoBox)}>
+                      <div {...stylex.props(connectionsStyles.toolbar)}>
+                        <span {...stylex.props(connectionsStyles.monoCell)}>
+                          {entry.created_at}
+                        </span>
+                        <StatusPill tone={statusTone(entry.status)} label={entry.status} />
+                      </div>
+                      <p {...stylex.props(connectionsStyles.bodyText)}>
+                        {entry.items_synced} items synced — {entry.detail || 'Sync completed'}
+                      </p>
+                      {classified ? (
+                        <div role="alert" {...stylex.props(connectionsStyles.errorBanner)}>
+                          <strong>
+                            {classified.title} ({classified.cause}):
+                          </strong>{' '}
+                          {classified.remediation}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </Drawer>
       ) : null}
     </div>
