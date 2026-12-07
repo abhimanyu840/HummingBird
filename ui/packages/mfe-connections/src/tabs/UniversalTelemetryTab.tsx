@@ -11,6 +11,7 @@ import {
   paginateArray,
   Select,
   StatusPill,
+  TechnicalDetails,
   type ColumnDef,
   type ToastItem,
 } from '@hummingbird/design-system';
@@ -82,6 +83,102 @@ function formatJson(value: unknown): string {
   return JSON.stringify(value, null, 2);
 }
 
+type SamplePickerSlot = 'array_path' | 'value_expr' | 'timestamp_path' | 'label';
+
+interface ExtractedJsonPaths {
+  arrayPaths: string[];
+  leafPaths: Array<{ path: string; preview: string }>;
+  parseError: string | null;
+}
+
+const MAX_EXTRACTED_PATHS = 100;
+
+function extractPathFromRoot(obj: unknown, dotPath: string): unknown {
+  if (!dotPath.trim()) return obj;
+  let cur: unknown = obj;
+  for (const part of dotPath.split('.')) {
+    if (cur !== null && typeof cur === 'object' && !Array.isArray(cur)) {
+      cur = (cur as Record<string, unknown>)[part];
+    } else if (Array.isArray(cur) && /^\d+$/.test(part)) {
+      cur = cur[Number.parseInt(part, 10)];
+    } else {
+      return undefined;
+    }
+  }
+  return cur;
+}
+
+function extractSampleJsonPaths(rawJson: string, activeArrayPath: string): ExtractedJsonPaths {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch {
+    return {
+      arrayPaths: [],
+      leafPaths: [],
+      parseError: 'Sample JSON has a syntax error — check for missing quotes or commas.',
+    };
+  }
+
+  const arrayPaths: string[] = [];
+  const collectArrays = (node: unknown, prefix: string, depth: number) => {
+    if (arrayPaths.length >= MAX_EXTRACTED_PATHS || depth > 6 || node === null || typeof node !== 'object') {
+      return;
+    }
+    if (Array.isArray(node)) {
+      if (prefix) {
+        arrayPaths.push(prefix);
+      }
+      if (node.length > 0) {
+        collectArrays(node[0], prefix, depth + 1);
+      }
+      return;
+    }
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      if (arrayPaths.length >= MAX_EXTRACTED_PATHS) break;
+      const next = prefix ? `${prefix}.${k}` : k;
+      collectArrays(v, next, depth + 1);
+    }
+  };
+  collectArrays(parsed, '', 0);
+
+  const leafPaths: Array<{ path: string; preview: string }> = [];
+  const arrayTarget = activeArrayPath.trim()
+    ? extractPathFromRoot(parsed, activeArrayPath.trim())
+    : undefined;
+  const leafRoot =
+    Array.isArray(arrayTarget) && arrayTarget.length > 0 ? arrayTarget[0] : parsed;
+
+  const collectLeaves = (node: unknown, prefix: string, depth: number) => {
+    if (arrayPaths.length + leafPaths.length >= MAX_EXTRACTED_PATHS || depth > 6) {
+      return;
+    }
+    if (node === null || typeof node !== 'object') {
+      if (prefix) {
+        leafPaths.push({
+          path: prefix,
+          preview: String(node).slice(0, 32),
+        });
+      }
+      return;
+    }
+    if (Array.isArray(node)) {
+      if (node.length > 0 && typeof node[0] === 'object' && node[0] !== null) {
+        collectLeaves(node[0], prefix, depth + 1);
+      }
+      return;
+    }
+    for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+      if (arrayPaths.length + leafPaths.length >= MAX_EXTRACTED_PATHS) break;
+      const next = prefix ? `${prefix}.${k}` : k;
+      collectLeaves(v, next, depth + 1);
+    }
+  };
+  collectLeaves(leafRoot, '', 0);
+
+  return { arrayPaths, leafPaths, parseError: null };
+}
+
 export function UniversalTelemetryTab({ onNotify }: UniversalTelemetryTabProps) {
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
@@ -129,6 +226,8 @@ export function UniversalTelemetryTab({ onNotify }: UniversalTelemetryTabProps) 
   const [sampleJsonText, setSampleJsonText] = useState(() =>
     formatJson(getSamplePayloadForProfile({ name: 'custom_json', vendor_family: 'custom_json' })),
   );
+  const [pickerSlot, setPickerSlot] = useState<SamplePickerSlot>('value_expr');
+  const [pickerRuleIdx, setPickerRuleIdx] = useState(0);
   const [testResult, setTestResult] = useState<ProfileTestResult | null>(null);
   const [studioError, setStudioError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -205,6 +304,36 @@ export function UniversalTelemetryTab({ onNotify }: UniversalTelemetryTabProps) 
   const budgetMaxLabels = Math.min(Math.max(labelBudget.max_labels || 16, 1), 16);
   const budgetMaxBytes = Math.min(Math.max(labelBudget.max_value_bytes || 128, 16), 128);
   const budgetRatioPct = Math.min(100, Math.round((currentMaxLabels / budgetMaxLabels) * 100));
+
+  const safePickerRuleIdx = Math.min(pickerRuleIdx, Math.max(mappingRules.length - 1, 0));
+  const activePickerRule = mappingRules[safePickerRuleIdx] ?? DEFAULT_RULE;
+  const extractedSample = useMemo(
+    () => extractSampleJsonPaths(sampleJsonText, activePickerRule.array_path ?? ''),
+    [sampleJsonText, activePickerRule.array_path],
+  );
+
+  const handlePickSamplePath = (path: string) => {
+    const idx = safePickerRuleIdx;
+    if (pickerSlot === 'array_path') {
+      updateRule(idx, { array_path: path });
+    } else if (pickerSlot === 'value_expr') {
+      updateRule(idx, { value_expr: path });
+    } else if (pickerSlot === 'timestamp_path') {
+      updateRule(idx, { timestamp_path: path });
+    } else {
+      const existingLabels = activePickerRule.labels ?? {};
+      if (Object.keys(existingLabels).length >= budgetMaxLabels) {
+        setStudioError(`Cannot add label "${path}": label budget is capped at ${budgetMaxLabels} labels.`);
+        return;
+      }
+      const rawKey = path.split('.').pop() ?? 'label';
+      const labelKey = rawKey.toLowerCase().replace(/[^a-z0-9_]/g, '_') || 'label';
+      updateRule(idx, {
+        labels: { ...existingLabels, [labelKey]: path },
+      });
+    }
+    setStudioError(null);
+  };
 
   const visibleTargets = useMemo(() => {
     if (showAllTargets || !selectedProfileId) {
@@ -662,6 +791,18 @@ export function UniversalTelemetryTab({ onNotify }: UniversalTelemetryTabProps) 
     <div {...stylex.props(connectionsStyles.stack)}>
       <Card>
         <div {...stylex.props(connectionsStyles.toolbar)}>
+          <div>
+            <h2 {...stylex.props(connectionsStyles.title)}>Custom data sources</h2>
+            <p {...stylex.props(connectionsStyles.fieldHint)}>
+              Ingest custom JSON payloads, OTLP streams, and Prometheus metrics with click-to-map rules.
+            </p>
+          </div>
+          <Badge tone="neutral">Custom JSON · OTLP · Prometheus</Badge>
+        </div>
+      </Card>
+
+      <Card>
+        <div {...stylex.props(connectionsStyles.toolbar)}>
           <div {...stylex.props(connectionsStyles.actions)}>
             <label {...stylex.props(connectionsStyles.fieldLabel)}>
               <span>Mapping Profile</span>
@@ -932,14 +1073,6 @@ export function UniversalTelemetryTab({ onNotify }: UniversalTelemetryTabProps) 
                           />
                         </label>
                         <label {...stylex.props(connectionsStyles.fieldLabel)}>
-                          <span>Value Expr</span>
-                          <Input
-                            aria-label={`Rule ${idx + 1} Value Expr`}
-                            value={rule.value_expr}
-                            onChange={(e) => updateRule(idx, { value_expr: e.target.value })}
-                          />
-                        </label>
-                        <label {...stylex.props(connectionsStyles.fieldLabel)}>
                           <span>Timestamp Path</span>
                           <Input
                             aria-label={`Rule ${idx + 1} Timestamp Path`}
@@ -948,6 +1081,25 @@ export function UniversalTelemetryTab({ onNotify }: UniversalTelemetryTabProps) 
                           />
                         </label>
                       </div>
+                      {/* [HUMAN REVIEW] T-32-12: value_expr is evaluated server-side inside cel-go sandbox (cost limit 10,000, <=16 labels, <=128B/value) */}
+                      <TechnicalDetails
+                        summary="Advanced (CEL expression)"
+                        hideSummary="Hide Advanced"
+                      >
+                        <div {...stylex.props(connectionsStyles.formStack)}>
+                          <label {...stylex.props(connectionsStyles.fieldLabel)}>
+                            <span>Value Expr (CEL)</span>
+                            <Input
+                              aria-label={`Rule ${idx + 1} Value Expr`}
+                              value={rule.value_expr}
+                              onChange={(e) => updateRule(idx, { value_expr: e.target.value })}
+                            />
+                          </label>
+                          <p {...stylex.props(connectionsStyles.fieldHint)}>
+                            Click-to-map sets a field path automatically. Custom CEL expressions are bounded server-side (cost cap 10,000; max {budgetMaxLabels} labels, {budgetMaxBytes}B/value).
+                          </p>
+                        </div>
+                      </TechnicalDetails>
                       <div {...stylex.props(connectionsStyles.formStack)}>
                         <div {...stylex.props(connectionsStyles.toolbar)}>
                           <span {...stylex.props(connectionsStyles.fieldHint)}>
@@ -1063,6 +1215,84 @@ export function UniversalTelemetryTab({ onNotify }: UniversalTelemetryTabProps) 
                 {...stylex.props(connectionsStyles.textarea)}
               />
             </label>
+
+            <div {...stylex.props(connectionsStyles.formStack)}>
+              <div {...stylex.props(connectionsStyles.toolbar)}>
+                <strong {...stylex.props(connectionsStyles.sectionTitle)}>Sample Field Picker</strong>
+                <div {...stylex.props(connectionsStyles.actions)}>
+                  {mappingRules.length > 1 ? (
+                    <Select
+                      aria-label="Target Rule for Field Picker"
+                      value={String(safePickerRuleIdx)}
+                      onChange={(e) => setPickerRuleIdx(Number.parseInt(e.target.value, 10) || 0)}
+                    >
+                      {mappingRules.map((_, rIdx) => (
+                        <option key={`pick-rule-${rIdx}`} value={String(rIdx)}>
+                          Rule #{rIdx + 1}
+                        </option>
+                      ))}
+                    </Select>
+                  ) : null}
+                  <Select
+                    aria-label="Target Mapping Slot"
+                    value={pickerSlot}
+                    onChange={(e) => setPickerSlot(e.target.value as SamplePickerSlot)}
+                  >
+                    <option value="array_path">Array Path</option>
+                    <option value="value_expr">Value Field</option>
+                    <option value="timestamp_path">Timestamp Field</option>
+                    <option value="label">Add Label</option>
+                  </Select>
+                </div>
+              </div>
+
+              {extractedSample.parseError ? (
+                <div role="alert" {...stylex.props(connectionsStyles.errorBanner)}>
+                  {extractedSample.parseError}
+                </div>
+              ) : (
+                <div {...stylex.props(connectionsStyles.jsonTreeContainer)}>
+                  {pickerSlot === 'array_path' ? (
+                    extractedSample.arrayPaths.length > 0 ? (
+                      <div {...stylex.props(connectionsStyles.actions)}>
+                        {extractedSample.arrayPaths.map((p) => (
+                          <button
+                            key={`arr-${p}`}
+                            type="button"
+                            onClick={() => handlePickSamplePath(p)}
+                            {...stylex.props(connectionsStyles.jsonFieldButton)}
+                          >
+                            {p}
+                          </button>
+                        ))}
+                      </div>
+                    ) : (
+                      <span {...stylex.props(connectionsStyles.fieldHint)}>
+                        No array paths detected in sample JSON. Leave Array Path blank for top-level objects.
+                      </span>
+                    )
+                  ) : extractedSample.leafPaths.length > 0 ? (
+                    <div {...stylex.props(connectionsStyles.actions)}>
+                      {extractedSample.leafPaths.map((item) => (
+                        <button
+                          key={`leaf-${item.path}`}
+                          type="button"
+                          onClick={() => handlePickSamplePath(item.path)}
+                          {...stylex.props(connectionsStyles.jsonFieldButton)}
+                        >
+                          <span>{item.path}</span>
+                          <span {...stylex.props(connectionsStyles.fieldHint)}>({item.preview})</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <span {...stylex.props(connectionsStyles.fieldHint)}>
+                      No leaf fields found. Check Array Path or paste a valid JSON object/array.
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
 
             <div {...stylex.props(connectionsStyles.formStack)}>
               <div {...stylex.props(connectionsStyles.toolbar)}>
