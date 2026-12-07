@@ -2,17 +2,21 @@ import type {
   AgentFootprintSummary,
   AiEngineConfig,
   ConnectorConfig,
+  ConnectorSyncLog,
   DataSourceConnection,
   EnrolledAgent,
   EnrollmentTokenRecord,
   JsonIngestEndpoint,
   MappingProfile,
+  NotificationChannel,
   PollTarget,
+  RetentionPolicy,
 } from './connectionsApi';
 
 export interface DemoConnectionsDataset {
   sources: DataSourceConnection[];
   connectors: ConnectorConfig[];
+  connectorLogs: Record<string, ConnectorSyncLog[]>;
   profiles: MappingProfile[];
   pollTargets: PollTarget[];
   jsonEndpoints: JsonIngestEndpoint[];
@@ -20,6 +24,9 @@ export interface DemoConnectionsDataset {
   enrolledAgents: EnrolledAgent[];
   aiEngine: AiEngineConfig;
   agentFootprint: AgentFootprintSummary;
+  notificationChannels: NotificationChannel[];
+  secretRefs: string[];
+  retentionPolicy: RetentionPolicy;
 }
 
 export const SAMPLE_PAYLOADS_BY_PROFILE: Record<string, unknown> = {
@@ -329,6 +336,8 @@ export function createDemoConnectionsDataset(): DemoConnectionsDataset {
         enabled: true,
         last_sync_at: '2026-12-06T00:50:00Z',
         last_status: 'healthy',
+        poll_interval_sec: 300,
+        items_synced: 1248,
       },
       {
         id: 'demo-conn-dt',
@@ -342,6 +351,8 @@ export function createDemoConnectionsDataset(): DemoConnectionsDataset {
         enabled: true,
         last_sync_at: '2026-12-06T00:52:00Z',
         last_status: 'healthy',
+        poll_interval_sec: 120,
+        items_synced: 842,
       },
       {
         id: 'demo-conn-me',
@@ -355,6 +366,8 @@ export function createDemoConnectionsDataset(): DemoConnectionsDataset {
         enabled: true,
         last_sync_at: '2026-12-06T00:49:00Z',
         last_status: 'healthy',
+        poll_interval_sec: 300,
+        items_synced: 416,
       },
       {
         id: 'demo-conn-snmp',
@@ -368,6 +381,8 @@ export function createDemoConnectionsDataset(): DemoConnectionsDataset {
         enabled: true,
         last_sync_at: '2026-12-06T00:54:00Z',
         last_status: 'healthy',
+        poll_interval_sec: 60,
+        items_synced: 3120,
       },
       {
         id: 'demo-conn-k8s',
@@ -381,8 +396,45 @@ export function createDemoConnectionsDataset(): DemoConnectionsDataset {
         enabled: true,
         last_sync_at: '2026-12-06T00:55:00Z',
         last_status: 'healthy',
+        poll_interval_sec: 60,
+        items_synced: 964,
       },
     ],
+    connectorLogs: {
+      'demo-conn-snow': [
+        {
+          id: 'demo-log-snow-1',
+          connector_id: 'demo-conn-snow',
+          status: 'healthy',
+          items_synced: 1248,
+          error_cause: '',
+          detail: 'Synced cmdb_ci and cmdb_rel_ci tables (1,248 CIs)',
+          created_at: '2026-12-06T00:50:00Z',
+        },
+      ],
+      'demo-conn-dt': [
+        {
+          id: 'demo-log-dt-1',
+          connector_id: 'demo-conn-dt',
+          status: 'healthy',
+          items_synced: 842,
+          error_cause: '',
+          detail: 'Synced Smartscape services and problem feed',
+          created_at: '2026-12-06T00:52:00Z',
+        },
+      ],
+      'demo-conn-snmp': [
+        {
+          id: 'demo-log-snmp-1',
+          connector_id: 'demo-conn-snmp',
+          status: 'healthy',
+          items_synced: 3120,
+          error_cause: '',
+          detail: 'Polled 3,120 IF-MIB interface counters across 48 switches',
+          created_at: '2026-12-06T00:54:00Z',
+        },
+      ],
+    },
     profiles,
     pollTargets: [
       {
@@ -453,6 +505,59 @@ export function createDemoConnectionsDataset(): DemoConnectionsDataset {
       max_binary_mb: 7.0,
       max_rss_mb: 10.0,
       enrolled_agents: 2,
+    },
+    notificationChannels: [
+      {
+        id: 'demo-chan-slack',
+        tenant_id: 'default',
+        name: 'SRE Critical Alerts (Slack)',
+        channel_type: 'slack',
+        url: 'https://hooks.slack.com/services/T000/B000/DEMO',
+        secret_ref: 'prod/slack-sre-webhook',
+        has_secret: true,
+        enabled: true,
+        last_test_status: 'ok',
+        last_tested_at: '2026-12-06T00:40:00Z',
+        last_test_detail: 'Delivered test alert card (200 OK)',
+      },
+      {
+        id: 'demo-chan-pd',
+        tenant_id: 'default',
+        name: 'On-Call PagerDuty',
+        channel_type: 'pagerduty',
+        url: 'https://events.pagerduty.com/v2/enqueue',
+        secret_ref: 'prod/pagerduty-routing-key',
+        has_secret: true,
+        enabled: true,
+        last_test_status: 'ok',
+        last_tested_at: '2026-12-06T00:41:00Z',
+        last_test_detail: 'Verified Events v2 routing key',
+      },
+    ],
+    secretRefs: [
+      'prod/clickhouse',
+      'env:HUMMINGBIRD_PG_APP_PASSWORD',
+      'prod/valkey',
+      'prod/seaweedfs',
+      'prod/servicenow-oauth',
+      'prod/dynatrace-token',
+      'env:HUMMINGBIRD_ME_API_KEY',
+      'prod/snmpv3-auth',
+      'prod/ocp-sa-token',
+      'prod/redfish-ro',
+      'prod/vllm-api-key',
+      'prod/slack-sre-webhook',
+      'prod/pagerduty-routing-key',
+    ],
+    retentionPolicy: {
+      tenant_id: 'default',
+      metrics_raw_days: 30,
+      metrics_rollup_days: 365,
+      logs_days: 30,
+      traces_days: 14,
+      audit_days: 365,
+      updated_by: 'admin@hummingbird.local',
+      updated_at: '2026-12-06T00:00:00Z',
     },
   };
 }

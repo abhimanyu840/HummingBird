@@ -9,10 +9,20 @@ import type {
   EnrollmentTokenRecord,
   JsonIngestEndpoint,
   MappingProfile,
+  NotificationChannel,
   PollTarget,
+  RetentionPolicy,
 } from './connectionsApi';
 
-export type ConnectionsTab = 'databases' | 'connectors' | 'telemetry' | 'agents' | 'ai';
+export type ConnectionsTab =
+  | 'servers'
+  | 'network'
+  | 'cloud'
+  | 'tools'
+  | 'custom'
+  | 'notifications'
+  | 'ai'
+  | 'storage';
 
 export interface ConnectionsPartialError {
   source: string;
@@ -31,6 +41,9 @@ export interface ConnectionsState {
   enrolledAgents: EnrolledAgent[];
   aiEngine: AiEngineConfig | null;
   agentFootprint: AgentFootprintSummary | null;
+  notificationChannels: NotificationChannel[];
+  secretRefs: string[];
+  retentionPolicy: RetentionPolicy | null;
   requestEpoch: number;
   loading: boolean;
   error: SerializedApiError | string | null;
@@ -39,7 +52,7 @@ export interface ConnectionsState {
 }
 
 const initialState: ConnectionsState = {
-  activeTab: 'databases',
+  activeTab: 'servers',
   sources: [],
   connectors: [],
   profiles: [],
@@ -50,6 +63,9 @@ const initialState: ConnectionsState = {
   enrolledAgents: [],
   aiEngine: null,
   agentFootprint: null,
+  notificationChannels: [],
+  secretRefs: [],
+  retentionPolicy: null,
   requestEpoch: 0,
   loading: false,
   error: null,
@@ -94,6 +110,9 @@ export const connectionsSlice = createSlice({
             | 'enrolledAgents'
             | 'aiEngine'
             | 'agentFootprint'
+            | 'notificationChannels'
+            | 'secretRefs'
+            | 'retentionPolicy'
             | 'partialErrors'
           >
         >
@@ -118,6 +137,15 @@ export const connectionsSlice = createSlice({
       if (action.payload.aiEngine !== undefined) state.aiEngine = action.payload.aiEngine;
       if (action.payload.agentFootprint !== undefined) {
         state.agentFootprint = action.payload.agentFootprint;
+      }
+      if (action.payload.notificationChannels !== undefined) {
+        state.notificationChannels = action.payload.notificationChannels;
+      }
+      if (action.payload.secretRefs !== undefined) {
+        state.secretRefs = action.payload.secretRefs;
+      }
+      if (action.payload.retentionPolicy !== undefined) {
+        state.retentionPolicy = action.payload.retentionPolicy;
       }
       state.partialErrors = action.payload.partialErrors ?? [];
       state.lastFetchedAt = Date.now();
@@ -167,6 +195,17 @@ export const connectionsSlice = createSlice({
     setAgentFootprint(state, action: PayloadAction<AgentFootprintSummary | null>) {
       state.agentFootprint = action.payload;
     },
+    setNotificationChannels(state, action: PayloadAction<NotificationChannel[]>) {
+      state.notificationChannels = action.payload;
+      state.loading = false;
+      state.error = null;
+    },
+    setSecretRefs(state, action: PayloadAction<string[]>) {
+      state.secretRefs = action.payload;
+    },
+    setRetentionPolicy(state, action: PayloadAction<RetentionPolicy | null>) {
+      state.retentionPolicy = action.payload;
+    },
     resetConnectionsState(state) {
       const nextEpoch = state.requestEpoch + 1;
       return {
@@ -199,5 +238,8 @@ export const {
   setEnrolledAgents,
   setAiEngine,
   setAgentFootprint,
+  setNotificationChannels,
+  setSecretRefs,
+  setRetentionPolicy,
   resetConnectionsState,
 } = connectionsSlice.actions;
