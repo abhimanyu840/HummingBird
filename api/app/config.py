@@ -31,6 +31,9 @@ class Settings:
     allow_private_sso_urls: bool = False
     saml_enabled: bool = False
     sandbox_mode: bool = False
+    license_hmac_secret: str = ""
+    offline_update_manifest_path: str = ""
+    platform_tenant_id: str = "00000000-0000-0000-0000-000000000001"
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -75,6 +78,14 @@ class Settings:
                 "HUMMINGBIRD_SANDBOX_MODE", "false"
             ).lower()
             in {"1", "true", "yes"},
+            license_hmac_secret=os.environ.get("HUMMINGBIRD_LICENSE_HMAC_SECRET", ""),
+            offline_update_manifest_path=os.environ.get(
+                "HUMMINGBIRD_OFFLINE_UPDATE_MANIFEST", ""
+            ),
+            platform_tenant_id=os.environ.get(
+                "HUMMINGBIRD_PLATFORM_TENANT_ID",
+                "00000000-0000-0000-0000-000000000001",
+            ),
         )
 
 
