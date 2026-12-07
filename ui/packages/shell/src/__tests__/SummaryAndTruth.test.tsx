@@ -352,12 +352,13 @@ describe('SummaryAndTruth — summarySlice parity, Demo/Live isolation & 6 UI st
     );
 
     expect(screen.getByRole('status', { name: /Loading add data and integrations/i })).toBeInTheDocument();
-    expect(await screen.findByText('Partial Live Postgres')).toBeInTheDocument();
     expect(
-      screen.getByText('1 integration endpoint failed to load (Connectors)'),
+      await screen.findByText('1 integration endpoint failed to load (Connectors)'),
     ).toBeInTheDocument();
     expect(screen.getByText('Request ID: req-conn-partial')).toBeInTheDocument();
     expect(screen.getByText('Unavailable')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'Storage & retention (admin)' }));
+    expect(await screen.findByText('Partial Live Postgres')).toBeInTheDocument();
     unmount();
 
     // 2. Full error state: all endpoints return 500

@@ -161,9 +161,11 @@ describe('Phase 23 Plan 23-03 — Wizards, Empty States & In-Context Help', () =
     expect(screen.getByLabelText(/REST \/ Redfish/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Cloud account/i)).toBeInTheDocument();
 
+    // Step 1: Choose
     fireEvent.click(screen.getByLabelText(/Windows via WinRM/i));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 
+    // Step 2: Enter details
     fireEvent.change(screen.getByLabelText('Remote Monitor Name'), {
       target: { value: 'WinRM App 01' },
     });
@@ -187,13 +189,58 @@ describe('Phase 23 Plan 23-03 — Wizards, Empty States & In-Context Help', () =
     });
     fireEvent.click(screen.getByRole('button', { name: 'Continue to test' }));
 
+    // Step 3: Test connection -> Step 4: Data found -> Step 5: Schedule & scope
+    // First verify Save is disabled on Step 5 until test succeeds or override is checked
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to data preview' }));
+    expect(await screen.findByText(/Discovered telemetry & entities for Windows via WinRM/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to schedule' }));
+
+    const saveBtnDisabled = screen.getByRole('button', { name: 'Save' });
+    expect(saveBtnDisabled).toBeDisabled();
+
+    // Override checkbox enables Save, unchecking disables it again
+    const overrideCheckbox = screen.getByLabelText(
+      'Save without passing connection test (records override in audit log)',
+    );
+    fireEvent.click(overrideCheckbox);
+    expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled();
+    fireEvent.click(overrideCheckbox);
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    // Go back to Step 3 and run a passing connection test
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     fireEvent.click(screen.getByRole('button', { name: 'Test connection' }));
     expect(await screen.findByText(/Connection succeeded \(14 ms\)/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    // Advance through Step 4 -> Step 5 -> Save with poll_interval_sec
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to data preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to schedule' }));
+    fireEvent.click(screen.getByLabelText('Poll Interval'));
+    fireEvent.click(screen.getByRole('option', { name: /Every 5 minutes \(300s\)/i }));
+
+    const saveBtn = screen.getByRole('button', { name: 'Save' });
+    expect(saveBtn).not.toBeDisabled();
+    fireEvent.click(saveBtn);
     await waitFor(() => {
       expect(onSaved).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    const postCall = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url) === '/api/v1/connections/connectors' && init?.method === 'POST',
+    );
+    expect(postCall).toBeDefined();
+    expect(JSON.parse(String(postCall?.[1]?.body))).toMatchObject({
+      kind: 'winrm',
+      name: 'WinRM App 01',
+      base_url: 'https://win-app-01.corp.internal:5986',
+      secret_ref: 'prod/winrm-cred',
+      allow_private: true,
+      enabled: true,
+      poll_interval_sec: 300,
+      override_untested: false,
     });
   });
 
