@@ -85,7 +85,7 @@
     - [x] `29-05-PLAN.md` — `alerts.stylex.ts` & `AlertRuleBuilderView.tsx` assembly (3 real KPIs, rule list, error guidance, `U8-08` deferred note) (Wave 3)
     - [x] `29-06-PLAN.md` — `AlertRuleBuilderView.test.tsx`, `e2e/alerts-u8.spec.ts`, and full backend/frontend/E2E verification (Wave 4)
 - [x] **Phase 30 (U9): Problems (replaces Problems & RCA)** (`U9-01..U9-10`) — completed 2026-12-07 (7/7 plans, verified `passed`) — DataTable Problems list, honest KPIs/MTTR & noise-reduction proof, `/problems/:id` detail page with deterministic-first RCA + evidence-gated explainer, `AI-16` feedback, comments/mentions/status history, `DIFF-02` ticketing/approval, sandbox-only simulation, and post-incident report export
-- [ ] **Phase 31 (U10): Service Map (replaces Service Topology)** (`U10-01..U10-10`)
+- [x] **Phase 31 (U10): Service Map (replaces Service Topology)** (`U10-01..U10-10`) — completed 2026-12-07 (7/7 plans, verified `passed`) — `F-30` readable 2D graph with offline SVG type icons, plain layout names (`Spread`, `Tree`, `Layers`), `Drawer` + `Sparkline` + `#/servers/:id`, bidirectional blast radius, problem overlay + cause-to-impact path, `Possible duplicate` badge (`F-11`), Inventory Check export + audited opt-in CMDB write-back, 1,000+ grouping, lazy 3D fallback, and `"No relationships discovered yet"` empty state
 - [ ] **Phase 32 (U11): Add Data / Integrations (replaces Integrations Hub)** (`U11-01..U11-10`)
 - [ ] **Phase 33 (U12): Admin (Users, Access, Data & Privacy, Audit, Settings, License)** (`U12-01..U12-13`)
 - [ ] **Phase 34 (U13): Dashboards and Reports** (`U13-01..U13-07`)
