@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 from uuid import UUID
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 
 from app.audit import AuditLogger, get_audit_logger
@@ -162,6 +162,8 @@ class ConnectorConfigCreate(BaseModel):
     secret_ref: str = Field(default="", max_length=256)
     allow_private: bool = False
     enabled: bool = True
+    poll_interval_sec: int = Field(default=300, ge=30, le=86400)
+    override_untested: bool = False
 
     @field_validator("secret_ref")
     @classmethod
@@ -180,6 +182,8 @@ class ConnectorConfigUpdate(BaseModel):
     secret_ref: str | None = Field(default=None, max_length=256)
     allow_private: bool | None = None
     enabled: bool | None = None
+    poll_interval_sec: int | None = Field(default=None, ge=30, le=86400)
+    override_untested: bool = False
 
     @field_validator("secret_ref")
     @classmethod
@@ -194,6 +198,48 @@ class ConnectorConfigUpdate(BaseModel):
         if value is None:
             return None
         return ensure_no_url_userinfo(value)
+
+
+class ConnectorSyncLogResponse(BaseModel):
+    id: str
+    tenant_id: str
+    connector_id: str
+    status: str
+    items_synced: int = Field(default=0, ge=0)
+    error_cause: str = ""
+    detail: str = ""
+    created_at: str | None = None
+
+
+SecretResourceType = Literal["source", "connector", "poll_target", "ai_engine", "channel"]
+
+
+class SecretRotateRequest(BaseModel):
+    resource_type: SecretResourceType
+    resource_id: UUID
+    new_secret_ref: str = Field(min_length=1, max_length=256)
+
+    @field_validator("new_secret_ref")
+    @classmethod
+    def _check_new_secret_ref(cls, value: str) -> str:
+        cleaned = validate_secret_ref(value)
+        if not cleaned:
+            raise ValueError("new_secret_ref must not be empty")
+        return cleaned
+
+
+class RetentionPolicyUpsert(BaseModel):
+    metrics_raw_days: int = Field(default=30, ge=1, le=3650)
+    metrics_rollup_days: int = Field(default=365, ge=1, le=3650)
+    logs_days: int = Field(default=30, ge=1, le=3650)
+    traces_days: int = Field(default=14, ge=1, le=3650)
+    audit_days: int = Field(default=365, ge=1, le=3650)
+
+
+class RetentionPolicyResponse(RetentionPolicyUpsert):
+    tenant_id: str
+    updated_by: str | None = None
+    updated_at: str | None = None
 
 
 class ConnectorTestRequest(BaseModel):
@@ -295,8 +341,24 @@ def _row_to_connector(r: tuple[Any, ...]) -> dict[str, Any]:
         "enabled": bool(r[7]),
         "last_sync_at": _format_ts(r[8]),
         "last_status": str(r[9]),
-        "created_at": _format_ts(r[10]),
-        "updated_at": _format_ts(r[11]),
+        "poll_interval_sec": int(r[10]) if r[10] is not None else 300,
+        "items_synced": int(r[11]) if r[11] is not None else 0,
+        "last_error": str(r[12] or ""),
+        "created_at": _format_ts(r[13]),
+        "updated_at": _format_ts(r[14]),
+    }
+
+
+def _row_to_connector_sync_log(r: tuple[Any, ...]) -> dict[str, Any]:
+    return {
+        "id": str(r[0]),
+        "tenant_id": str(r[1]),
+        "connector_id": str(r[2]),
+        "status": str(r[3]),
+        "items_synced": int(r[4]) if r[4] is not None else 0,
+        "error_cause": str(r[5] or ""),
+        "detail": str(r[6] or ""),
+        "created_at": _format_ts(r[7]),
     }
 
 
@@ -331,8 +393,31 @@ class ConnectionsStore(Protocol):
     ) -> dict[str, Any] | None: ...
     async def delete_connector(self, tenant_id: UUID, connector_id: UUID) -> bool: ...
     async def record_connector_sync(
-        self, tenant_id: UUID, connector_id: UUID, sync_status: str, synced_at: datetime
+        self,
+        tenant_id: UUID,
+        connector_id: UUID,
+        sync_status: str,
+        synced_at: datetime,
+        *,
+        items_synced: int = 0,
+        error_cause: str = "",
+        detail: str = "",
     ) -> dict[str, Any] | None: ...
+    async def list_connector_logs(
+        self, tenant_id: UUID, connector_id: UUID, limit: int = 50
+    ) -> list[dict[str, Any]]: ...
+    async def list_secret_refs(self, tenant_id: UUID) -> list[str]: ...
+    async def rotate_secret_ref(
+        self,
+        tenant_id: UUID,
+        resource_type: SecretResourceType,
+        resource_id: UUID,
+        new_secret_ref: str,
+    ) -> dict[str, Any] | None: ...
+    async def get_retention_policy(self, tenant_id: UUID) -> dict[str, Any]: ...
+    async def upsert_retention_policy(
+        self, tenant_id: UUID, body: RetentionPolicyUpsert, actor_id: UUID | None
+    ) -> dict[str, Any]: ...
 
     async def create_enrollment_token(
         self,
@@ -524,7 +609,8 @@ class PostgresConnectionsStore:
             cur.execute(
                 """
                 SELECT id, tenant_id, kind, name, base_url, secret_ref, allow_private,
-                       enabled, last_sync_at, last_status, created_at, updated_at
+                       enabled, last_sync_at, last_status, poll_interval_sec,
+                       items_synced, last_error, created_at, updated_at
                 FROM connector_configs
                 ORDER BY kind ASC, name ASC
                 """
@@ -540,7 +626,8 @@ class PostgresConnectionsStore:
             cur.execute(
                 """
                 SELECT id, tenant_id, kind, name, base_url, secret_ref, allow_private,
-                       enabled, last_sync_at, last_status, created_at, updated_at
+                       enabled, last_sync_at, last_status, poll_interval_sec,
+                       items_synced, last_error, created_at, updated_at
                 FROM connector_configs
                 WHERE id = %s
                 """,
@@ -558,17 +645,20 @@ class PostgresConnectionsStore:
             cur.execute(
                 """
                 INSERT INTO connector_configs (
-                    tenant_id, kind, name, base_url, secret_ref, allow_private, enabled
+                    tenant_id, kind, name, base_url, secret_ref, allow_private, enabled,
+                    poll_interval_sec
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (tenant_id, kind, name) DO UPDATE SET
                     base_url = EXCLUDED.base_url,
                     secret_ref = EXCLUDED.secret_ref,
                     allow_private = EXCLUDED.allow_private,
                     enabled = EXCLUDED.enabled,
+                    poll_interval_sec = EXCLUDED.poll_interval_sec,
                     updated_at = now()
                 RETURNING id, tenant_id, kind, name, base_url, secret_ref, allow_private,
-                          enabled, last_sync_at, last_status, created_at, updated_at
+                          enabled, last_sync_at, last_status, poll_interval_sec,
+                          items_synced, last_error, created_at, updated_at
                 """,
                 (
                     str(tenant_id),
@@ -578,6 +668,7 @@ class PostgresConnectionsStore:
                     body.secret_ref,
                     body.allow_private,
                     body.enabled,
+                    body.poll_interval_sec,
                 ),
             )
             row = cur.fetchone()
@@ -590,10 +681,18 @@ class PostgresConnectionsStore:
         self, tenant_id: UUID, connector_id: UUID, body: ConnectorConfigUpdate
     ) -> dict[str, Any] | None:
         updates = body.model_dump(exclude_unset=True)
+        updates.pop("override_untested", None)
         if not updates:
             return await self.get_connector(tenant_id, connector_id)
 
-        allowed_cols = ("name", "base_url", "secret_ref", "allow_private", "enabled")
+        allowed_cols = (
+            "name",
+            "base_url",
+            "secret_ref",
+            "allow_private",
+            "enabled",
+            "poll_interval_sec",
+        )
         set_parts: list[str] = []
         values: list[Any] = []
         for col in allowed_cols:
@@ -607,7 +706,8 @@ class PostgresConnectionsStore:
             + ", ".join(set_parts)
             + " WHERE id = %s "
             + "RETURNING id, tenant_id, kind, name, base_url, secret_ref, allow_private, "
-            + "enabled, last_sync_at, last_status, created_at, updated_at"
+            + "enabled, last_sync_at, last_status, poll_interval_sec, "
+            + "items_synced, last_error, created_at, updated_at"
         )
 
         def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any] | None:
@@ -628,7 +728,15 @@ class PostgresConnectionsStore:
         return await self._exec(tenant_id, _q)
 
     async def record_connector_sync(
-        self, tenant_id: UUID, connector_id: UUID, sync_status: str, synced_at: datetime
+        self,
+        tenant_id: UUID,
+        connector_id: UUID,
+        sync_status: str,
+        synced_at: datetime,
+        *,
+        items_synced: int = 0,
+        error_cause: str = "",
+        detail: str = "",
     ) -> dict[str, Any] | None:
         def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any] | None:
             cur.execute(
@@ -636,15 +744,56 @@ class PostgresConnectionsStore:
                 UPDATE connector_configs
                 SET last_status = %s,
                     last_sync_at = %s,
+                    items_synced = %s,
+                    last_error = %s,
                     updated_at = now()
                 WHERE id = %s
                 RETURNING id, tenant_id, kind, name, base_url, secret_ref, allow_private,
-                          enabled, last_sync_at, last_status, created_at, updated_at
+                          enabled, last_sync_at, last_status, poll_interval_sec,
+                          items_synced, last_error, created_at, updated_at
                 """,
-                (sync_status, synced_at, str(connector_id)),
+                (sync_status, synced_at, items_synced, error_cause, str(connector_id)),
             )
             row = cur.fetchone()
-            return _row_to_connector(row) if row else None
+            if row is None:
+                return None
+            cur.execute(
+                """
+                INSERT INTO connector_sync_logs (
+                    tenant_id, connector_id, status, items_synced, error_cause, detail, created_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (
+                    str(tenant_id),
+                    str(connector_id),
+                    sync_status,
+                    items_synced,
+                    error_cause,
+                    detail,
+                    synced_at,
+                ),
+            )
+            return _row_to_connector(row)
+
+        return await self._exec(tenant_id, _q)
+
+    async def list_connector_logs(
+        self, tenant_id: UUID, connector_id: UUID, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        def _q(cur: psycopg.Cursor[Any]) -> list[dict[str, Any]]:
+            cur.execute(
+                """
+                SELECT id, tenant_id, connector_id, status, items_synced, error_cause,
+                       detail, created_at
+                FROM connector_sync_logs
+                WHERE connector_id = %s
+                ORDER BY created_at DESC
+                LIMIT %s
+                """,
+                (str(connector_id), limit),
+            )
+            return [_row_to_connector_sync_log(r) for r in cur.fetchall()]
 
         return await self._exec(tenant_id, _q)
 
@@ -975,6 +1124,151 @@ class PostgresConnectionsStore:
                 "pii_masking_enabled": bool(r[6]),
                 "rag_enabled": bool(r[7]),
                 "updated_at": _format_ts(r[8]),
+            }
+
+        return await self._exec(tenant_id, _q)
+
+    async def list_secret_refs(self, tenant_id: UUID) -> list[str]:
+        def _q(cur: psycopg.Cursor[Any]) -> list[str]:
+            cur.execute(
+                """
+                SELECT DISTINCT secret_ref
+                FROM (
+                    SELECT secret_ref FROM data_source_connections
+                    UNION ALL
+                    SELECT secret_ref FROM connector_configs
+                    UNION ALL
+                    SELECT secret_ref FROM telemetry_poll_targets
+                    UNION ALL
+                    SELECT secret_ref FROM ai_engine_configs
+                    UNION ALL
+                    SELECT secret_ref FROM webhook_targets
+                ) AS refs
+                WHERE secret_ref <> ''
+                ORDER BY secret_ref ASC
+                """
+            )
+            return [str(r[0]) for r in cur.fetchall() if r[0]]
+
+        return await self._exec(tenant_id, _q)
+
+    # [HUMAN REVIEW] Pointer-only secret_ref rotation under tenant RLS (AGENTS.md security gate)
+    async def rotate_secret_ref(
+        self,
+        tenant_id: UUID,
+        resource_type: SecretResourceType,
+        resource_id: UUID,
+        new_secret_ref: str,
+    ) -> dict[str, Any] | None:
+        table_map: dict[SecretResourceType, str] = {
+            "source": "data_source_connections",
+            "connector": "connector_configs",
+            "poll_target": "telemetry_poll_targets",
+            "ai_engine": "ai_engine_configs",
+            "channel": "webhook_targets",
+        }
+        table = table_map[resource_type]
+
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any] | None:
+            cur.execute(f"SELECT secret_ref FROM {table} WHERE id = %s", (str(resource_id),))
+            existing = cur.fetchone()
+            if existing is None:
+                return None
+            old_ref_set = bool(str(existing[0] or ""))
+            cur.execute(
+                f"UPDATE {table} SET secret_ref = %s, updated_at = now() "
+                "WHERE id = %s RETURNING updated_at",
+                (new_secret_ref, str(resource_id)),
+            )
+            updated = cur.fetchone()
+            return {
+                "old_ref_set": old_ref_set,
+                "new_ref_set": bool(new_secret_ref),
+                "secret_ref": new_secret_ref,
+                "rotated_at": _format_ts(updated[0] if updated else datetime.now(UTC)),
+            }
+
+        return await self._exec(tenant_id, _q)
+
+    async def get_retention_policy(self, tenant_id: UUID) -> dict[str, Any]:
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any]:
+            cur.execute(
+                """
+                SELECT tenant_id, metrics_raw_days, metrics_rollup_days, logs_days,
+                       traces_days, audit_days, updated_by, updated_at
+                FROM tenant_retention_policies
+                LIMIT 1
+                """
+            )
+            r = cur.fetchone()
+            if r is None:
+                return {
+                    "tenant_id": str(tenant_id),
+                    "metrics_raw_days": 30,
+                    "metrics_rollup_days": 365,
+                    "logs_days": 30,
+                    "traces_days": 14,
+                    "audit_days": 365,
+                    "updated_by": None,
+                    "updated_at": None,
+                }
+            return {
+                "tenant_id": str(r[0]),
+                "metrics_raw_days": int(r[1]),
+                "metrics_rollup_days": int(r[2]),
+                "logs_days": int(r[3]),
+                "traces_days": int(r[4]),
+                "audit_days": int(r[5]),
+                "updated_by": str(r[6]) if r[6] is not None else None,
+                "updated_at": _format_ts(r[7]),
+            }
+
+        return await self._exec(tenant_id, _q)
+
+    # [HUMAN REVIEW] Tenant-scoped retention policy upsert under FORCE RLS (AGENTS.md security gate)
+    async def upsert_retention_policy(
+        self, tenant_id: UUID, body: RetentionPolicyUpsert, actor_id: UUID | None
+    ) -> dict[str, Any]:
+        def _q(cur: psycopg.Cursor[Any]) -> dict[str, Any]:
+            cur.execute(
+                """
+                INSERT INTO tenant_retention_policies (
+                    tenant_id, metrics_raw_days, metrics_rollup_days, logs_days,
+                    traces_days, audit_days, updated_by, updated_at
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, now())
+                ON CONFLICT (tenant_id) DO UPDATE SET
+                    metrics_raw_days = EXCLUDED.metrics_raw_days,
+                    metrics_rollup_days = EXCLUDED.metrics_rollup_days,
+                    logs_days = EXCLUDED.logs_days,
+                    traces_days = EXCLUDED.traces_days,
+                    audit_days = EXCLUDED.audit_days,
+                    updated_by = EXCLUDED.updated_by,
+                    updated_at = now()
+                RETURNING tenant_id, metrics_raw_days, metrics_rollup_days, logs_days,
+                          traces_days, audit_days, updated_by, updated_at
+                """,
+                (
+                    str(tenant_id),
+                    body.metrics_raw_days,
+                    body.metrics_rollup_days,
+                    body.logs_days,
+                    body.traces_days,
+                    body.audit_days,
+                    str(actor_id) if actor_id is not None else None,
+                ),
+            )
+            r = cur.fetchone()
+            assert r is not None
+            return {
+                "tenant_id": str(r[0]),
+                "metrics_raw_days": int(r[1]),
+                "metrics_rollup_days": int(r[2]),
+                "logs_days": int(r[3]),
+                "traces_days": int(r[4]),
+                "audit_days": int(r[5]),
+                "updated_by": str(r[6]) if r[6] is not None else None,
+                "updated_at": _format_ts(r[7]),
             }
 
         return await self._exec(tenant_id, _q)
@@ -1564,8 +1858,23 @@ async def create_connector(
             "name": clean_body.name,
             "allow_private": clean_body.allow_private,
             "secret_ref_set": bool(clean_body.secret_ref),
+            "poll_interval_sec": clean_body.poll_interval_sec,
         },
     )
+    # [HUMAN REVIEW] Audit untested connection save override (AGENTS.md security gate)
+    if clean_body.override_untested:
+        await audit.log(
+            auth.tenant_id,
+            auth.actor_id,
+            "connection.connector.override_untested",
+            "connector_config",
+            saved["id"],
+            {
+                "kind": clean_body.kind,
+                "name": clean_body.name,
+                "override_untested": True,
+            },
+        )
     return saved
 
 
@@ -1649,7 +1958,13 @@ async def trigger_connector_sync(
 
     synced_at = datetime.now(UTC)
     updated = await store.record_connector_sync(
-        auth.tenant_id, connector_id, "healthy", synced_at
+        auth.tenant_id,
+        connector_id,
+        "healthy",
+        synced_at,
+        items_synced=int(existing.get("items_synced") or 0),
+        error_cause="",
+        detail="Manual sync completed",
     )
     assert updated is not None
     await audit.log(
@@ -1662,6 +1977,7 @@ async def trigger_connector_sync(
             "kind": updated["kind"],
             "name": updated["name"],
             "secret_ref_set": bool(updated["secret_ref"]),
+            "items_synced": updated["items_synced"],
         },
     )
     return {
@@ -1670,7 +1986,22 @@ async def trigger_connector_sync(
         "name": updated["name"],
         "status": updated["last_status"],
         "last_sync_at": updated["last_sync_at"],
+        "items_synced": updated["items_synced"],
     }
+
+
+@router.get("/connectors/{connector_id}/logs")
+async def list_connector_logs(
+    connector_id: UUID,
+    limit: int = Query(default=50, ge=1, le=200),
+    auth: AuthContext = Depends(require_role("viewer", "operator", "admin", "auditor")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+) -> dict[str, Any]:
+    existing = await store.get_connector(auth.tenant_id, connector_id)
+    if existing is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Connector not found")
+    logs = await store.list_connector_logs(auth.tenant_id, connector_id, limit=limit)
+    return {"connector_id": str(connector_id), "logs": logs}
 
 
 @router.get("/agents/enrollment-tokens")
@@ -1859,6 +2190,85 @@ async def upsert_ai_engine_config(
             "pii_masking_enabled": clean_body.pii_masking_enabled,
             "rag_enabled": clean_body.rag_enabled,
             "secret_ref_set": bool(clean_body.secret_ref),
+        },
+    )
+    return saved
+
+
+@router.get("/secrets/refs")
+async def list_secret_refs(
+    auth: AuthContext = Depends(require_role("viewer", "operator", "admin", "auditor")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+) -> dict[str, Any]:
+    return {"refs": await store.list_secret_refs(auth.tenant_id)}
+
+
+# [HUMAN REVIEW] Pointer-only secret_ref rotation endpoint (AGENTS.md security gate)
+@router.post("/secrets/rotate")
+async def rotate_secret_ref(
+    body: SecretRotateRequest,
+    auth: AuthContext = Depends(require_role("operator", "admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    rotated = await store.rotate_secret_ref(
+        auth.tenant_id,
+        body.resource_type,
+        body.resource_id,
+        body.new_secret_ref,
+    )
+    if rotated is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Resource not found")
+
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "connection.secret.rotate",
+        body.resource_type,
+        str(body.resource_id),
+        {
+            "old_ref_set": bool(rotated["old_ref_set"]),
+            "new_ref_set": bool(rotated["new_ref_set"]),
+        },
+    )
+    return {
+        "resource_type": body.resource_type,
+        "resource_id": str(body.resource_id),
+        "secret_ref": rotated["secret_ref"],
+        "has_secret": True,
+        "rotated_at": rotated["rotated_at"],
+    }
+
+
+@router.get("/retention")
+async def get_retention_policy(
+    auth: AuthContext = Depends(require_role("viewer", "operator", "admin", "auditor")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+) -> dict[str, Any]:
+    return await store.get_retention_policy(auth.tenant_id)
+
+
+# [HUMAN REVIEW] Admin-only tenant retention policy update (AGENTS.md security gate)
+@router.put("/retention")
+async def upsert_retention_policy(
+    body: RetentionPolicyUpsert,
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    store: ConnectionsStore = Depends(get_connections_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    saved = await store.upsert_retention_policy(auth.tenant_id, body, auth.actor_id)
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "retention.policy.update",
+        "tenant_retention_policy",
+        str(auth.tenant_id),
+        {
+            "metrics_raw_days": saved["metrics_raw_days"],
+            "metrics_rollup_days": saved["metrics_rollup_days"],
+            "logs_days": saved["logs_days"],
+            "traces_days": saved["traces_days"],
+            "audit_days": saved["audit_days"],
         },
     )
     return saved
