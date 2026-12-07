@@ -13,7 +13,9 @@
 from __future__ import annotations
 
 import asyncio
+import csv
 import hashlib
+import io
 import json
 import secrets
 import threading
@@ -24,8 +26,10 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol, TypeVar
 from uuid import UUID, uuid4
 
+import httpx
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from cryptography import x509
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from pydantic import BaseModel, Field, field_validator
 
 from app.audit import AuditLogger, get_audit_logger
@@ -147,6 +151,8 @@ class ApiTokenCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     role: Literal["viewer", "operator", "auditor", "admin"] = "viewer"
     ttl_days: int = Field(default=90, ge=1, le=365)
+    scopes: list[str] = Field(default_factory=list, max_length=32)
+    token_kind: Literal["user", "service"] = "service"
 
 
 class EnterpriseStore(Protocol):
@@ -171,7 +177,44 @@ class PostgresEnterpriseStore:
     def __init__(self, dsn: str) -> None:
         self._dsn = dsn
 
-    def _list_audit_sync(self, tenant_id: UUID, limit: int, offset: int) -> dict[str, Any]:
+    def _list_audit_sync(
+        self,
+        tenant_id: UUID,
+        limit: int,
+        offset: int,
+        *,
+        actor_id: UUID | None = None,
+        action: str | None = None,
+        resource_type: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        q: str | None = None,
+    ) -> dict[str, Any]:
+        clauses = ["tenant_id = %s"]
+        params: list[Any] = [str(tenant_id)]
+        if actor_id is not None:
+            clauses.append("actor_id = %s")
+            params.append(str(actor_id))
+        if action:
+            clauses.append("action = %s")
+            params.append(action.strip())
+        if resource_type:
+            clauses.append("resource_type = %s")
+            params.append(resource_type.strip())
+        if since is not None:
+            clauses.append("created_at >= %s")
+            params.append(since)
+        if until is not None:
+            clauses.append("created_at <= %s")
+            params.append(until)
+        if q and q.strip():
+            like = f"%{q.strip()}%"
+            clauses.append("(action ILIKE %s OR resource_type ILIKE %s OR resource_id ILIKE %s)")
+            params.extend([like, like, like])
+
+        where_sql = " AND ".join(clauses)
+        params.extend([limit, offset])
+
         with psycopg.Connection.connect(self._dsn) as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -179,15 +222,15 @@ class PostgresEnterpriseStore:
                     (str(tenant_id),),
                 )
                 cur.execute(
-                    """
+                    f"""
                     SELECT id, actor_id, action, resource_type, resource_id,
                            metadata, created_at
                     FROM audit_logs
-                    WHERE tenant_id = %s
+                    WHERE {where_sql}
                     ORDER BY created_at DESC
                     LIMIT %s OFFSET %s
                     """,
-                    (str(tenant_id), limit, offset),
+                    tuple(params),
                 )
                 rows = cur.fetchall()
 
@@ -208,6 +251,7 @@ class PostgresEnterpriseStore:
             "limit": limit,
             "offset": offset,
             "items": items,
+            "audit_logs": items,
         }
 
     def _list_sso_sync(self, tenant_id: UUID) -> list[dict[str, Any]]:
@@ -311,9 +355,30 @@ class PostgresEnterpriseStore:
                     }
 
     async def list_audit_logs(
-        self, tenant_id: UUID, *, limit: int = 50, offset: int = 0
+        self,
+        tenant_id: UUID,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        actor_id: UUID | None = None,
+        action: str | None = None,
+        resource_type: str | None = None,
+        since: datetime | None = None,
+        until: datetime | None = None,
+        q: str | None = None,
     ) -> dict[str, Any]:
-        return await asyncio.to_thread(self._list_audit_sync, tenant_id, limit, offset)
+        return await asyncio.to_thread(
+            self._list_audit_sync,
+            tenant_id,
+            limit,
+            offset,
+            actor_id=actor_id,
+            action=action,
+            resource_type=resource_type,
+            since=since,
+            until=until,
+            q=q,
+        )
 
     async def list_sso_providers(self, tenant_id: UUID) -> list[dict[str, Any]]:
         return await asyncio.to_thread(self._list_sso_sync, tenant_id)
@@ -343,10 +408,105 @@ def get_enterprise_store(settings: Settings = Depends(get_settings)) -> Enterpri
 async def get_audit_logs(
     limit: int = Query(default=50, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
+    actor_id: UUID | None = None,
+    action: str | None = None,
+    resource_type: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    q: str | None = None,
     auth: AuthContext = Depends(require_role("auditor", "admin")),  # noqa: B008
     store: EnterpriseStore = Depends(get_enterprise_store),  # noqa: B008
 ) -> dict[str, Any]:
-    return await store.list_audit_logs(auth.tenant_id, limit=limit, offset=offset)
+    has_filters = any(v is not None for v in (actor_id, action, resource_type, since, until, q))
+    if has_filters:
+        result = await store.list_audit_logs(
+            auth.tenant_id,
+            limit=limit,
+            offset=offset,
+            actor_id=actor_id,
+            action=action,
+            resource_type=resource_type,
+            since=since,
+            until=until,
+            q=q,
+        )
+    else:
+        result = await store.list_audit_logs(auth.tenant_id, limit=limit, offset=offset)
+    if "audit_logs" not in result:
+        result["audit_logs"] = result.get("items", [])
+    return result
+
+
+@router.get("/audit-logs/export")
+async def export_audit_logs(
+    format: Literal["csv", "json"] = Query(default="csv"),
+    limit: int = Query(default=1000, ge=1, le=5000),
+    actor_id: UUID | None = None,
+    action: str | None = None,
+    resource_type: str | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
+    q: str | None = None,
+    auth: AuthContext = Depends(require_role("auditor", "admin")),  # noqa: B008
+    store: EnterpriseStore = Depends(get_enterprise_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> Response:
+    has_filters = any(v is not None for v in (actor_id, action, resource_type, since, until, q))
+    if has_filters:
+        result = await store.list_audit_logs(
+            auth.tenant_id,
+            limit=limit,
+            offset=0,
+            actor_id=actor_id,
+            action=action,
+            resource_type=resource_type,
+            since=since,
+            until=until,
+            q=q,
+        )
+    else:
+        result = await store.list_audit_logs(auth.tenant_id, limit=limit, offset=0)
+
+    items: list[dict[str, Any]] = list(result.get("items", []))
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "audit_logs.export",
+        "audit_log",
+        "export",
+        {"format": format, "count": len(items)},
+    )
+
+    if format == "json":
+        payload = json.dumps({"tenant_id": str(auth.tenant_id), "items": items}, indent=2)
+        return Response(
+            content=payload,
+            media_type="application/json",
+            headers={"Content-Disposition": "attachment; filename=audit-logs.json"},
+        )
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(
+        ["id", "actor_id", "action", "resource_type", "resource_id", "metadata", "created_at"]
+    )
+    for row in items:
+        writer.writerow(
+            [
+                row.get("id", ""),
+                row.get("actor_id") or "",
+                row.get("action", ""),
+                row.get("resource_type", ""),
+                row.get("resource_id", ""),
+                json.dumps(row.get("metadata") or {}),
+                row.get("created_at", ""),
+            ]
+        )
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=audit-logs.csv"},
+    )
 
 
 @router.get("/sso/providers")
@@ -393,6 +553,120 @@ async def upsert_sso_provider(
         {"protocol": body.protocol, "name": body.name, "issuer": body.issuer},
     )
     return saved
+
+
+def _get_sso_provider_sync(
+    dsn: str, tenant_id: UUID, provider_id: UUID
+) -> dict[str, Any] | None:
+    with psycopg.Connection.connect(dsn) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT set_config('app.tenant_id', %s, true)", (str(tenant_id),))
+            cur.execute(
+                """
+                SELECT id, protocol, name, issuer, audience, jwks_url,
+                       jwks_json, saml_cert_pem, enabled
+                FROM sso_providers
+                WHERE tenant_id = %s AND id = %s
+                LIMIT 1
+                """,
+                (str(tenant_id), str(provider_id)),
+            )
+            r = cur.fetchone()
+            if r is None:
+                return None
+            return {
+                "id": str(r[0]),
+                "protocol": str(r[1]),
+                "name": str(r[2]),
+                "issuer": str(r[3]),
+                "audience": str(r[4]),
+                "jwks_url": r[5],
+                "jwks_json": (
+                    r[6]
+                    if isinstance(r[6], dict)
+                    else (json.loads(r[6]) if r[6] else None)
+                ),
+                "saml_cert_pem": r[7],
+                "enabled": bool(r[8]),
+            }
+
+
+@router.post("/sso/providers/{provider_id}/test")
+async def test_sso_provider(
+    provider_id: UUID,
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+) -> dict[str, Any]:
+    provider = await asyncio.to_thread(
+        _get_sso_provider_sync, settings.pg_app_dsn, auth.tenant_id, provider_id
+    )
+    if provider is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="SSO provider not found",
+        )
+
+    protocol = str(provider["protocol"])
+    if protocol == "saml":
+        if not settings.saml_enabled:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="SAML SSO is disabled (SEC-10a)",
+            )
+        cert_pem = provider.get("saml_cert_pem")
+        if not cert_pem:
+            ok = False
+            detail = "SAML certificate PEM is not configured"
+        else:
+            try:
+                cert = x509.load_pem_x509_certificate(str(cert_pem).encode("utf-8"))
+                ok = True
+                detail = f"SAML certificate valid (subject: {cert.subject.rfc4514_string()})"
+            except Exception as exc:
+                ok = False
+                detail = f"Invalid SAML certificate PEM: {exc}"
+    else:
+        jwks_url = provider.get("jwks_url")
+        if jwks_url:
+            try:
+                safe_url = validate_webhook_url(
+                    str(jwks_url),
+                    allow_private=settings.allow_private_sso_urls,
+                )
+            except SSRFValidationError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=str(exc),
+                ) from exc
+            try:
+                async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
+                    resp = await client.get(safe_url)
+                if 200 <= resp.status_code < 300:
+                    ok = True
+                    detail = f"OIDC JWKS endpoint reachable (HTTP {resp.status_code})"
+                else:
+                    ok = False
+                    detail = f"OIDC JWKS endpoint returned HTTP {resp.status_code}"
+            except httpx.HTTPError as exc:
+                ok = False
+                detail = f"OIDC JWKS reachability check failed: {exc}"
+        elif provider.get("jwks_json") is not None:
+            ok = True
+            detail = "Inline OIDC JWKS configured"
+        else:
+            ok = False
+            detail = "OIDC provider has neither jwks_url nor jwks_json configured"
+
+    await audit.log(
+        auth.tenant_id,
+        auth.actor_id,
+        "sso.provider.test",
+        "sso_provider",
+        str(provider_id),
+        {"protocol": protocol, "ok": ok},
+    )
+    return {"ok": ok, "protocol": protocol, "detail": detail}
 
 
 @router.post("/sso/saml/exchange")
@@ -552,13 +826,17 @@ def _create_token_sync(
                     )
                 else:
                     role_id = role_row[0]
+                owner_user_id = (
+                    str(actor_id) if (body.token_kind == "user" and actor_id is not None) else None
+                )
                 cur.execute(
                     """
                     INSERT INTO api_tokens (
                         id, tenant_id, role_id, name, token_hash,
-                        token_prefix, expires_at, created_by
+                        token_prefix, expires_at, created_by,
+                        scopes, token_kind, owner_user_id
                     )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s)
                     """,
                     (
                         str(token_id),
@@ -569,6 +847,9 @@ def _create_token_sync(
                         prefix,
                         expires_at,
                         str(actor_id) if actor_id else None,
+                        json.dumps(body.scopes),
+                        body.token_kind,
+                        owner_user_id,
                     ),
                 )
     return {
@@ -578,6 +859,8 @@ def _create_token_sync(
         "role": body.role,
         "prefix": prefix,
         "token": raw_token,
+        "scopes": body.scopes,
+        "token_kind": body.token_kind,
         "expires_at": expires_at.isoformat(),
     }
 
@@ -589,7 +872,8 @@ def _list_tokens_sync(dsn: str, tenant_id: UUID) -> list[dict[str, Any]]:
             cur.execute(
                 """
                 SELECT t.id, t.name, COALESCE(r.name, 'viewer'), t.token_prefix,
-                       t.expires_at, t.revoked_at, t.created_at
+                       t.expires_at, t.revoked_at, t.created_at,
+                       t.last_used_at, t.scopes, t.token_kind
                 FROM api_tokens t
                 LEFT JOIN roles r ON r.id = t.role_id
                 WHERE t.tenant_id = %s
@@ -607,6 +891,9 @@ def _list_tokens_sync(dsn: str, tenant_id: UUID) -> list[dict[str, Any]]:
                     "expires_at": row[4].isoformat() if row[4] else None,
                     "revoked_at": row[5].isoformat() if row[5] else None,
                     "created_at": row[6].isoformat() if row[6] else None,
+                    "last_used_at": row[7].isoformat() if row[7] else None,
+                    "scopes": row[8] if isinstance(row[8], list) else json.loads(row[8] or "[]"),
+                    "token_kind": str(row[9]) if row[9] else "service",
                 }
                 for row in cur.fetchall()
             ]
