@@ -363,6 +363,11 @@ test.describe('Phase 23 First-Run Experience & Onboarding', () => {
 
     await page.getByRole('button', { name: 'Test connection' }).click();
     await expect(page.getByText(/Connection succeeded \(9 ms\)/)).toBeVisible();
+    await page.getByRole('button', { name: 'Continue to data preview' }).click();
+    await expect(
+      page.getByText(/Discovered telemetry & entities for Windows via WinRM/),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Continue to schedule' }).click();
     await page.getByRole('button', { name: 'Save' }).click();
 
     expect(externalRequests).toEqual([]);
