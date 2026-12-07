@@ -74,6 +74,9 @@ export interface ConnectorConfig {
   enabled: boolean;
   last_sync_at: string | null;
   last_status: string;
+  poll_interval_sec?: number;
+  items_synced?: number;
+  last_error?: string;
   created_at?: string | null;
   updated_at?: string | null;
 }
@@ -85,6 +88,98 @@ export interface ConnectorInput {
   secret_ref: string;
   allow_private: boolean;
   enabled: boolean;
+  poll_interval_sec?: number;
+  override_untested?: boolean;
+}
+
+export type ConnectorCreateInput = ConnectorInput;
+export type ConnectorUpdateInput = Partial<ConnectorInput>;
+
+export interface ConnectorSyncLog {
+  id: string;
+  connector_id: string;
+  status: string;
+  items_synced: number;
+  error_cause: string;
+  detail: string;
+  created_at: string;
+}
+
+export interface RetentionPolicy {
+  tenant_id?: string;
+  metrics_raw_days: number;
+  metrics_rollup_days: number;
+  logs_days: number;
+  traces_days: number;
+  audit_days: number;
+  updated_by?: string | null;
+  updated_at?: string | null;
+}
+
+export type NotificationChannelType = 'webhook' | 'slack' | 'pagerduty' | 'teams' | 'email';
+
+export interface NotificationChannel {
+  id: string;
+  tenant_id?: string;
+  name: string;
+  channel_type: NotificationChannelType;
+  url: string;
+  secret_ref: string;
+  has_secret?: boolean;
+  config?: Record<string, unknown>;
+  enabled: boolean;
+  last_test_status?: string | null;
+  last_tested_at?: string | null;
+  last_test_detail?: string | null;
+  created_at?: string | null;
+}
+
+export interface NotificationChannelCreateInput {
+  name: string;
+  channel_type: NotificationChannelType;
+  url: string;
+  secret_ref: string;
+  config?: Record<string, unknown>;
+  enabled: boolean;
+}
+
+export interface ChannelTestResult {
+  status: 'ok' | 'error';
+  tested_at: string;
+  detail: string;
+}
+
+export type SecretResourceType =
+  | 'source'
+  | 'connector'
+  | 'poll_target'
+  | 'ai_engine'
+  | 'channel';
+
+export interface SecretRotateInput {
+  resource_type: SecretResourceType;
+  resource_id: string;
+  new_secret_ref: string;
+}
+
+export interface SecretRotateResult {
+  rotated: boolean;
+  resource_type: SecretResourceType;
+  resource_id: string;
+  has_secret: boolean;
+}
+
+export interface AgentUpdateRolloutInput {
+  target_version: string;
+  channel?: 'stable' | 'canary';
+  force?: boolean;
+}
+
+export interface AgentUpdateRolloutResult {
+  host_id: string;
+  target_version: string;
+  status: string;
+  requested_at?: string;
 }
 
 export interface ConnectorSyncResult {
@@ -655,4 +750,131 @@ export async function upsertAiEngine(
     body: JSON.stringify(input),
     signal,
   });
+}
+
+export async function fetchConnectorLogs(
+  connectorId: string,
+  token = '',
+  signal?: AbortSignal,
+): Promise<ConnectorSyncLog[]> {
+  const payload = await apiFetch<{ logs?: ConnectorSyncLog[] } | ConnectorSyncLog[]>(
+    `/api/v1/connections/connectors/${encodeURIComponent(connectorId)}/logs`,
+    token,
+    { method: 'GET', signal },
+  );
+  if (Array.isArray(payload)) {
+    return payload;
+  }
+  return Array.isArray(payload.logs) ? payload.logs : [];
+}
+
+export async function fetchSecretRefs(
+  token = '',
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const payload = await apiFetch<{ secret_refs?: string[]; refs?: string[] } | string[]>(
+    '/api/v1/connections/secrets/refs',
+    token,
+    { method: 'GET', signal },
+  );
+  if (Array.isArray(payload)) {
+    return payload;
+  }
+  if (Array.isArray(payload.secret_refs)) {
+    return payload.secret_refs;
+  }
+  return Array.isArray(payload.refs) ? payload.refs : [];
+}
+
+// [HUMAN REVIEW] Secret reference pointer rotation only; never transmits inline secret values
+export async function rotateSecretRef(
+  input: SecretRotateInput,
+  token = '',
+): Promise<SecretRotateResult> {
+  return apiFetch<SecretRotateResult>('/api/v1/connections/secrets/rotate', token, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchRetentionPolicy(
+  token = '',
+  signal?: AbortSignal,
+): Promise<RetentionPolicy> {
+  return apiFetch<RetentionPolicy>('/api/v1/connections/retention', token, {
+    method: 'GET',
+    signal,
+  });
+}
+
+export async function updateRetentionPolicy(
+  input: RetentionPolicy,
+  token = '',
+): Promise<RetentionPolicy> {
+  return apiFetch<RetentionPolicy>('/api/v1/connections/retention', token, {
+    method: 'PUT',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function fetchNotificationChannels(
+  token = '',
+  signal?: AbortSignal,
+): Promise<NotificationChannel[]> {
+  const payload = await apiFetch<{ channels?: NotificationChannel[] } | NotificationChannel[]>(
+    '/api/v1/alerts/channels',
+    token,
+    { method: 'GET', signal },
+  );
+  if (Array.isArray(payload)) {
+    return payload;
+  }
+  return Array.isArray(payload.channels) ? payload.channels : [];
+}
+
+export async function createNotificationChannel(
+  input: NotificationChannelCreateInput,
+  token = '',
+): Promise<NotificationChannel> {
+  return apiFetch<NotificationChannel>('/api/v1/alerts/channels', token, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function deleteNotificationChannel(
+  channelId: string,
+  token = '',
+): Promise<{ deleted: boolean; id: string }> {
+  return apiFetch<{ deleted: boolean; id: string }>(
+    `/api/v1/alerts/channels/${encodeURIComponent(channelId)}`,
+    token,
+    { method: 'DELETE' },
+  );
+}
+
+export async function testNotificationChannel(
+  channelId: string,
+  token = '',
+): Promise<ChannelTestResult> {
+  return apiFetch<ChannelTestResult>(
+    `/api/v1/alerts/channels/${encodeURIComponent(channelId)}/test`,
+    token,
+    { method: 'POST' },
+  );
+}
+
+export async function requestAgentUpdate(
+  hostId: string,
+  input: AgentUpdateRolloutInput,
+  token = '',
+): Promise<AgentUpdateRolloutResult> {
+  return apiFetch<AgentUpdateRolloutResult>(
+    `/api/v1/connections/agents/${encodeURIComponent(hostId)}/update`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+    },
+  );
 }
