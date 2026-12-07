@@ -1,8 +1,8 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { Provider } from 'react-redux';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAppStore, setToken } from '@hummingbird/shell';
+import { createAppStore, setAuthSession, setToken } from '@hummingbird/shell';
 import { TopologyView } from './TopologyView';
 
 type TapHandler = (evt: { target: { id: () => string } }) => void;
@@ -19,6 +19,26 @@ const mockCyInstance = {
       update: vi.fn(),
     })),
   })),
+  nodes: vi.fn(() => ({
+    forEach: vi.fn(),
+    removeClass: vi.fn(),
+    addClass: vi.fn(),
+  })),
+  edges: vi.fn(() => ({
+    forEach: vi.fn(),
+    removeClass: vi.fn(),
+    addClass: vi.fn(),
+  })),
+  elements: vi.fn(() => ({
+    removeClass: vi.fn(),
+    not: vi.fn(() => ({
+      addClass: vi.fn(),
+    })),
+  })),
+  batch: vi.fn((fn: () => void) => fn()),
+  zoom: vi.fn(() => 1),
+  fit: vi.fn(),
+  layout: vi.fn(() => ({ run: vi.fn() })),
   destroy: vi.fn(),
 };
 
@@ -37,11 +57,21 @@ const sampleTopology = {
   nodes: [
     {
       id: 'node-1',
+      name: 'edge-node-01 <script>alert(1)</script>',
       label: 'edge-node-01 <script>alert(1)</script>',
       entity_type: 'host',
       external_id: 'edge-node-01',
+      health: 'critical',
       severity: 'critical',
       incident_count: 2,
+      active_incident_count: 2,
+      possible_duplicate: true,
+      duplicate_count: 1,
+      environment: 'production',
+      site: 'us-east-1',
+      service: 'checkout',
+      owner: 'sre-core',
+      tags: { tier: 'edge', team: 'platform' },
       attributes: {
         ip_address: '10.0.1.15',
         note: '<img src=x onerror=alert(1)>',
@@ -49,11 +79,19 @@ const sampleTopology = {
     },
     {
       id: 'node-2',
+      name: 'payments-db',
       label: 'payments-db',
-      entity_type: 'service',
+      entity_type: 'database',
       external_id: 'svc-payments-db',
+      health: 'healthy',
       severity: 'ok',
       incident_count: 0,
+      active_incident_count: 0,
+      environment: 'staging',
+      site: 'us-west-2',
+      service: 'payments',
+      owner: 'data-team',
+      tags: { tier: 'data', engine: 'postgres' },
     },
   ],
   edges: [
@@ -99,6 +137,42 @@ const sampleCmdbDiff = {
   ],
   matched_count: 12,
 };
+
+function stubStandardFetch(topologyData: unknown = sampleTopology, cmdbDiffData: unknown = sampleCmdbDiff) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL, _init?: RequestInit) => {
+    const url = String(input);
+    if (url === '/api/v1/topology') {
+      return jsonResponse(topologyData);
+    }
+    if (url === '/api/v1/topology/cmdb-diff') {
+      return jsonResponse(cmdbDiffData);
+    }
+    if (url.startsWith('/api/v1/topology/blast-radius')) {
+      return jsonResponse({
+        root_entity_id: 'node-1',
+        upstream_ids: [],
+        downstream_ids: ['node-2'],
+        affected_services: [
+          { id: 'node-2', name: 'payments-db', entity_type: 'database' },
+        ],
+      });
+    }
+    if (url.startsWith('/api/v1/metrics/query')) {
+      return jsonResponse({ points: [{ value: 42.5 }, { value: 55.2 }] });
+    }
+    if (url === '/api/v1/topology/cmdb-diff/create-record') {
+      return jsonResponse({
+        entity_id: 'host-untracked-1',
+        cmdb_sys_id: 'sn-created-123',
+        ci_class: 'cmdb_ci_linux_server',
+        status: 'created',
+      });
+    }
+    return jsonResponse({}, 404);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -155,20 +229,8 @@ describe('@hummingbird/mfe-topology', () => {
     expect(mockCyInstance.destroy).toHaveBeenCalledTimes(1);
   });
 
-  it('opens XSS-safe inspector drawer on node tap and dispatches navigateToHost', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url === '/api/v1/topology') {
-          return jsonResponse(sampleTopology);
-        }
-        if (url === '/api/v1/topology/cmdb-diff') {
-          return jsonResponse(sampleCmdbDiff);
-        }
-        return jsonResponse({}, 404);
-      }),
-    );
+  it('opens XSS-safe inspector drawer on node tap with Possible duplicate badge, neighbors, blast radius, and server link (U10-03, U10-04, U10-06)', async () => {
+    const fetchMock = stubStandardFetch();
 
     const store = createAppStore();
     render(
@@ -188,66 +250,114 @@ describe('@hummingbird/mfe-topology', () => {
       nodeTap?.({ target: { id: () => 'node-1' } });
     });
 
-    const inspector = await screen.findByTestId('topology-inspector');
-    expect(inspector).toBeInTheDocument();
-    expect(screen.getByText('edge-node-01 <script>alert(1)</script>')).toBeInTheDocument();
-    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeInTheDocument();
-    expect(inspector.querySelector('script')).toBeNull();
+    const drawer = await screen.findByRole('dialog');
+    expect(drawer).toBeInTheDocument();
+    expect(within(drawer).getByText('edge-node-01 <script>alert(1)</script>')).toBeInTheDocument();
+    expect(within(drawer).getByText('Possible duplicate')).toBeInTheDocument();
+    expect(within(drawer).queryByText(/duplicate_candidate_uuid/i)).not.toBeInTheDocument();
+    expect(drawer.querySelector('script')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: 'View Host Metrics' }));
-    expect(store.getState().uiShell.route).toBe('metrics');
-    expect(store.getState().uiShell.selectedHostId).toBe('edge-node-01');
+    // Downstream dependency navigation
+    expect(within(drawer).getByText('Downstream dependencies')).toBeInTheDocument();
+    expect(within(drawer).getByText('payments-db')).toBeInTheDocument();
+
+    // Show blast radius calls API and displays affected services
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Show blast radius' }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/topology/blast-radius?entity_id=node-1',
+        expect.anything(),
+      );
+    });
+    expect(await within(drawer).findByText('Affected business services')).toBeInTheDocument();
+    expect(within(drawer).getByRole('button', { name: 'Hide blast radius' })).toBeInTheDocument();
+
+    // Open server page navigates to #/servers/:id
+    fireEvent.click(within(drawer).getByRole('button', { name: 'Open server page' }));
+    expect(window.location.hash).toBe('#/servers/edge-node-01');
   });
 
-  it('switches to CMDB Accuracy Diff tab and displays both diff lists', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url === '/api/v1/topology') {
-          return jsonResponse(sampleTopology);
-        }
-        if (url === '/api/v1/topology/cmdb-diff') {
-          return jsonResponse(sampleCmdbDiff);
-        }
-        return jsonResponse({}, 404);
-      }),
-    );
-
-    const store = createAppStore();
-    render(
-      <Provider store={store}>
-        <TopologyView />
-      </Provider>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByTestId('topology-graph')).toBeInTheDocument();
+  it('switches to Inventory check tab, renders plain headings, exports CSV/JSON, and opens Create CMDB record modal (U10-07)', async () => {
+    const fetchMock = stubStandardFetch();
+    const origCreateObjectUrl = URL.createObjectURL;
+    const origRevokeObjectUrl = URL.revokeObjectURL;
+    const createObjectUrlSpy = vi.fn(() => 'blob:mock-export');
+    const revokeObjectUrlSpy = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: createObjectUrlSpy,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: revokeObjectUrlSpy,
+      configurable: true,
+      writable: true,
     });
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Inventory check' }));
+    try {
+      const store = createAppStore();
+      store.dispatch(
+        setAuthSession({
+          token: 'hb_admin_tok',
+          authMethod: 'token',
+          userLabel: 'Admin',
+          role: 'admin',
+        }),
+      );
 
-    expect(await screen.findByTestId('cmdb-diff-tab')).toBeInTheDocument();
-    expect(screen.getByText('Monitored hosts missing from CMDB')).toBeInTheDocument();
-    expect(screen.getByText('CMDB CIs unmonitored')).toBeInTheDocument();
-    expect(screen.getByText('ephemeral-worker-09')).toBeInTheDocument();
-    expect(screen.getByText('legacy-billing-01')).toBeInTheDocument();
+      render(
+        <Provider store={store}>
+          <TopologyView />
+        </Provider>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId('topology-graph')).toBeInTheDocument();
+      });
+
+      fireEvent.click(screen.getByRole('tab', { name: 'Inventory check' }));
+
+      expect(await screen.findByTestId('cmdb-diff-tab')).toBeInTheDocument();
+      expect(screen.getByText('Servers monitored but missing from your CMDB')).toBeInTheDocument();
+      expect(screen.getByText('CMDB items not seen in monitoring')).toBeInTheDocument();
+      expect(screen.getByText('ephemeral-worker-09')).toBeInTheDocument();
+      expect(screen.getByText('legacy-billing-01')).toBeInTheDocument();
+
+      // CSV & JSON export
+      fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }));
+      expect(createObjectUrlSpy).toHaveBeenCalledTimes(2);
+      expect(revokeObjectUrlSpy).toHaveBeenCalledTimes(2);
+
+      // Opt-in Create CMDB record modal
+      fireEvent.click(screen.getByRole('button', { name: 'Create CMDB record' }));
+      const confirmBtn = await screen.findByRole('button', {
+        name: 'Confirm & Create CMDB record',
+      });
+      fireEvent.click(confirmBtn);
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledWith(
+          '/api/v1/topology/cmdb-diff/create-record',
+          expect.objectContaining({ method: 'POST' }),
+        );
+      });
+    } finally {
+      Object.defineProperty(URL, 'createObjectURL', {
+        value: origCreateObjectUrl,
+        configurable: true,
+        writable: true,
+      });
+      Object.defineProperty(URL, 'revokeObjectURL', {
+        value: origRevokeObjectUrl,
+        configurable: true,
+        writable: true,
+      });
+    }
   });
 
-  it('defaults to 2D Cytoscape (Default) without mounting 3D Service Twin', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url === '/api/v1/topology') {
-          return jsonResponse(sampleTopology);
-        }
-        if (url === '/api/v1/topology/cmdb-diff') {
-          return jsonResponse(sampleCmdbDiff);
-        }
-        return jsonResponse({}, 404);
-      }),
-    );
+  it('defaults to 2D Map without mounting 3D Service Twin (U10-09)', async () => {
+    stubStandardFetch();
 
     const store = createAppStore();
     render(
@@ -268,21 +378,9 @@ describe('@hummingbird/mfe-topology', () => {
     expect(screen.queryByTestId('topology-3d-fallback')).not.toBeInTheDocument();
   });
 
-  it('toggles to 3D Service Twin with WebGL 2D fallback and shares selection across modes', async () => {
+  it('toggles to 3D Service Twin with WebGL 2D fallback and shares selection across modes (U10-09)', async () => {
     const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL) => {
-        const url = String(input);
-        if (url === '/api/v1/topology') {
-          return jsonResponse(sampleTopology);
-        }
-        if (url === '/api/v1/topology/cmdb-diff') {
-          return jsonResponse(sampleCmdbDiff);
-        }
-        return jsonResponse({}, 404);
-      }),
-    );
+    stubStandardFetch();
 
     const store = createAppStore();
     render(
@@ -307,22 +405,90 @@ describe('@hummingbird/mfe-topology', () => {
     );
     expect(screen.queryByLabelText('Graph layout')).not.toBeInTheDocument();
 
-    const node1Btn = screen.getByRole('button', { name: /edge-node-01 <script>alert\(1\)<\/script>/i });
+    const node1Btn = screen.getByRole('button', {
+      name: /edge-node-01 <script>alert\(1\)<\/script>/i,
+    });
     fireEvent.click(node1Btn);
 
-    const inspector = await screen.findByTestId('topology-inspector');
-    expect(inspector).toBeInTheDocument();
+    const drawer = await screen.findByRole('dialog');
+    expect(drawer).toBeInTheDocument();
     expect(screen.getByText(/1 blast-radius neighbors/i)).toBeInTheDocument();
 
-    const node2Btn = screen.getByRole('button', { name: /payments-db/i });
+    const fallbackContainer = screen.getByTestId('topology-3d-fallback');
+    const node2Btn = within(fallbackContainer).getByRole('button', { name: /payments-db/i });
     expect(node2Btn).toHaveAttribute('data-blast-neighbor', 'true');
 
     fireEvent.click(screen.getByRole('button', { name: '2D Map' }));
     await waitFor(() => {
       expect(screen.getByTestId('topology-graph')).toBeInTheDocument();
     });
-    expect(screen.getByTestId('topology-inspector')).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(consoleErrorSpy).not.toHaveBeenCalled();
     consoleErrorSpy.mockRestore();
+  });
+
+  it('supports plain layout names, search/health/type filters, Group by selector, and problem path toggle (U10-02, U10-05, U10-08)', async () => {
+    stubStandardFetch();
+
+    const store = createAppStore();
+    render(
+      <Provider store={store}>
+        <TopologyView />
+      </Provider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('topology-graph')).toBeInTheDocument();
+    });
+
+    // Plain layout names: Spread, Tree, Layers
+    const layoutSelect = screen.getByLabelText('Graph layout');
+    fireEvent.click(layoutSelect);
+    expect(screen.getByRole('option', { name: 'Spread' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Tree' })).toBeInTheDocument();
+    const layersOpt = screen.getByRole('option', { name: 'Layers' });
+    expect(layersOpt).toBeInTheDocument();
+    fireEvent.click(layersOpt);
+    expect(store.getState().topology?.layoutName).toBe('concentric');
+
+    // Group by selector
+    const groupBySelect = screen.getByLabelText('Group by');
+    fireEvent.click(groupBySelect);
+    fireEvent.click(screen.getByRole('option', { name: 'Group by: Environment' }));
+    expect(store.getState().topology?.groupBy).toBe('environment');
+
+    // Problem overlay toggle
+    const pathBtn = screen.getByRole('button', { name: 'Show path from cause to impact' });
+    expect(pathBtn).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(pathBtn);
+    expect(store.getState().topology?.showProblemPath).toBe(true);
+    expect(pathBtn).toHaveAttribute('aria-pressed', 'true');
+
+    // Search & health/type filters
+    expect(screen.getByText('Showing 2 of 2')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText('Filter by health'));
+    fireEvent.click(screen.getByRole('option', { name: 'Critical' }));
+    expect(screen.getByText('Showing 1 of 2')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search entities'), { target: { value: 'nonexistent' } });
+    expect(screen.getByText('No entities match the current search or filters.')).toBeInTheDocument();
+    const clearBtns = screen.getAllByRole('button', { name: 'Clear filters' });
+    fireEvent.click(clearBtns[0]!);
+    expect(screen.getByText('Showing 2 of 2')).toBeInTheDocument();
+  });
+
+  it('renders U10-10 empty state with Connect your CMDB action when no relationships are discovered', async () => {
+    stubStandardFetch({ nodes: [], edges: [], incidents: [] }, sampleCmdbDiff);
+
+    const store = createAppStore();
+    render(
+      <Provider store={store}>
+        <TopologyView />
+      </Provider>,
+    );
+
+    expect(await screen.findByText('No relationships discovered yet')).toBeInTheDocument();
+    const connectBtn = screen.getByRole('button', { name: 'Connect your CMDB' });
+    fireEvent.click(connectBtn);
+    expect(window.location.hash).toBe('#/integrations');
   });
 });
