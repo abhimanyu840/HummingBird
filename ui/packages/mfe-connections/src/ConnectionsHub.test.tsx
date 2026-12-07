@@ -1143,7 +1143,7 @@ describe('Phase 32 — F-29 8-Tab Integrations, Catalog, Click-to-Map, SecretRef
           tenant_id: 'default',
           channel_type: 'slack',
           name: 'SRE On-Call Slack',
-          target_url: 'https://hooks.slack.com/services/T000/B000/XXX',
+          url: 'https://hooks.slack.com/services/T000/B000/XXX',
           secret_ref: 'prod/slack-webhook',
           enabled: true,
           last_test_status: 'untested',

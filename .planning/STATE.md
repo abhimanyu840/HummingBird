@@ -29,10 +29,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 ## Current Position
 
-Phase: 31 (U10: Service Map) — COMPLETE (`passed` 10/10 requirements, 7/7 plans; next: Phase 32 / U11)
-Plan: 7 of 7 complete (`31-01` through `31-07` + `31-VERIFICATION.md`)
-Status: Phase 31 (U10) shipped; ready for `/gsd-plan-phase 32` (U11: Add Data / Integrations)
-Last activity: 2026-12-07 — Completed Phase 31 (U10) Service Map across ServiceNow/Topology API, mfe-topology graph/drawer/cmdb-diff/grouping, and Playwright E2E
+Phase: 32 (U11: Add Data / Integrations) — COMPLETE (`passed` 10/10 requirements, 7/7 plans; next: Phase 33 / U12)
+Plan: 7 of 7 complete (`32-01` through `32-07` + `32-VERIFICATION.md`)
+Status: Phase 32 (U11) shipped; ready for `/gsd-plan-phase 33` (U12: Admin)
+Last activity: 2026-12-07 — Completed Phase 32 (U11) Add Data / Integrations across Postgres/Connections API, 8-tab mfe-connections UI, 5-step wizard, Custom data sources, and Playwright E2E
 
 ## Performance Metrics
 
