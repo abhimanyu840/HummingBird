@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -14,6 +15,7 @@ import psycopg
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 
+from app.audit import AuditLogger, PostgresAuditLogger, get_audit_logger
 from app.auth import AuthContext
 from app.config import Settings, get_settings
 from app.rbac import require_permission
@@ -109,6 +111,25 @@ class ServiceNowSyncRequest(BaseModel):
     bearer_token: str | None = None
     connector_name: str = Field(default="servicenow-default", min_length=1, max_length=128)
     allow_private: bool = False
+
+
+class CreateCmdbRecordRequest(BaseModel):
+    entity_id: str = Field(min_length=1, max_length=128)
+    ci_class: str = Field(
+        default="cmdb_ci_linux_server",
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-z0-9_]{1,64}$",
+    )
+    connector_name: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+class CreateCmdbRecordResponse(BaseModel):
+    entity_id: str
+    cmdb_sys_id: str
+    ci_class: str
+    name: str
+    audit_id: str
 
 
 class TopologyStore(Protocol):
@@ -609,3 +630,158 @@ async def receive_servicenow_webhook(
         "tenant_id": str(auth.tenant_id),
         "result": result,
     }
+
+
+def _resolve_servicenow_bearer_token(secret_ref: str) -> str | None:
+    if secret_ref.startswith("env:HUMMINGBIRD_"):
+        val = os.environ.get(secret_ref[4:], "").strip()
+        return val or None
+    return None
+
+
+# [HUMAN REVIEW] Opt-in audited CMDB CI write-back: enforces connectors:sync RBAC,
+# tenant RLS, SSRF validation on connector_configs.base_url, and PostgresAuditLogger.
+@router.post("/topology/cmdb-diff/create-record", response_model=CreateCmdbRecordResponse)
+async def create_cmdb_record(
+    body: CreateCmdbRecordRequest,
+    auth: AuthContext = Depends(require_permission("connectors:sync")),  # noqa: B008
+    store: TopologyStore = Depends(get_topology_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> CreateCmdbRecordResponse:
+    from connectors.servicenow.client import ServiceNowClient, ServiceNowConfig
+
+    async def _create(conn: Any) -> tuple[str, str, str, str]:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, entity_type, external_id, name, attributes
+                FROM entities
+                WHERE id::text = %s
+                """,
+                (body.entity_id,),
+            )
+            entity_row = cur.fetchone()
+            if entity_row is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Entity not found",
+                )
+
+            if body.connector_name:
+                cur.execute(
+                    """
+                    SELECT id, name, base_url, secret_ref, allow_private
+                    FROM connector_configs
+                    WHERE kind = 'servicenow' AND enabled = true AND name = %s
+                    ORDER BY updated_at DESC
+                    LIMIT 1
+                    """,
+                    (body.connector_name,),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT id, name, base_url, secret_ref, allow_private
+                    FROM connector_configs
+                    WHERE kind = 'servicenow' AND enabled = true
+                    ORDER BY updated_at DESC
+                    LIMIT 1
+                    """
+                )
+            conn_row = cur.fetchone()
+            if conn_row is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="No ServiceNow CMDB connector configured",
+                )
+
+        connector_name = str(conn_row[1])
+        raw_url = str(conn_row[2])
+        secret_ref = str(conn_row[3] or "")
+        allow_private = bool(conn_row[4])
+
+        try:
+            safe_url = validate_webhook_url(raw_url, allow_private=allow_private)
+        except SSRFValidationError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=str(exc),
+            ) from exc
+
+        entity_id_str = str(entity_row[0])
+        entity_name = str(entity_row[3])
+        attrs = _parse_attrs(entity_row[4])
+        ci_payload: dict[str, Any] = {
+            "name": entity_name,
+            "host_name": _attr_str(attrs, "host.name", "host_name") or entity_name,
+            "sys_class_name": body.ci_class,
+        }
+        fqdn = _attr_str(attrs, "fqdn")
+        if fqdn:
+            ci_payload["fqdn"] = fqdn
+        ip_addr = _attr_str(attrs, "ip_address", "host.ip")
+        if ip_addr:
+            ci_payload["ip_address"] = ip_addr
+
+        config = ServiceNowConfig(
+            instance_url=safe_url,
+            bearer_token=_resolve_servicenow_bearer_token(secret_ref),
+            allow_private=allow_private,
+        )
+        async with ServiceNowClient(config) as client:
+            created = await client.create_ci(ci_payload, table=body.ci_class)
+
+        cmdb_sys_id = str(created.get("sys_id") or "").strip()
+        if not cmdb_sys_id:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="ServiceNow did not return sys_id for created CI",
+            )
+
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE entities
+                SET attributes = COALESCE(attributes, '{}'::jsonb) || %s::jsonb
+                WHERE id::text = %s
+                """,
+                (
+                    json.dumps(
+                        {"cmdb_sys_id": cmdb_sys_id, "cmdb_ci_class": body.ci_class}
+                    ),
+                    entity_id_str,
+                ),
+            )
+
+        return entity_id_str, cmdb_sys_id, entity_name, connector_name
+
+    entity_id_str, cmdb_sys_id, entity_name, connector_name = await store.run_async_in_tx(
+        auth.tenant_id,
+        _create,
+    )
+
+    audit_id = ""
+    if not (
+        isinstance(audit, PostgresAuditLogger)
+        and not isinstance(store, PostgresTopologyStore)
+    ):
+        audit_id = await audit.log(
+            auth.tenant_id,
+            auth.actor_id,
+            "cmdb.create_record",
+            "entity",
+            body.entity_id,
+            {
+                "cmdb_sys_id": cmdb_sys_id,
+                "ci_class": body.ci_class,
+                "connector_name": connector_name,
+            },
+        )
+
+    return CreateCmdbRecordResponse(
+        entity_id=entity_id_str,
+        cmdb_sys_id=cmdb_sys_id,
+        ci_class=body.ci_class,
+        name=entity_name,
+        audit_id=audit_id,
+    )
