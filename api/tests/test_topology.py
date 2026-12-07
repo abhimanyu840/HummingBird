@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import socket
 import sys
 import types
@@ -16,13 +17,13 @@ import pytest
 from ai.tests.test_correlation import InMemoryCorrelationCursor
 from fastapi.testclient import TestClient
 
+from app.audit import get_audit_logger
 from app.auth import AuthContext, TokenVerifier, get_token_verifier
 from app.config import Settings
 from app.evaluator import evaluate_once
 from app.main import create_app
 from app.routers.topology import (
     BlastRadiusResponse,
-    BlastRadiusServiceSummary,
     CmdbDiffEntity,
     CmdbDiffResponse,
     CorrelatedIncidentSummary,
@@ -151,8 +152,39 @@ async def test_evaluator_collapses_100_correlated_firings_into_at_most_5_inciden
 
 
 class _FakeTokenVerifier(TokenVerifier):
+    def __init__(self, role: str = "admin") -> None:
+        self._role = role
+
     async def verify_token(self, token_hash: str) -> AuthContext | None:
-        return AuthContext(tenant_id=TENANT_A)
+        return AuthContext(tenant_id=TENANT_A, actor_id=TENANT_A, role=self._role)
+
+
+class _FakeAuditLogger:
+    def __init__(self) -> None:
+        self.entries: list[dict[str, Any]] = []
+
+    async def log(
+        self,
+        tenant_id: UUID,
+        actor_id: UUID | None,
+        action: str,
+        resource_type: str,
+        resource_id: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> str:
+        audit_id = str(uuid4())
+        self.entries.append(
+            {
+                "id": audit_id,
+                "tenant_id": tenant_id,
+                "actor_id": actor_id,
+                "action": action,
+                "resource_type": resource_type,
+                "resource_id": resource_id,
+                "metadata": metadata or {},
+            }
+        )
+        return audit_id
 
 
 class _FakeTopologyStore:
@@ -481,6 +513,7 @@ class _InMemoryTopologyCursor:
         self.relationships: list[tuple[Any, ...]] = []
         self.incidents: list[tuple[Any, ...]] = []
         self.candidates: list[tuple[Any, ...]] = []
+        self.connector_configs: list[tuple[Any, ...]] = []
         self._rows: list[tuple[Any, ...]] = []
         self.rls_tenants: list[str] = []
 
@@ -497,7 +530,28 @@ class _InMemoryTopologyCursor:
             self._rows = []
         elif "FROM entities WHERE id::text = %s" in norm:
             eid = str(params[0])
-            self._rows = [(r[0],) for r in self.entities if str(r[0]) == eid]
+            self._rows = [r for r in self.entities if str(r[0]) == eid]
+        elif "FROM connector_configs" in norm:
+            if params:
+                cname = str(params[0])
+                self._rows = [
+                    c for c in self.connector_configs if c[1] == cname
+                ]
+            else:
+                self._rows = list(self.connector_configs)
+        elif norm.startswith("UPDATE entities SET attributes"):
+            patch = json.loads(params[0])
+            eid = str(params[1])
+            updated_entities: list[tuple[Any, ...]] = []
+            for r in self.entities:
+                if str(r[0]) == eid:
+                    merged = dict(r[4]) if isinstance(r[4], dict) else {}
+                    merged.update(patch)
+                    updated_entities.append((r[0], r[1], r[2], r[3], merged, r[5]))
+                else:
+                    updated_entities.append(r)
+            self.entities = updated_entities
+            self._rows = []
         elif "FROM entities WHERE id::text = ANY(%s)" in norm:
             wanted = {str(x) for x in params[0]}
             svc_types = {"service", "api", "application"}
@@ -508,7 +562,10 @@ class _InMemoryTopologyCursor:
             ]
         elif "FROM entities ORDER BY last_seen_at DESC" in norm:
             self._rows = list(self.entities)
-        elif "FROM entity_relationships" in norm and "SELECT source_entity_id, target_entity_id" in norm:
+        elif (
+            "FROM entity_relationships" in norm
+            and "SELECT source_entity_id, target_entity_id" in norm
+        ):
             self._rows = [(r[1], r[2]) for r in self.relationships]
         elif "FROM entity_relationships" in norm:
             self._rows = list(self.relationships)
@@ -531,6 +588,9 @@ class _InMemoryTopologyCursor:
 def _make_pg_store_client(
     cursor: _InMemoryTopologyCursor,
     monkeypatch: pytest.MonkeyPatch,
+    *,
+    role: str = "admin",
+    audit_logger: _FakeAuditLogger | None = None,
 ) -> TestClient:
     class _FakeConn:
         def __enter__(self) -> _FakeConn:
@@ -556,10 +616,12 @@ def _make_pg_store_client(
         cors_origins=["http://localhost:5173"],
     )
     app = create_app(cfg)
-    app.dependency_overrides[get_token_verifier] = lambda: _FakeTokenVerifier()
+    app.dependency_overrides[get_token_verifier] = lambda: _FakeTokenVerifier(role=role)
     app.dependency_overrides[get_topology_store] = lambda: PostgresTopologyStore(
         "postgresql://unused"
     )
+    if audit_logger is not None:
+        app.dependency_overrides[get_audit_logger] = lambda: audit_logger
     return TestClient(app)
 
 
@@ -652,3 +714,125 @@ def test_get_blast_radius_bidirectional_bfs_and_404(
         headers=_auth_headers(),
     )
     assert missing.status_code == 404
+
+
+def test_create_cmdb_record_success_updates_entity_and_logs_audit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cur = _InMemoryTopologyCursor()
+    now = datetime(2026, 12, 6, 10, 0, 0, tzinfo=UTC)
+    eid = str(uuid4())
+    cur.entities = [
+        (
+            eid,
+            "host",
+            "host-02",
+            "db-01.prod.local",
+            {"host.name": "db-01.prod.local", "fqdn": "db-01.prod.local"},
+            now,
+        )
+    ]
+    cur.connector_configs = [
+        (str(uuid4()), "snow-prod", "https://example.service-now.com", "", False)
+    ]
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, type=0: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        ],
+    )
+
+    async def _fake_create_ci(
+        self: Any, payload: dict[str, Any], table: str = "cmdb_ci_linux_server"
+    ) -> dict[str, Any]:
+        assert table == "cmdb_ci_linux_server"
+        assert payload["name"] == "db-01.prod.local"
+        return {"sys_id": "snow-ci-777", "name": payload["name"]}
+
+    monkeypatch.setattr(
+        "connectors.servicenow.client.ServiceNowClient.create_ci",
+        _fake_create_ci,
+    )
+
+    audit = _FakeAuditLogger()
+    client = _make_pg_store_client(cur, monkeypatch, role="operator", audit_logger=audit)
+    resp = client.post(
+        "/api/v1/topology/cmdb-diff/create-record",
+        json={"entity_id": eid, "ci_class": "cmdb_ci_linux_server"},
+        headers=_auth_headers(),
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["entity_id"] == eid
+    assert body["cmdb_sys_id"] == "snow-ci-777"
+    assert body["ci_class"] == "cmdb_ci_linux_server"
+    assert body["name"] == "db-01.prod.local"
+    assert body["audit_id"]
+
+    assert cur.entities[0][4]["cmdb_sys_id"] == "snow-ci-777"
+    assert len(audit.entries) == 1
+    assert audit.entries[0]["action"] == "cmdb.create_record"
+    assert audit.entries[0]["resource_id"] == eid
+    assert audit.entries[0]["metadata"]["cmdb_sys_id"] == "snow-ci-777"
+
+
+def test_create_cmdb_record_viewer_forbidden(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cur = _InMemoryTopologyCursor()
+    client = _make_pg_store_client(cur, monkeypatch, role="viewer")
+    resp = client.post(
+        "/api/v1/topology/cmdb-diff/create-record",
+        json={"entity_id": str(uuid4())},
+        headers=_auth_headers(),
+    )
+    assert resp.status_code == 403
+
+
+def test_create_cmdb_record_unconfigured_connector_returns_422(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cur = _InMemoryTopologyCursor()
+    now = datetime(2026, 12, 6, 10, 0, 0, tzinfo=UTC)
+    eid = str(uuid4())
+    cur.entities = [(eid, "host", "host-02", "db-01.prod.local", {}, now)]
+    cur.connector_configs = []
+
+    client = _make_pg_store_client(cur, monkeypatch, role="operator")
+    resp = client.post(
+        "/api/v1/topology/cmdb-diff/create-record",
+        json={"entity_id": eid},
+        headers=_auth_headers(),
+    )
+    assert resp.status_code == 422
+    assert "No ServiceNow CMDB connector configured" in resp.json()["detail"]
+
+
+def test_create_cmdb_record_ssrf_private_url_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cur = _InMemoryTopologyCursor()
+    now = datetime(2026, 12, 6, 10, 0, 0, tzinfo=UTC)
+    eid = str(uuid4())
+    cur.entities = [(eid, "host", "host-02", "db-01.prod.local", {}, now)]
+    cur.connector_configs = [
+        (str(uuid4()), "snow-private", "http://127.0.0.1/now", "", False)
+    ]
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, type=0: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 80))
+        ],
+    )
+
+    client = _make_pg_store_client(cur, monkeypatch, role="admin")
+    resp = client.post(
+        "/api/v1/topology/cmdb-diff/create-record",
+        json={"entity_id": eid},
+        headers=_auth_headers(),
+    )
+    assert resp.status_code == 422

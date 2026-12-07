@@ -328,7 +328,9 @@ class PostgresTopologyStore:
                         max_severity=inc_sev.get(eid),
                         possible_duplicate=dup_count > 0,
                         duplicate_count=dup_count,
-                        environment=_attr_str(attrs, "environment", "env", "deployment.environment"),
+                        environment=_attr_str(
+                            attrs, "environment", "env", "deployment.environment"
+                        ),
                         site=_attr_str(attrs, "site", "datacenter", "location"),
                         service=_attr_str(attrs, "service", "service.name"),
                         owner=_attr_str(attrs, "owner", "team"),
@@ -353,75 +355,6 @@ class PostgresTopologyStore:
                 nodes=nodes,
                 edges=edges,
                 incidents=incidents,
-            )
-
-        return await self.run_in_tx(tenant_id, _q)
-
-    async def get_blast_radius(
-        self, tenant_id: UUID, entity_id: str
-    ) -> BlastRadiusResponse:
-        def _q(conn: Any) -> BlastRadiusResponse:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT id FROM entities WHERE id::text = %s",
-                    (entity_id,),
-                )
-                root_row = cur.fetchone()
-                if root_row is None:
-                    raise HTTPException(
-                        status_code=status.HTTP_404_NOT_FOUND,
-                        detail="Entity not found",
-                    )
-
-                cur.execute(
-                    """
-                    SELECT source_entity_id, target_entity_id
-                    FROM entity_relationships
-                    LIMIT 10000
-                    """
-                )
-                rel_rows = cur.fetchall()
-
-                outgoing: dict[str, list[str]] = {}
-                incoming: dict[str, list[str]] = {}
-                for src, tgt in rel_rows:
-                    s_id = str(src)
-                    t_id = str(tgt)
-                    outgoing.setdefault(s_id, []).append(t_id)
-                    incoming.setdefault(t_id, []).append(s_id)
-
-                root_id = str(root_row[0])
-                upstream_ids = _bfs_traverse(root_id, incoming)
-                downstream_ids = _bfs_traverse(root_id, outgoing)
-
-                impacted_ids = list(dict.fromkeys([*upstream_ids, *downstream_ids]))
-                affected_services: list[BlastRadiusServiceSummary] = []
-                if impacted_ids:
-                    cur.execute(
-                        """
-                        SELECT id, name, entity_type
-                        FROM entities
-                        WHERE id::text = ANY(%s)
-                          AND entity_type IN ('service', 'api', 'application')
-                        ORDER BY name ASC
-                        """,
-                        (impacted_ids,),
-                    )
-                    for svc_row in cur.fetchall():
-                        affected_services.append(
-                            BlastRadiusServiceSummary(
-                                id=str(svc_row[0]),
-                                name=str(svc_row[1]),
-                                entity_type=str(svc_row[2]),
-                            )
-                        )
-
-            return BlastRadiusResponse(
-                tenant_id=str(tenant_id),
-                root_entity_id=root_id,
-                upstream_ids=upstream_ids,
-                downstream_ids=downstream_ids,
-                affected_services=affected_services,
             )
 
         return await self.run_in_tx(tenant_id, _q)
