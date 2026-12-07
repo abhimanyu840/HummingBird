@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any, Protocol, TypeVar
@@ -33,6 +34,27 @@ class TopologyNode(BaseModel):
     last_seen_at: datetime
     active_incident_count: int = 0
     max_severity: str | None = None
+    possible_duplicate: bool = False
+    duplicate_count: int = 0
+    environment: str | None = None
+    site: str | None = None
+    service: str | None = None
+    owner: str | None = None
+    tags: dict[str, str] = Field(default_factory=dict)
+
+
+class BlastRadiusServiceSummary(BaseModel):
+    id: str
+    name: str
+    entity_type: str
+
+
+class BlastRadiusResponse(BaseModel):
+    tenant_id: str
+    root_entity_id: str
+    upstream_ids: list[str]
+    downstream_ids: list[str]
+    affected_services: list[BlastRadiusServiceSummary]
 
 
 class TopologyEdge(BaseModel):
@@ -92,6 +114,9 @@ class ServiceNowSyncRequest(BaseModel):
 class TopologyStore(Protocol):
     async def get_topology(self, tenant_id: UUID, limit: int = 500) -> TopologyResponse: ...
     async def get_cmdb_diff(self, tenant_id: UUID) -> CmdbDiffResponse: ...
+    async def get_blast_radius(
+        self, tenant_id: UUID, entity_id: str
+    ) -> BlastRadiusResponse: ...
     async def run_in_tx(self, tenant_id: UUID, fn: Callable[[Any], _T]) -> _T: ...
     async def run_async_in_tx(
         self, tenant_id: UUID, fn: Callable[[Any], Awaitable[_T]]
@@ -114,6 +139,42 @@ def _parse_attrs(raw: Any) -> dict[str, Any]:
         except ValueError:
             return {}
     return {}
+
+
+def _attr_str(attrs: dict[str, Any], *keys: str) -> str | None:
+    for key in keys:
+        val = attrs.get(key)
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return None
+
+
+def _attr_tags(attrs: dict[str, Any]) -> dict[str, str]:
+    raw_tags = attrs.get("tags")
+    if not isinstance(raw_tags, dict):
+        return {}
+    return {
+        str(k): str(v)
+        for k, v in raw_tags.items()
+        if k is not None and v is not None
+    }
+
+
+def _bfs_traverse(
+    root_id: str,
+    adjacency: dict[str, list[str]],
+) -> list[str]:
+    visited: set[str] = {root_id}
+    ordered: list[str] = []
+    queue: deque[str] = deque([root_id])
+    while queue:
+        current = queue.popleft()
+        for nxt in adjacency.get(current, ()):
+            if nxt not in visited:
+                visited.add(nxt)
+                ordered.append(nxt)
+                queue.append(nxt)
+    return ordered
 
 
 class PostgresTopologyStore:
@@ -186,6 +247,23 @@ class PostgresTopologyStore:
                 )
                 incident_rows = cur.fetchall()
 
+                # Query only entity IDs of pending candidates; never expose candidate row UUIDs.
+                cur.execute(
+                    """
+                    SELECT source_entity_id, target_entity_id
+                    FROM entity_resolution_candidates
+                    WHERE status = 'pending'
+                    """
+                )
+                dup_rows = cur.fetchall()
+
+            dup_counts: dict[str, int] = {}
+            for src_id, tgt_id in dup_rows:
+                s_id = str(src_id)
+                t_id = str(tgt_id)
+                dup_counts[s_id] = dup_counts.get(s_id, 0) + 1
+                dup_counts[t_id] = dup_counts.get(t_id, 0) + 1
+
             inc_counts: dict[str, int] = {}
             inc_sev: dict[str, str] = {}
             incidents: list[CorrelatedIncidentSummary] = []
@@ -212,19 +290,30 @@ class PostgresTopologyStore:
                     )
                 )
 
-            nodes = [
-                TopologyNode(
-                    id=str(r[0]),
-                    entity_type=str(r[1]),
-                    external_id=str(r[2]),
-                    name=str(r[3]),
-                    attributes=_parse_attrs(r[4]),
-                    last_seen_at=_ensure_utc(r[5]),
-                    active_incident_count=inc_counts.get(str(r[0]), 0),
-                    max_severity=inc_sev.get(str(r[0])),
+            nodes: list[TopologyNode] = []
+            for r in entity_rows:
+                eid = str(r[0])
+                attrs = _parse_attrs(r[4])
+                dup_count = dup_counts.get(eid, 0)
+                nodes.append(
+                    TopologyNode(
+                        id=eid,
+                        entity_type=str(r[1]),
+                        external_id=str(r[2]),
+                        name=str(r[3]),
+                        attributes=attrs,
+                        last_seen_at=_ensure_utc(r[5]),
+                        active_incident_count=inc_counts.get(eid, 0),
+                        max_severity=inc_sev.get(eid),
+                        possible_duplicate=dup_count > 0,
+                        duplicate_count=dup_count,
+                        environment=_attr_str(attrs, "environment", "env", "deployment.environment"),
+                        site=_attr_str(attrs, "site", "datacenter", "location"),
+                        service=_attr_str(attrs, "service", "service.name"),
+                        owner=_attr_str(attrs, "owner", "team"),
+                        tags=_attr_tags(attrs),
+                    )
                 )
-                for r in entity_rows
-            ]
             node_ids = {n.id for n in nodes}
             edges = [
                 TopologyEdge(
@@ -243,6 +332,75 @@ class PostgresTopologyStore:
                 nodes=nodes,
                 edges=edges,
                 incidents=incidents,
+            )
+
+        return await self.run_in_tx(tenant_id, _q)
+
+    async def get_blast_radius(
+        self, tenant_id: UUID, entity_id: str
+    ) -> BlastRadiusResponse:
+        def _q(conn: Any) -> BlastRadiusResponse:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id FROM entities WHERE id::text = %s",
+                    (entity_id,),
+                )
+                root_row = cur.fetchone()
+                if root_row is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Entity not found",
+                    )
+
+                cur.execute(
+                    """
+                    SELECT source_entity_id, target_entity_id
+                    FROM entity_relationships
+                    LIMIT 10000
+                    """
+                )
+                rel_rows = cur.fetchall()
+
+                outgoing: dict[str, list[str]] = {}
+                incoming: dict[str, list[str]] = {}
+                for src, tgt in rel_rows:
+                    s_id = str(src)
+                    t_id = str(tgt)
+                    outgoing.setdefault(s_id, []).append(t_id)
+                    incoming.setdefault(t_id, []).append(s_id)
+
+                root_id = str(root_row[0])
+                upstream_ids = _bfs_traverse(root_id, incoming)
+                downstream_ids = _bfs_traverse(root_id, outgoing)
+
+                impacted_ids = list(dict.fromkeys([*upstream_ids, *downstream_ids]))
+                affected_services: list[BlastRadiusServiceSummary] = []
+                if impacted_ids:
+                    cur.execute(
+                        """
+                        SELECT id, name, entity_type
+                        FROM entities
+                        WHERE id::text = ANY(%s)
+                          AND entity_type IN ('service', 'api', 'application')
+                        ORDER BY name ASC
+                        """,
+                        (impacted_ids,),
+                    )
+                    for svc_row in cur.fetchall():
+                        affected_services.append(
+                            BlastRadiusServiceSummary(
+                                id=str(svc_row[0]),
+                                name=str(svc_row[1]),
+                                entity_type=str(svc_row[2]),
+                            )
+                        )
+
+            return BlastRadiusResponse(
+                tenant_id=str(tenant_id),
+                root_entity_id=root_id,
+                upstream_ids=upstream_ids,
+                downstream_ids=downstream_ids,
+                affected_services=affected_services,
             )
 
         return await self.run_in_tx(tenant_id, _q)
@@ -293,6 +451,75 @@ class PostgresTopologyStore:
 
         return await self.run_in_tx(tenant_id, _q)
 
+    async def get_blast_radius(
+        self, tenant_id: UUID, entity_id: str
+    ) -> BlastRadiusResponse:
+        def _q(conn: Any) -> BlastRadiusResponse:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT id FROM entities WHERE id::text = %s",
+                    (entity_id,),
+                )
+                root_row = cur.fetchone()
+                if root_row is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Entity not found",
+                    )
+
+                cur.execute(
+                    """
+                    SELECT source_entity_id, target_entity_id
+                    FROM entity_relationships
+                    LIMIT 10000
+                    """
+                )
+                rel_rows = cur.fetchall()
+
+                outgoing: dict[str, list[str]] = {}
+                incoming: dict[str, list[str]] = {}
+                for src, tgt in rel_rows:
+                    s_id = str(src)
+                    t_id = str(tgt)
+                    outgoing.setdefault(s_id, []).append(t_id)
+                    incoming.setdefault(t_id, []).append(s_id)
+
+                root_id = str(root_row[0])
+                upstream_ids = _bfs_traverse(root_id, incoming)
+                downstream_ids = _bfs_traverse(root_id, outgoing)
+
+                impacted_ids = list(dict.fromkeys([*upstream_ids, *downstream_ids]))
+                affected_services: list[BlastRadiusServiceSummary] = []
+                if impacted_ids:
+                    cur.execute(
+                        """
+                        SELECT id, name, entity_type
+                        FROM entities
+                        WHERE id::text = ANY(%s)
+                          AND entity_type IN ('service', 'api', 'application')
+                        ORDER BY name ASC
+                        """,
+                        (impacted_ids,),
+                    )
+                    for svc_row in cur.fetchall():
+                        affected_services.append(
+                            BlastRadiusServiceSummary(
+                                id=str(svc_row[0]),
+                                name=str(svc_row[1]),
+                                entity_type=str(svc_row[2]),
+                            )
+                        )
+
+            return BlastRadiusResponse(
+                tenant_id=str(tenant_id),
+                root_entity_id=root_id,
+                upstream_ids=upstream_ids,
+                downstream_ids=downstream_ids,
+                affected_services=affected_services,
+            )
+
+        return await self.run_in_tx(tenant_id, _q)
+
 
 def get_topology_store(settings: Settings = Depends(get_settings)) -> TopologyStore:  # noqa: B008
     return PostgresTopologyStore(settings.pg_app_dsn)
@@ -313,6 +540,16 @@ async def get_cmdb_diff(
     store: TopologyStore = Depends(get_topology_store),  # noqa: B008
 ) -> CmdbDiffResponse:
     return await store.get_cmdb_diff(auth.tenant_id)
+
+
+# [HUMAN REVIEW] Tenant-scoped bidirectional blast-radius endpoint guarded by topology:read.
+@router.get("/topology/blast-radius", response_model=BlastRadiusResponse)
+async def get_topology_blast_radius(
+    entity_id: str = Query(min_length=1, max_length=128),
+    auth: AuthContext = Depends(require_permission("topology:read")),  # noqa: B008
+    store: TopologyStore = Depends(get_topology_store),  # noqa: B008
+) -> BlastRadiusResponse:
+    return await store.get_blast_radius(auth.tenant_id, entity_id)
 
 
 @router.post("/connectors/servicenow/sync")

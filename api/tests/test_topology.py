@@ -21,9 +21,12 @@ from app.config import Settings
 from app.evaluator import evaluate_once
 from app.main import create_app
 from app.routers.topology import (
+    BlastRadiusResponse,
+    BlastRadiusServiceSummary,
     CmdbDiffEntity,
     CmdbDiffResponse,
     CorrelatedIncidentSummary,
+    PostgresTopologyStore,
     TopologyEdge,
     TopologyNode,
     TopologyResponse,
@@ -247,6 +250,24 @@ class _FakeTopologyStore:
         self.tx_tenants.append(tenant_id)
         return await fn(object())
 
+    async def get_blast_radius(
+        self, tenant_id: UUID, entity_id: str
+    ) -> BlastRadiusResponse:
+        nodes_by_id = {n.id: n for n in (self.node_1, self.node_2, self.node_3)}
+        if entity_id not in nodes_by_id:
+            from fastapi import HTTPException
+
+            raise HTTPException(status_code=404, detail="Entity not found")
+        upstream = [self.edge.source] if entity_id == self.edge.target else []
+        downstream = [self.edge.target] if entity_id == self.edge.source else []
+        return BlastRadiusResponse(
+            tenant_id=str(tenant_id),
+            root_entity_id=entity_id,
+            upstream_ids=upstream,
+            downstream_ids=downstream,
+            affected_services=[],
+        )
+
 
 def _make_topology_client() -> tuple[TestClient, _FakeTopologyStore]:
     cfg = Settings(
@@ -450,3 +471,184 @@ async def test_servicenow_create_ci_rejects_invalid_table(
         for bad_table in ("", "../cmdb_ci", "cmdb_ci;drop", "CMDB_CI"):
             with pytest.raises(ValueError, match="Invalid ServiceNow table name"):
                 await snow.create_ci({"name": "x"}, table=bad_table)
+
+
+class _InMemoryTopologyCursor:
+    """Minimal cursor simulating RLS-scoped Postgres topology & blast-radius queries."""
+
+    def __init__(self) -> None:
+        self.entities: list[tuple[Any, ...]] = []
+        self.relationships: list[tuple[Any, ...]] = []
+        self.incidents: list[tuple[Any, ...]] = []
+        self.candidates: list[tuple[Any, ...]] = []
+        self._rows: list[tuple[Any, ...]] = []
+        self.rls_tenants: list[str] = []
+
+    def __enter__(self) -> _InMemoryTopologyCursor:
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        return None
+
+    def execute(self, sql: str, params: Any = None) -> None:
+        norm = " ".join(sql.split())
+        if "set_config('app.tenant_id'" in norm:
+            self.rls_tenants.append(str(params[0]))
+            self._rows = []
+        elif "FROM entities WHERE id::text = %s" in norm:
+            eid = str(params[0])
+            self._rows = [(r[0],) for r in self.entities if str(r[0]) == eid]
+        elif "FROM entities WHERE id::text = ANY(%s)" in norm:
+            wanted = {str(x) for x in params[0]}
+            svc_types = {"service", "api", "application"}
+            self._rows = [
+                (r[0], r[3], r[1])
+                for r in self.entities
+                if str(r[0]) in wanted and str(r[1]) in svc_types
+            ]
+        elif "FROM entities ORDER BY last_seen_at DESC" in norm:
+            self._rows = list(self.entities)
+        elif "FROM entity_relationships" in norm and "SELECT source_entity_id, target_entity_id" in norm:
+            self._rows = [(r[1], r[2]) for r in self.relationships]
+        elif "FROM entity_relationships" in norm:
+            self._rows = list(self.relationships)
+        elif "FROM incidents AS i" in norm:
+            self._rows = list(self.incidents)
+        elif "FROM entity_resolution_candidates" in norm:
+            self._rows = [
+                (c[1], c[2]) for c in self.candidates if c[3] == "pending"
+            ]
+        else:
+            self._rows = []
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return list(self._rows)
+
+    def fetchone(self) -> tuple[Any, ...] | None:
+        return self._rows[0] if self._rows else None
+
+
+def _make_pg_store_client(
+    cursor: _InMemoryTopologyCursor,
+    monkeypatch: pytest.MonkeyPatch,
+) -> TestClient:
+    class _FakeConn:
+        def __enter__(self) -> _FakeConn:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def cursor(self) -> _InMemoryTopologyCursor:
+            return cursor
+
+    monkeypatch.setattr(
+        "app.routers.topology.psycopg.Connection.connect",
+        lambda _dsn: _FakeConn(),
+    )
+    cfg = Settings(
+        pg_app_dsn="postgresql://unused",
+        ch_host="127.0.0.1",
+        ch_port=8123,
+        ch_user="default",
+        ch_password="",
+        ch_db="hummingbird",
+        cors_origins=["http://localhost:5173"],
+    )
+    app = create_app(cfg)
+    app.dependency_overrides[get_token_verifier] = lambda: _FakeTokenVerifier()
+    app.dependency_overrides[get_topology_store] = lambda: PostgresTopologyStore(
+        "postgresql://unused"
+    )
+    return TestClient(app)
+
+
+def test_get_topology_duplicate_flags_and_metadata_without_raw_candidate_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cur = _InMemoryTopologyCursor()
+    now = datetime(2026, 12, 6, 10, 0, 0, tzinfo=UTC)
+    e1 = str(uuid4())
+    e2 = str(uuid4())
+    cand_uuid = str(uuid4())
+    cur.entities = [
+        (
+            e1,
+            "host",
+            "host-01",
+            "web-01",
+            {
+                "environment": "prod",
+                "site": "us-east-1",
+                "service": "checkout",
+                "owner": "platform-team",
+                "tags": {"tier": "web", "criticality": "p1"},
+            },
+            now,
+        ),
+        (e2, "host", "host-02", "web-01-dup", {"env": "prod"}, now),
+    ]
+    cur.candidates = [(cand_uuid, e1, e2, "pending")]
+
+    client = _make_pg_store_client(cur, monkeypatch)
+    resp = client.get("/api/v1/topology", headers=_auth_headers())
+    assert resp.status_code == 200
+    body = resp.json()
+    assert cur.rls_tenants == [str(TENANT_A)]
+    assert cand_uuid not in resp.text
+
+    by_id = {n["id"]: n for n in body["nodes"]}
+    assert by_id[e1]["possible_duplicate"] is True
+    assert by_id[e1]["duplicate_count"] == 1
+    assert by_id[e1]["environment"] == "prod"
+    assert by_id[e1]["site"] == "us-east-1"
+    assert by_id[e1]["service"] == "checkout"
+    assert by_id[e1]["owner"] == "platform-team"
+    assert by_id[e1]["tags"] == {"tier": "web", "criticality": "p1"}
+    assert by_id[e2]["possible_duplicate"] is True
+    assert by_id[e2]["duplicate_count"] == 1
+
+
+def test_get_blast_radius_bidirectional_bfs_and_404(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cur = _InMemoryTopologyCursor()
+    now = datetime(2026, 12, 6, 10, 0, 0, tzinfo=UTC)
+    svc_up = str(uuid4())
+    host_mid = str(uuid4())
+    svc_down = str(uuid4())
+    db_down = str(uuid4())
+    cur.entities = [
+        (svc_up, "service", "svc:gateway", "api-gateway", {}, now),
+        (host_mid, "host", "host-mid", "app-01", {}, now),
+        (svc_down, "service", "svc:billing", "billing-api", {}, now),
+        (db_down, "database", "db:orders", "orders-db", {}, now),
+    ]
+    # svc_up -> host_mid -> svc_down -> db_down
+    cur.relationships = [
+        (str(uuid4()), svc_up, host_mid, "calls", 1.0, "discovered"),
+        (str(uuid4()), host_mid, svc_down, "depends_on", 1.0, "discovered"),
+        (str(uuid4()), svc_down, db_down, "depends_on", 1.0, "discovered"),
+    ]
+
+    client = _make_pg_store_client(cur, monkeypatch)
+    resp = client.get(
+        f"/api/v1/topology/blast-radius?entity_id={host_mid}",
+        headers=_auth_headers(),
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["tenant_id"] == str(TENANT_A)
+    assert body["root_entity_id"] == host_mid
+    assert body["upstream_ids"] == [svc_up]
+    assert body["downstream_ids"] == [svc_down, db_down]
+    assert body["affected_services"] == [
+        {"id": svc_up, "name": "api-gateway", "entity_type": "service"},
+        {"id": svc_down, "name": "billing-api", "entity_type": "service"},
+    ]
+
+    missing = client.get(
+        f"/api/v1/topology/blast-radius?entity_id={uuid4()}",
+        headers=_auth_headers(),
+    )
+    assert missing.status_code == 404
