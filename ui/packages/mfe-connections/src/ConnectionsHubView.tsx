@@ -11,22 +11,28 @@ import {
   type ToastItem,
 } from '@hummingbird/design-system';
 import {
+  ApiError,
   openHelpDrawer,
   serializeApiError,
   useAppDispatch,
   useAppSelector,
   useI18n,
 } from '@hummingbird/shell';
+import type { IntegrationCatalogItem } from './catalog/integrationCatalog';
 import {
   fetchAiEngine,
   fetchConnectors,
   fetchEnrolledAgents,
   fetchEnrollmentTokens,
   fetchJsonEndpoints,
+  fetchNotificationChannels,
   fetchOverview,
   fetchPollTargets,
   fetchProfiles,
+  fetchRetentionPolicy,
+  fetchSecretRefs,
   fetchSources,
+  type ConnectorKind,
 } from './connectionsApi';
 import {
   resetConnectionsState,
@@ -44,15 +50,19 @@ import { RemoteMonitorWizard } from './components/RemoteMonitorWizard';
 import { AiEngineTab } from './tabs/AiEngineTab';
 import { AgentOnboardingTab } from './tabs/AgentOnboardingTab';
 import { ConnectorsTab } from './tabs/ConnectorsTab';
-import { DatabasesTab } from './tabs/DatabasesTab';
+import { NotificationsTab } from './tabs/NotificationsTab';
+import { StorageRetentionTab } from './tabs/StorageRetentionTab';
 import { UniversalTelemetryTab } from './tabs/UniversalTelemetryTab';
 
 const TABS: ReadonlyArray<{ id: ConnectionsTab; label: string }> = [
-  { id: 'databases', label: 'Databases & Storage' },
-  { id: 'connectors', label: 'Enterprise Connectors & Collectors' },
-  { id: 'telemetry', label: 'Universal Telemetry Studio' },
-  { id: 'agents', label: 'Agent Onboarding & Fleet' },
-  { id: 'ai', label: 'AI & LLM Engine' },
+  { id: 'servers', label: 'Servers (agents)' },
+  { id: 'network', label: 'Network & devices' },
+  { id: 'cloud', label: 'Cloud' },
+  { id: 'tools', label: 'Existing tools' },
+  { id: 'custom', label: 'Custom data (JSON/OTLP/Prometheus)' },
+  { id: 'notifications', label: 'Notifications' },
+  { id: 'ai', label: 'AI engine' },
+  { id: 'storage', label: 'Storage & retention (admin)' },
 ];
 
 const ENDPOINT_LABELS = [
@@ -65,7 +75,36 @@ const ENDPOINT_LABELS = [
   'Enrolled Agents',
   'AI Engine',
   'Fleet Overview',
+  'Notification Channels',
+  'Secret References',
+  'Retention Policy',
 ] as const;
+
+function isNotFoundError(err: unknown): boolean {
+  if (err instanceof ApiError && err.status === 404) {
+    return true;
+  }
+  if (
+    typeof err === 'object' &&
+    err !== null &&
+    'status' in err &&
+    (err as { status?: unknown }).status === 404
+  ) {
+    return true;
+  }
+  return false;
+}
+
+async function fetchOptionalOn404<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (isNotFoundError(err)) {
+      return fallback;
+    }
+    throw err;
+  }
+}
 
 export function ConnectionsHubView() {
   const { t } = useI18n();
@@ -73,7 +112,7 @@ export function ConnectionsHubView() {
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
   const token = useAppSelector((s) => s.auth.token);
-  const activeTab = useAppSelector((s) => s.connections?.activeTab ?? 'databases');
+  const activeTab = useAppSelector((s) => s.connections?.activeTab ?? 'servers');
   const loading = useAppSelector((s) => s.connections?.loading ?? false);
   const error = useAppSelector((s) => s.connections?.error ?? null);
   const partialErrors = useAppSelector((s) => s.connections?.partialErrors ?? []);
@@ -82,8 +121,25 @@ export function ConnectionsHubView() {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [addServerOpen, setAddServerOpen] = useState(false);
   const [remoteMonitorOpen, setRemoteMonitorOpen] = useState(false);
+  const [wizardInitialKind, setWizardInitialKind] = useState<ConnectorKind | undefined>(undefined);
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
+
+  const openRemoteWizard = useCallback((initialKind?: ConnectorKind) => {
+    setWizardInitialKind(initialKind);
+    setRemoteMonitorOpen(true);
+  }, []);
+
+  const handleConnectCatalogItem = useCallback(
+    (item: IntegrationCatalogItem) => {
+      if (item.category === 'servers') {
+        setAddServerOpen(true);
+        return;
+      }
+      openRemoteWizard(item.connectorKind);
+    },
+    [openRemoteWizard],
+  );
 
   useEffect(() => {
     const syncWizardFromUrl = () => {
@@ -144,6 +200,9 @@ export function ConnectionsHubView() {
         fetchEnrolledAgents(token, signal),
         fetchAiEngine(token, signal),
         fetchOverview(token, signal),
+        fetchOptionalOn404(() => fetchNotificationChannels(token, signal), []),
+        fetchOptionalOn404(() => fetchSecretRefs(token, signal), []),
+        fetchOptionalOn404(() => fetchRetentionPolicy(token, signal), null),
       ]);
 
       if (signal?.aborted || currentEpoch !== epochRef.current) {
@@ -160,6 +219,9 @@ export function ConnectionsHubView() {
         agentsRes,
         aiRes,
         overviewRes,
+        channelsRes,
+        secretRefsRes,
+        retentionRes,
       ] = results;
 
       const collectedErrors: ConnectionsPartialError[] = [];
@@ -172,7 +234,7 @@ export function ConnectionsHubView() {
         }
       });
 
-      const allFailed = results.every((r) => r.status === 'rejected');
+      const allFailed = results.slice(0, 9).every((r) => r.status === 'rejected');
       if (allFailed) {
         const firstErr = results[0].status === 'rejected' ? results[0].reason : null;
         dispatch(setConnectionsError(serializeApiError(firstErr)));
@@ -193,6 +255,10 @@ export function ConnectionsHubView() {
           aiEngine: aiRes.status === 'fulfilled' ? aiRes.value : undefined,
           agentFootprint:
             overviewRes.status === 'fulfilled' ? overviewRes.value.agent_footprint : undefined,
+          notificationChannels:
+            channelsRes.status === 'fulfilled' ? channelsRes.value : undefined,
+          secretRefs: secretRefsRes.status === 'fulfilled' ? secretRefsRes.value : undefined,
+          retentionPolicy: retentionRes.status === 'fulfilled' ? retentionRes.value : undefined,
           partialErrors: collectedErrors,
         }),
       );
@@ -235,7 +301,7 @@ export function ConnectionsHubView() {
         }
         secondaryControls={
           <>
-            <Button type="button" variant="secondary" onClick={() => setRemoteMonitorOpen(true)}>
+            <Button type="button" variant="secondary" onClick={() => openRemoteWizard()}>
               Monitor without installing
             </Button>
             {dataMode === 'live' ? (
@@ -293,22 +359,43 @@ export function ConnectionsHubView() {
 
       {loading ? (
         <CardListSkeleton cards={3} label="Loading add data and integrations" />
-      ) : activeTab === 'databases' ? (
-        <DatabasesTab onNotify={notify} />
-      ) : activeTab === 'connectors' ? (
-        <ConnectorsTab
-          onNotify={notify}
-          onOpenRemoteMonitor={() => setRemoteMonitorOpen(true)}
-        />
-      ) : activeTab === 'telemetry' ? (
-        <UniversalTelemetryTab onNotify={notify} />
-      ) : activeTab === 'agents' ? (
+      ) : activeTab === 'servers' ? (
         <AgentOnboardingTab
           onNotify={notify}
           onOpenAddServer={() => setAddServerOpen(true)}
         />
+      ) : activeTab === 'network' ? (
+        <ConnectorsTab
+          category="network"
+          allowedKinds={['snmp', 'winrm', 'ssh', 'k8s']}
+          onNotify={notify}
+          onOpenRemoteMonitor={() => openRemoteWizard('snmp')}
+          onConnectCatalogItem={handleConnectCatalogItem}
+        />
+      ) : activeTab === 'cloud' ? (
+        <ConnectorsTab
+          category="cloud"
+          allowedKinds={['cloud']}
+          onNotify={notify}
+          onOpenRemoteMonitor={() => openRemoteWizard('cloud')}
+          onConnectCatalogItem={handleConnectCatalogItem}
+        />
+      ) : activeTab === 'tools' ? (
+        <ConnectorsTab
+          category="tools"
+          allowedKinds={['servicenow', 'dynatrace', 'manageengine']}
+          onNotify={notify}
+          onOpenRemoteMonitor={() => openRemoteWizard('servicenow')}
+          onConnectCatalogItem={handleConnectCatalogItem}
+        />
+      ) : activeTab === 'custom' ? (
+        <UniversalTelemetryTab onNotify={notify} />
+      ) : activeTab === 'notifications' ? (
+        <NotificationsTab onNotify={notify} />
       ) : activeTab === 'ai' ? (
         <AiEngineTab onNotify={notify} />
+      ) : activeTab === 'storage' ? (
+        <StorageRetentionTab onNotify={notify} />
       ) : null}
 
       <AddServerWizard
@@ -320,6 +407,7 @@ export function ConnectionsHubView() {
         open={remoteMonitorOpen}
         onClose={() => setRemoteMonitorOpen(false)}
         onSaved={() => void reload()}
+        initialKind={wizardInitialKind}
       />
 
       <ToastRegion toasts={toasts} onDismiss={dismissToast} />
