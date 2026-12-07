@@ -18,6 +18,7 @@ import {
 import { openHelpDrawer, useAppDispatch, useAppSelector } from '@hummingbird/shell';
 import {
   createEnrollmentToken,
+  requestAgentUpdate,
   revokeEnrollmentToken,
   type AgentFootprintSummary,
   type EnrolledAgent,
@@ -25,7 +26,7 @@ import {
   type EnrollmentTokenRecord,
   type OsTarget,
 } from '../connectionsApi';
-import { setEnrollmentTokens } from '../connectionsSlice';
+import { setEnrolledAgents, setEnrollmentTokens } from '../connectionsSlice';
 import { connectionsStyles } from '../connections.stylex';
 
 const EMPTY_TOKENS: EnrollmentTokenRecord[] = [];
@@ -90,9 +91,25 @@ function buildDemoInstallCommands(tokenValue: string): Record<OsTarget, string> 
   };
 }
 
+function isAgentUpToDate(agentVersion: string | null | undefined, targetVersion: string): boolean {
+  const cur = (agentVersion ?? '').trim().replace(/^v/i, '');
+  const tgt = targetVersion.trim().replace(/^v/i, '');
+  return Boolean(cur && tgt && cur === tgt);
+}
+
+function agentHealthTone(status: string | undefined): StatusPillTone {
+  const s = (status ?? '').toLowerCase();
+  if (s === 'online' || s === 'healthy') return 'ok';
+  if (s === 'degraded' || s === 'updating') return 'warn';
+  if (s === 'offline' || s === 'error') return 'crit';
+  return 'neutral';
+}
+
 export function AgentOnboardingTab({ onNotify, onOpenAddServer }: AgentOnboardingTabProps) {
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
+  const role = useAppSelector((s) => s.auth.role);
+  const isAdmin = role === 'admin';
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
   const enrollmentTokens = useAppSelector(
@@ -114,6 +131,9 @@ export function AgentOnboardingTab({ onNotify, onOpenAddServer }: AgentOnboardin
   const [search, setSearch] = useState('');
   const [generating, setGenerating] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [targetVersion, setTargetVersion] = useState('2.3.1');
+  const [updatingHostId, setUpdatingHostId] = useState<string | null>(null);
+  const [bulkUpdating, setBulkUpdating] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const epochRef = useRef(requestEpoch);
@@ -279,6 +299,153 @@ export function AgentOnboardingTab({ onNotify, onOpenAddServer }: AgentOnboardin
     }
   };
 
+  const handleRolloutAgent = async (agent: EnrolledAgent) => {
+    if (!isAdmin) {
+      return;
+    }
+    const trimmedTarget = targetVersion.trim();
+    if (!trimmedTarget) {
+      setActionError('Target agent version is required for rollout');
+      return;
+    }
+    setActionError(null);
+    if (dataMode === 'demo') {
+      dispatch(
+        setEnrolledAgents(
+          enrolledAgents.map((item) =>
+            item.host_id === agent.host_id
+              ? { ...item, agent_version: trimmedTarget, status: 'online' }
+              : item,
+          ),
+        ),
+      );
+      onNotify({
+        title: 'Agent update queued (demo)',
+        description: `${agent.host_id} -> v${trimmedTarget}`,
+        tone: 'ok',
+      });
+      return;
+    }
+
+    const capturedEpoch = epochRef.current;
+    setUpdatingHostId(agent.host_id);
+    try {
+      await requestAgentUpdate(agent.host_id, { target_version: trimmedTarget }, token);
+      if (epochRef.current !== capturedEpoch) {
+        return;
+      }
+      dispatch(
+        setEnrolledAgents(
+          enrolledAgents.map((item) =>
+            item.host_id === agent.host_id
+              ? { ...item, status: 'updating' }
+              : item,
+          ),
+        ),
+      );
+      onNotify({
+        title: 'Agent update requested',
+        description: `${agent.host_id} -> v${trimmedTarget}`,
+        tone: 'ok',
+      });
+    } catch (err) {
+      if (epochRef.current !== capturedEpoch) {
+        return;
+      }
+      setActionError(err instanceof Error ? err.message : 'Failed to request agent update');
+    } finally {
+      if (epochRef.current === capturedEpoch) {
+        setUpdatingHostId(null);
+      }
+    }
+  };
+
+  const handleRolloutAll = async () => {
+    if (!isAdmin) {
+      return;
+    }
+    const trimmedTarget = targetVersion.trim();
+    if (!trimmedTarget) {
+      setActionError('Target agent version is required for rollout');
+      return;
+    }
+    const outdated = filteredAgents.filter((a) => !isAgentUpToDate(a.agent_version, trimmedTarget));
+    if (outdated.length === 0) {
+      onNotify({
+        title: 'Fleet already up to date',
+        description: `All visible agents are on v${trimmedTarget}`,
+        tone: 'info',
+      });
+      return;
+    }
+    setActionError(null);
+
+    if (dataMode === 'demo') {
+      const targetIds = new Set(outdated.map((a) => a.host_id));
+      dispatch(
+        setEnrolledAgents(
+          enrolledAgents.map((item) =>
+            targetIds.has(item.host_id)
+              ? { ...item, agent_version: trimmedTarget, status: 'online' }
+              : item,
+          ),
+        ),
+      );
+      onNotify({
+        title: 'Fleet update queued (demo)',
+        description: `Updated ${outdated.length} agent(s) to v${trimmedTarget}`,
+        tone: 'ok',
+      });
+      return;
+    }
+
+    const capturedEpoch = epochRef.current;
+    setBulkUpdating(true);
+    try {
+      const results = await Promise.allSettled(
+        outdated.map((agent) =>
+          requestAgentUpdate(agent.host_id, { target_version: trimmedTarget }, token),
+        ),
+      );
+      if (epochRef.current !== capturedEpoch) {
+        return;
+      }
+      const succeededIds = new Set<string>();
+      let failedCount = 0;
+      results.forEach((res, idx) => {
+        if (res.status === 'fulfilled') {
+          succeededIds.add(outdated[idx].host_id);
+        } else {
+          failedCount += 1;
+        }
+      });
+      if (succeededIds.size > 0) {
+        dispatch(
+          setEnrolledAgents(
+            enrolledAgents.map((item) =>
+              succeededIds.has(item.host_id) ? { ...item, status: 'updating' } : item,
+            ),
+          ),
+        );
+      }
+      if (failedCount > 0) {
+        setActionError(
+          `Requested update on ${succeededIds.size} agent(s); ${failedCount} failed.`,
+        );
+      } else {
+        onNotify({
+          title: 'Fleet update requested',
+          description: `Queued v${trimmedTarget} for ${succeededIds.size} agent(s)`,
+          tone: 'ok',
+        });
+      }
+    } finally {
+      if (epochRef.current === capturedEpoch) {
+        setBulkUpdating(false);
+      }
+    }
+  };
+
   return (
     <div {...stylex.props(connectionsStyles.stack)}>
       <div {...stylex.props(connectionsStyles.kpiStrip)}>
@@ -432,6 +599,39 @@ export function AgentOnboardingTab({ onNotify, onOpenAddServer }: AgentOnboardin
             />
           </div>
 
+          <div {...stylex.props(connectionsStyles.infoBox)}>
+            <div {...stylex.props(connectionsStyles.toolbar)}>
+              <div>
+                <strong>Fleet Update Rollout</strong>
+                <div {...stylex.props(connectionsStyles.fieldHint)}>
+                  Target version: v{targetVersion.trim() || '—'} · Signed Ed25519 manifests only
+                </div>
+              </div>
+              {isAdmin ? (
+                <div {...stylex.props(connectionsStyles.actions)}>
+                  <Input
+                    aria-label="Target Agent Version"
+                    value={targetVersion}
+                    onChange={(e) => setTargetVersion(e.target.value)}
+                    placeholder="2.3.1"
+                  />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    disabled={bulkUpdating || filteredAgents.length === 0 || !targetVersion.trim()}
+                    onClick={() => void handleRolloutAll()}
+                  >
+                    {bulkUpdating ? 'Rolling out...' : 'Roll out to all'}
+                  </Button>
+                </div>
+              ) : (
+                <Badge tone="neutral">
+                  Read-only (admin role required for update rollout)
+                </Badge>
+              )}
+            </div>
+          </div>
+
           {enrolledAgents.length === 0 && !search.trim() ? (
             <EmptyState
               icon="hosts"
@@ -487,11 +687,19 @@ export function AgentOnboardingTab({ onNotify, onOpenAddServer }: AgentOnboardin
                     id: 'agent_version',
                     header: 'Version',
                     accessorFn: (a) => a.agent_version ?? '—',
-                    cell: ({ row }) => (
-                      <span {...stylex.props(connectionsStyles.monoCell)}>
-                        {row.original.agent_version ?? '—'}
-                      </span>
-                    ),
+                    cell: ({ row }) => {
+                      const upToDate = isAgentUpToDate(row.original.agent_version, targetVersion);
+                      return (
+                        <div {...stylex.props(connectionsStyles.actions)}>
+                          <span {...stylex.props(connectionsStyles.monoCell)}>
+                            {row.original.agent_version ?? '—'}
+                          </span>
+                          <Badge tone={upToDate ? 'ok' : 'warn'}>
+                            {upToDate ? 'Up to date' : 'Update available'}
+                          </Badge>
+                        </div>
+                      );
+                    },
                   },
                   {
                     id: 'status',
@@ -499,14 +707,46 @@ export function AgentOnboardingTab({ onNotify, onOpenAddServer }: AgentOnboardin
                     accessorFn: (a) => a.status ?? 'enrolled',
                     cell: ({ row }) => (
                       <StatusPill
-                        tone={row.original.status === 'online' ? 'ok' : 'neutral'}
+                        tone={agentHealthTone(row.original.status)}
                         label={row.original.status ?? 'enrolled'}
                       />
                     ),
                   },
+                  {
+                    id: 'actions',
+                    header: 'Rollout',
+                    enableSorting: false,
+                    cell: ({ row }) =>
+                      isAdmin ? (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          disabled={
+                            updatingHostId === row.original.host_id ||
+                            bulkUpdating ||
+                            !targetVersion.trim()
+                          }
+                          onClick={() => void handleRolloutAgent(row.original)}
+                        >
+                          {updatingHostId === row.original.host_id
+                            ? 'Rolling out...'
+                            : 'Roll out update'}
+                        </Button>
+                      ) : (
+                        <span {...stylex.props(connectionsStyles.fieldHint)}>Admin only</span>
+                      ),
+                  },
                 ] satisfies ColumnDef<EnrolledAgent>[]
               }
-              queryKey={['connections-enrolled-agents', filteredAgents.length]}
+              queryKey={[
+                'connections-enrolled-agents',
+                filteredAgents.length,
+                targetVersion,
+                updatingHostId ?? '',
+                String(bulkUpdating),
+                String(isAdmin),
+                enrolledAgents.map((a) => `${a.host_id}:${a.agent_version ?? ''}:${a.status ?? ''}`).join(','),
+              ]}
               fetchPage={(page) => Promise.resolve(paginateArray(filteredAgents, page, 25))}
               initialPage={paginateArray(filteredAgents, 0, 25)}
               height={300}
