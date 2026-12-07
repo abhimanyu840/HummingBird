@@ -27,6 +27,8 @@ from app.routers.connections import (
     ConnectorConfigUpdate,
     DataSourceCreate,
     DataSourceUpdate,
+    RetentionPolicyUpsert,
+    SecretResourceType,
     _probe_http_pinned,
     _probe_postgres_pinned,
     _probe_valkey_pinned,
@@ -88,8 +90,10 @@ class _FakeConnectionsStore:
         self._lock = threading.Lock()
         self.sources: dict[str, dict[str, Any]] = {}
         self.connectors: dict[str, dict[str, Any]] = {}
+        self.connector_logs: list[dict[str, Any]] = []
         self.tokens: dict[str, dict[str, Any]] = {}
         self.agents: list[dict[str, Any]] = []
+        self.retention_policies: dict[str, dict[str, Any]] = {}
         self.ai_engine: dict[str, Any] = {
             "id": None,
             "tenant_id": str(TENANT_A),
@@ -193,6 +197,9 @@ class _FakeConnectionsStore:
             "enabled": body.enabled,
             "last_sync_at": None,
             "last_status": "unconfigured",
+            "poll_interval_sec": body.poll_interval_sec,
+            "items_synced": 0,
+            "last_error": "",
             "created_at": now,
             "updated_at": now,
         }
@@ -206,6 +213,7 @@ class _FakeConnectionsStore:
         if row is None:
             return None
         updates = body.model_dump(exclude_unset=True)
+        updates.pop("override_untested", None)
         row.update(updates)
         row["has_secret"] = bool(row.get("secret_ref"))
         row["updated_at"] = datetime.now(UTC).isoformat()
@@ -219,14 +227,48 @@ class _FakeConnectionsStore:
         return True
 
     async def record_connector_sync(
-        self, tenant_id: UUID, connector_id: UUID, sync_status: str, synced_at: datetime
+        self,
+        tenant_id: UUID,
+        connector_id: UUID,
+        sync_status: str,
+        synced_at: datetime,
+        *,
+        items_synced: int = 0,
+        error_cause: str = "",
+        detail: str = "",
     ) -> dict[str, Any] | None:
         row = await self.get_connector(tenant_id, connector_id)
         if row is None:
             return None
         row["last_status"] = sync_status
         row["last_sync_at"] = synced_at.isoformat()
+        row["items_synced"] = items_synced
+        row["last_error"] = error_cause
+        self.connector_logs.append(
+            {
+                "id": str(uuid4()),
+                "tenant_id": str(tenant_id),
+                "connector_id": str(connector_id),
+                "status": sync_status,
+                "items_synced": items_synced,
+                "error_cause": error_cause,
+                "detail": detail,
+                "created_at": synced_at.isoformat(),
+            }
+        )
         return row
+
+    async def list_connector_logs(
+        self, tenant_id: UUID, connector_id: UUID, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        matching = [
+            entry
+            for entry in self.connector_logs
+            if entry["tenant_id"] == str(tenant_id)
+            and entry["connector_id"] == str(connector_id)
+        ]
+        matching.reverse()
+        return matching[:limit]
 
     async def create_enrollment_token(
         self,
@@ -347,6 +389,77 @@ class _FakeConnectionsStore:
             "updated_at": datetime.now(UTC).isoformat(),
         }
         return dict(self.ai_engine)
+
+    async def list_secret_refs(self, tenant_id: UUID) -> list[str]:
+        refs: set[str] = set()
+        for src in self.sources.values():
+            if src["tenant_id"] == str(tenant_id) and src.get("secret_ref"):
+                refs.add(str(src["secret_ref"]))
+        for conn in self.connectors.values():
+            if conn["tenant_id"] == str(tenant_id) and conn.get("secret_ref"):
+                refs.add(str(conn["secret_ref"]))
+        if self.ai_engine.get("tenant_id") == str(tenant_id) and self.ai_engine.get("secret_ref"):
+            refs.add(str(self.ai_engine["secret_ref"]))
+        return sorted(refs)
+
+    async def rotate_secret_ref(
+        self,
+        tenant_id: UUID,
+        resource_type: SecretResourceType,
+        resource_id: UUID,
+        new_secret_ref: str,
+    ) -> dict[str, Any] | None:
+        target: dict[str, Any] | None = None
+        if resource_type == "source":
+            target = await self.get_source(tenant_id, resource_id)
+        elif resource_type == "connector":
+            target = await self.get_connector(tenant_id, resource_id)
+        elif resource_type == "ai_engine" and self.ai_engine.get("id") == str(resource_id):
+            target = self.ai_engine
+        if target is None or target.get("tenant_id") != str(tenant_id):
+            return None
+        old_ref_set = bool(target.get("secret_ref"))
+        now = datetime.now(UTC).isoformat()
+        target["secret_ref"] = new_secret_ref
+        target["has_secret"] = True
+        target["updated_at"] = now
+        return {
+            "old_ref_set": old_ref_set,
+            "new_ref_set": True,
+            "secret_ref": new_secret_ref,
+            "rotated_at": now,
+        }
+
+    async def get_retention_policy(self, tenant_id: UUID) -> dict[str, Any]:
+        existing = self.retention_policies.get(str(tenant_id))
+        if existing is not None:
+            return dict(existing)
+        return {
+            "tenant_id": str(tenant_id),
+            "metrics_raw_days": 30,
+            "metrics_rollup_days": 365,
+            "logs_days": 30,
+            "traces_days": 14,
+            "audit_days": 365,
+            "updated_by": None,
+            "updated_at": None,
+        }
+
+    async def upsert_retention_policy(
+        self, tenant_id: UUID, body: RetentionPolicyUpsert, actor_id: UUID | None
+    ) -> dict[str, Any]:
+        policy = {
+            "tenant_id": str(tenant_id),
+            "metrics_raw_days": body.metrics_raw_days,
+            "metrics_rollup_days": body.metrics_rollup_days,
+            "logs_days": body.logs_days,
+            "traces_days": body.traces_days,
+            "audit_days": body.audit_days,
+            "updated_by": str(actor_id) if actor_id else None,
+            "updated_at": datetime.now(UTC).isoformat(),
+        }
+        self.retention_policies[str(tenant_id)] = policy
+        return dict(policy)
 
 
 class _FakeOverviewStore:
@@ -1250,3 +1363,177 @@ def test_connector_test_probe_rbac_ssrf_and_results() -> None:
     assert dns_body["status"] == "unreachable"
     assert "resolve" in dns_body["error"].lower()
     assert "Traceback" not in dns_body["error"]
+
+
+def test_connector_sync_logs_and_health() -> None:
+    client, _, _ = _make_client("operator")
+    headers = {"Authorization": "Bearer valid-token"}
+
+    with patch("socket.getaddrinfo") as mock_dns:
+        mock_dns.return_value = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        ]
+        created = client.post(
+            "/api/v1/connections/connectors",
+            headers=headers,
+            json={
+                "kind": "servicenow",
+                "name": "sn-logs",
+                "base_url": "https://servicenow.example.com",
+                "secret_ref": "vault://kv/sn-logs",
+                "poll_interval_sec": 120,
+            },
+        )
+    assert created.status_code == 201
+    cid = created.json()["id"]
+    assert created.json()["poll_interval_sec"] == 120
+
+    sync_resp = client.post(f"/api/v1/connections/connectors/{cid}/sync", headers=headers)
+    assert sync_resp.status_code == 200
+    assert sync_resp.json()["status"] == "healthy"
+    assert sync_resp.json()["items_synced"] == 0
+    assert sync_resp.json()["last_sync_at"] is not None
+
+    logs_resp = client.get(f"/api/v1/connections/connectors/{cid}/logs", headers=headers)
+    assert logs_resp.status_code == 200
+    logs = logs_resp.json()["logs"]
+    assert len(logs) == 1
+    assert logs[0]["status"] == "healthy"
+    assert logs[0]["items_synced"] == 0
+
+    missing_logs = client.get(f"/api/v1/connections/connectors/{uuid4()}/logs", headers=headers)
+    assert missing_logs.status_code == 404
+
+
+def test_secret_ref_rotation_and_listing() -> None:
+    client, _, audit = _make_client("operator")
+    headers = {"Authorization": "Bearer valid-token"}
+
+    with patch("socket.getaddrinfo") as mock_dns:
+        mock_dns.return_value = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        ]
+        created = client.post(
+            "/api/v1/connections/connectors",
+            headers=headers,
+            json={
+                "kind": "dynatrace",
+                "name": "dt-rotate",
+                "base_url": "https://dynatrace.example.com",
+                "secret_ref": "vault://kv/dt-old",
+            },
+        )
+    assert created.status_code == 201
+    cid = created.json()["id"]
+
+    # Reject inline secrets on rotate
+    for bad_secret in ("Bearer supersecrettoken", "-----BEGIN RSA PRIVATE KEY-----"):
+        bad_resp = client.post(
+            "/api/v1/connections/secrets/rotate",
+            headers=headers,
+            json={
+                "resource_type": "connector",
+                "resource_id": cid,
+                "new_secret_ref": bad_secret,
+            },
+        )
+        assert bad_resp.status_code == 422
+
+    rotate_resp = client.post(
+        "/api/v1/connections/secrets/rotate",
+        headers=headers,
+        json={
+            "resource_type": "connector",
+            "resource_id": cid,
+            "new_secret_ref": "env:HUMMINGBIRD_DT_TOKEN_V2",
+        },
+    )
+    assert rotate_resp.status_code == 200
+    assert rotate_resp.json()["has_secret"] is True
+    assert rotate_resp.json()["secret_ref"] == "env:HUMMINGBIRD_DT_TOKEN_V2"
+
+    refs_resp = client.get("/api/v1/connections/secrets/refs", headers=headers)
+    assert refs_resp.status_code == 200
+    assert refs_resp.json()["refs"] == ["env:HUMMINGBIRD_DT_TOKEN_V2"]
+
+    rotate_events = [e for e in audit.events if e[2] == "connection.secret.rotate"]
+    assert len(rotate_events) == 1
+    assert rotate_events[0][5] == {"old_ref_set": True, "new_ref_set": True}
+    assert "HUMMINGBIRD_DT_TOKEN_V2" not in str(rotate_events[0])
+
+
+def test_retention_policy_rbac_and_persistence() -> None:
+    headers = {"Authorization": "Bearer valid-token"}
+
+    viewer_client, _, _ = _make_client("viewer")
+    get_default = viewer_client.get("/api/v1/connections/retention", headers=headers)
+    assert get_default.status_code == 200
+    assert get_default.json()["metrics_raw_days"] == 30
+
+    assert (
+        viewer_client.put(
+            "/api/v1/connections/retention",
+            headers=headers,
+            json={"metrics_raw_days": 60},
+        ).status_code
+        == 403
+    )
+
+    op_client, _, _ = _make_client("operator")
+    assert (
+        op_client.put(
+            "/api/v1/connections/retention",
+            headers=headers,
+            json={"metrics_raw_days": 60},
+        ).status_code
+        == 403
+    )
+
+    admin_client, _, audit = _make_client("admin")
+    put_resp = admin_client.put(
+        "/api/v1/connections/retention",
+        headers=headers,
+        json={
+            "metrics_raw_days": 90,
+            "metrics_rollup_days": 730,
+            "logs_days": 45,
+            "traces_days": 21,
+            "audit_days": 1095,
+        },
+    )
+    assert put_resp.status_code == 200
+    assert put_resp.json()["metrics_raw_days"] == 90
+    assert put_resp.json()["audit_days"] == 1095
+
+    get_updated = admin_client.get("/api/v1/connections/retention", headers=headers)
+    assert get_updated.status_code == 200
+    assert get_updated.json()["metrics_rollup_days"] == 730
+
+    retention_events = [e for e in audit.events if e[2] == "retention.policy.update"]
+    assert len(retention_events) == 1
+    assert retention_events[0][5]["metrics_raw_days"] == 90
+
+
+def test_connector_untested_override_audit() -> None:
+    client, _, audit = _make_client("operator")
+    headers = {"Authorization": "Bearer valid-token"}
+
+    with patch("socket.getaddrinfo") as mock_dns:
+        mock_dns.return_value = [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        ]
+        resp = client.post(
+            "/api/v1/connections/connectors",
+            headers=headers,
+            json={
+                "kind": "manageengine",
+                "name": "me-override",
+                "base_url": "https://me.example.com",
+                "secret_ref": "vault://kv/me",
+                "override_untested": True,
+            },
+        )
+    assert resp.status_code == 201
+    override_events = [e for e in audit.events if e[2] == "connection.connector.override_untested"]
+    assert len(override_events) == 1
+    assert override_events[0][5]["override_untested"] is True
