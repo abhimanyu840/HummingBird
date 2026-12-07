@@ -95,6 +95,125 @@ const HOME_SECTIONS_PREFIX = 'hummingbird.homeSections';
 const WALLBOARD_ROUTES_STORAGE_KEY = 'hummingbird.wallboardRoutes';
 const HOSTS_DENSITY_PREFIX = 'hb.hostsDensity';
 const HOSTS_SAVED_VIEWS_PREFIX = 'hb.hostsSavedViews';
+const WHITE_LABEL_STORAGE_KEY = 'hummingbird.whiteLabelSettings';
+
+export interface WhiteLabelSettingsPayload {
+  brandName?: string;
+  brandLogoDataUri?: string;
+  brandAccent?: string;
+  timezone?: string;
+  language?: string;
+  defaultLandingPage?: string;
+  notificationDefaults?: Record<string, boolean>;
+}
+
+interface StoredWhiteLabelSettings {
+  brandName: string;
+  brandLogoDataUri: string;
+  brandAccent: string;
+  defaultLandingPage: string;
+  notificationDefaults: Record<string, boolean>;
+}
+
+const DEFAULT_WHITE_LABEL_SETTINGS: StoredWhiteLabelSettings = {
+  brandName: 'Hummingbird',
+  brandLogoDataUri: '',
+  brandAccent: '#14B8A6',
+  defaultLandingPage: '/home',
+  notificationDefaults: { email_incidents: true, digest_daily: false },
+};
+
+export function sanitizeBrandLogoDataUri(raw: string | undefined): string {
+  if (!raw) {
+    return '';
+  }
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return '';
+  }
+  const lower = trimmed.toLowerCase();
+  // Air-gap & SSRF rule: reject any external http(s)://, protocol-relative //, or scriptable URI
+  if (
+    lower.startsWith('http://') ||
+    lower.startsWith('https://') ||
+    lower.startsWith('//') ||
+    lower.startsWith('javascript:') ||
+    lower.startsWith('data:image/svg+xml')
+  ) {
+    return '';
+  }
+  if (trimmed.length > 131072) {
+    return '';
+  }
+  if (/^data:image\/(png|webp|jpeg|jpg|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return trimmed;
+  }
+  return '';
+}
+
+function loadStoredWhiteLabelSettings(): StoredWhiteLabelSettings {
+  if (typeof window === 'undefined') {
+    return {
+      ...DEFAULT_WHITE_LABEL_SETTINGS,
+      notificationDefaults: { ...DEFAULT_WHITE_LABEL_SETTINGS.notificationDefaults },
+    };
+  }
+  try {
+    const raw = window.localStorage.getItem(WHITE_LABEL_STORAGE_KEY);
+    if (!raw) {
+      return {
+        ...DEFAULT_WHITE_LABEL_SETTINGS,
+        notificationDefaults: { ...DEFAULT_WHITE_LABEL_SETTINGS.notificationDefaults },
+      };
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object') {
+      return {
+        ...DEFAULT_WHITE_LABEL_SETTINGS,
+        notificationDefaults: { ...DEFAULT_WHITE_LABEL_SETTINGS.notificationDefaults },
+      };
+    }
+    const record = parsed as Record<string, unknown>;
+    const rawNotifs =
+      record.notificationDefaults && typeof record.notificationDefaults === 'object'
+        ? (record.notificationDefaults as Record<string, unknown>)
+        : {};
+    const notificationDefaults: Record<string, boolean> = {
+      ...DEFAULT_WHITE_LABEL_SETTINGS.notificationDefaults,
+    };
+    for (const [k, v] of Object.entries(rawNotifs)) {
+      if (typeof v === 'boolean') {
+        notificationDefaults[k] = v;
+      }
+    }
+    return {
+      brandName:
+        typeof record.brandName === 'string' && record.brandName.trim()
+          ? record.brandName.trim()
+          : DEFAULT_WHITE_LABEL_SETTINGS.brandName,
+      brandLogoDataUri: sanitizeBrandLogoDataUri(
+        typeof record.brandLogoDataUri === 'string' ? record.brandLogoDataUri : '',
+      ),
+      brandAccent:
+        typeof record.brandAccent === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(record.brandAccent.trim())
+          ? record.brandAccent.trim()
+          : DEFAULT_WHITE_LABEL_SETTINGS.brandAccent,
+      defaultLandingPage:
+        typeof record.defaultLandingPage === 'string' && record.defaultLandingPage.trim().startsWith('/')
+          ? record.defaultLandingPage.trim()
+          : DEFAULT_WHITE_LABEL_SETTINGS.defaultLandingPage,
+      notificationDefaults,
+    };
+  } catch {
+    return {
+      ...DEFAULT_WHITE_LABEL_SETTINGS,
+      notificationDefaults: { ...DEFAULT_WHITE_LABEL_SETTINGS.notificationDefaults },
+    };
+  }
+}
 
 function loadStoredHostsDensity(tenantId: string): HostsDensity {
   if (typeof window === 'undefined') {
@@ -466,10 +585,16 @@ export interface UiShellState {
   rememberedEmail: string;
   hostsDensity: HostsDensity;
   hostsSavedViews: HostsSavedView[];
+  brandName: string;
+  brandLogoDataUri: string;
+  brandAccent: string;
+  defaultLandingPage: string;
+  notificationDefaults: Record<string, boolean>;
 }
 
 const initialThemeMode = loadStoredThemeMode();
 const initialTenantId = loadStoredActiveTenantId();
+const initialWhiteLabel = loadStoredWhiteLabelSettings();
 
 const initialState: UiShellState = {
   route: typeof window !== 'undefined' ? routeFromHash(window.location.hash) : 'home',
@@ -498,6 +623,11 @@ const initialState: UiShellState = {
   rememberedEmail: loadStoredRememberedEmail(),
   hostsDensity: loadStoredHostsDensity(initialTenantId),
   hostsSavedViews: loadStoredHostsSavedViews(initialTenantId),
+  brandName: initialWhiteLabel.brandName,
+  brandLogoDataUri: initialWhiteLabel.brandLogoDataUri,
+  brandAccent: initialWhiteLabel.brandAccent,
+  defaultLandingPage: initialWhiteLabel.defaultLandingPage,
+  notificationDefaults: initialWhiteLabel.notificationDefaults,
 };
 
 export const uiShellSlice = createSlice({
@@ -735,6 +865,71 @@ export const uiShellSlice = createSlice({
         JSON.stringify(state.hostsSavedViews),
       );
     },
+    setWhiteLabelSettings(state, action: PayloadAction<WhiteLabelSettingsPayload>) {
+      const payload = action.payload;
+      if (typeof payload.brandName === 'string' && payload.brandName.trim()) {
+        state.brandName = payload.brandName.trim();
+      }
+      if (payload.brandLogoDataUri !== undefined) {
+        state.brandLogoDataUri = sanitizeBrandLogoDataUri(payload.brandLogoDataUri);
+      }
+      if (
+        typeof payload.brandAccent === 'string' &&
+        /^#[0-9a-fA-F]{3,8}$/.test(payload.brandAccent.trim())
+      ) {
+        state.brandAccent = payload.brandAccent.trim();
+      }
+      if (
+        typeof payload.defaultLandingPage === 'string' &&
+        payload.defaultLandingPage.trim().startsWith('/')
+      ) {
+        state.defaultLandingPage = payload.defaultLandingPage.trim();
+      }
+      if (payload.notificationDefaults && typeof payload.notificationDefaults === 'object') {
+        const nextNotifs: Record<string, boolean> = { ...state.notificationDefaults };
+        for (const [key, val] of Object.entries(payload.notificationDefaults)) {
+          if (typeof val === 'boolean') {
+            nextNotifs[key] = val;
+          }
+        }
+        state.notificationDefaults = nextNotifs;
+      }
+      if (typeof payload.language === 'string' && payload.language.trim()) {
+        state.language = payload.language.trim();
+        persistStorageItem(LANGUAGE_STORAGE_KEY, state.language);
+      }
+      if (typeof payload.timezone === 'string' && payload.timezone.trim()) {
+        state.timezone = payload.timezone.trim();
+        persistStorageItem(TIMEZONE_STORAGE_KEY, state.timezone);
+      }
+      persistStorageItem(
+        WHITE_LABEL_STORAGE_KEY,
+        JSON.stringify({
+          brandName: state.brandName,
+          brandLogoDataUri: state.brandLogoDataUri,
+          brandAccent: state.brandAccent,
+          defaultLandingPage: state.defaultLandingPage,
+          notificationDefaults: state.notificationDefaults,
+        }),
+      );
+    },
+    setTenants(state, action: PayloadAction<TenantOption[]>) {
+      const valid = action.payload.filter(
+        (t) =>
+          Boolean(t) &&
+          typeof t.id === 'string' &&
+          t.id.trim().length > 0 &&
+          typeof t.name === 'string' &&
+          t.name.trim().length > 0,
+      );
+      if (valid.length > 0) {
+        state.tenants = valid.map((t) => ({
+          id: t.id.trim(),
+          name: t.name.trim(),
+          tier: typeof t.tier === 'string' && t.tier.trim() ? t.tier.trim() : 'Enterprise',
+        }));
+      }
+    },
   },
 });
 
@@ -775,4 +970,6 @@ export const {
   setHostsDensity,
   saveHostsView,
   deleteHostsView,
+  setWhiteLabelSettings,
+  setTenants,
 } = uiShellSlice.actions;

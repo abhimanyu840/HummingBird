@@ -937,5 +937,102 @@
     "deferred": {
       "escalationNotice": "Escalation policies & on-call schedules (PagerDuty) are deferred until core alert rules and channels stabilize."
     }
+  },
+  "admin": {
+    "users": {
+      "title": "Users",
+      "description": "Manage workspace members, roles, team assignments, and active access.",
+      "inviteButton": "Invite teammate",
+      "importCsvButton": "Import CSV",
+      "resetAccess": "Reset access",
+      "deactivate": "Deactivate",
+      "activate": "Activate",
+      "lastActive": "Last active"
+    },
+    "teams": {
+      "title": "Teams",
+      "description": "Group members into operational teams for ownership and routing.",
+      "createButton": "Create team",
+      "nameLabel": "Team name",
+      "descriptionLabel": "Description"
+    },
+    "roleMatrix": {
+      "title": "Roles & permissions",
+      "description": "Plain-language summary of what each built-in role can view and change.",
+      "customRolesNote": "Custom roles are planned for a future release."
+    },
+    "signIn": {
+      "title": "Sign-in methods",
+      "description": "Configure company SSO (OIDC/SAML), directory notices, and require-SSO policy.",
+      "testSignIn": "Test sign-in",
+      "requireSso": "Require company SSO for all members",
+      "samlDisabledNote": "SAML sign-in is disabled by server configuration."
+    },
+    "apiTokens": {
+      "title": "API tokens",
+      "description": "Create scoped personal or service tokens for automation and CLI access.",
+      "createButton": "Create API token",
+      "revokeButton": "Revoke",
+      "copyOnceNotice": "Copy this token now. It will not be shown again.",
+      "lastUsed": "Last used"
+    },
+    "workspaces": {
+      "title": "Workspaces",
+      "description": "Create isolated workspaces, manage host/user quotas, and suspend or activate tenants.",
+      "createButton": "Create workspace",
+      "suspend": "Suspend",
+      "activate": "Activate"
+    },
+    "dataPrivacy": {
+      "title": "Data & Privacy",
+      "description": "Control local storage retention, PII masking rules, AI engine boundaries, and data export or deletion.",
+      "dataNeverLeaves": "Your data stays inside your own network",
+      "retentionTitle": "Data retention",
+      "piiMaskingTitle": "PII masking rules",
+      "aiSettingsTitle": "Local AI engine",
+      "exportData": "Export workspace data",
+      "deleteData": "Delete workspace data"
+    },
+    "audit": {
+      "title": "Audit Log",
+      "description": "Searchable, tamper-evident history of administrative and configuration changes.",
+      "immutableBadge": "Immutable (append-only)",
+      "exportCsv": "Export CSV",
+      "exportJson": "Export JSON",
+      "searchPlaceholder": "Filter by actor, action, or object..."
+    },
+    "settings": {
+      "title": "Workspace settings",
+      "description": "Customize workspace name, air-gapped brand logo and accent color, time zone, language, and defaults.",
+      "saveButton": "Save settings",
+      "logoAirgapNote": "Use a local asset path or embedded image data URI. External http(s) URLs are blocked."
+    },
+    "license": {
+      "title": "License & usage",
+      "description": "Check license status, host capacity, enabled features, and upload offline license files.",
+      "uploadButton": "Upload offline license",
+      "expiryWarning": "License expires soon"
+    },
+    "systemHealth": {
+      "title": "System health",
+      "description": "Inspect ingestion rate, queue lag, storage health, and collector status."
+    },
+    "diagnostics": {
+      "title": "Support diagnostics",
+      "description": "Download a redacted diagnostics bundle for offline support.",
+      "downloadButton": "Download diagnostics",
+      "redactionNotice": "All secrets, tokens, passwords, and personal data are automatically redacted."
+    },
+    "backupUpgrade": {
+      "title": "Backup & upgrade",
+      "description": "View current platform version, offline update bundles, and last backup status."
+    },
+    "duplicates": {
+      "title": "Possible duplicate servers",
+      "description": "Compare servers discovered from multiple tools side by side and confirm or reject merges.",
+      "confirmMerge": "Confirm same server",
+      "notTheSame": "Not the same",
+      "undo": "Undo"
+    }
   }
 }
