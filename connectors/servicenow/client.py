@@ -6,6 +6,7 @@ import asyncio
 import ipaddress
 import logging
 import random
+import re
 import socket
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -15,6 +16,8 @@ import httpx
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger("hummingbird.connectors.servicenow")
+
+_TABLE_NAME_RE = re.compile(r"^[a-z0-9_]{1,64}$")
 
 DEFAULT_CI_FIELDS: tuple[str, ...] = (
     "sys_id",
@@ -178,16 +181,24 @@ class ServiceNowClient:
         jitter = random.uniform(0.0, 0.25)
         return min(base_delay + jitter, self.config.max_retry_sleep_seconds)
 
-    async def _get_with_retry(
+    async def _request_with_retry(
         self,
+        method: str,
         path: str,
-        params: dict[str, str | int],
-    ) -> list[dict[str, Any]]:
+        *,
+        params: dict[str, str | int] | None = None,
+        json_body: dict[str, Any] | None = None,
+    ) -> Any:
         if self._client is None:
             raise RuntimeError("ServiceNowClient must be used as an async context manager")
 
         for attempt in range(self.config.max_retries + 1):
-            response = await self._client.get(path, params=params)
+            response = await self._client.request(
+                method,
+                path,
+                params=params,
+                json=json_body,
+            )
             if response.status_code == 429:
                 if attempt >= self.config.max_retries:
                     raise ServiceNowClientError(
@@ -195,7 +206,8 @@ class ServiceNowClient:
                     )
                 delay = self._compute_retry_delay(response, attempt)
                 logger.warning(
-                    "ServiceNow HTTP 429 on %s; retrying in %.2fs (attempt %d/%d)",
+                    "ServiceNow HTTP 429 on %s %s; retrying in %.2fs (attempt %d/%d)",
+                    method,
                     path,
                     delay,
                     attempt + 1,
@@ -207,8 +219,9 @@ class ServiceNowClient:
             if response.status_code >= 500 and attempt < self.config.max_retries:
                 delay = min(0.5 * (2**attempt), self.config.max_retry_sleep_seconds)
                 logger.warning(
-                    "ServiceNow HTTP %d on %s; retrying in %.2fs",
+                    "ServiceNow HTTP %d on %s %s; retrying in %.2fs",
                     response.status_code,
+                    method,
                     path,
                     delay,
                 )
@@ -217,14 +230,44 @@ class ServiceNowClient:
 
             response.raise_for_status()
             payload = response.json()
-            result = payload.get("result", [])
-            if not isinstance(result, list):
-                raise ServiceNowClientError(
-                    "Unexpected ServiceNow response: 'result' is not a list"
-                )
-            return [row for row in result if isinstance(row, dict)]
+            return payload.get("result")
 
         raise ServiceNowClientError("ServiceNow request failed")
+
+    async def _get_with_retry(
+        self,
+        path: str,
+        params: dict[str, str | int],
+    ) -> list[dict[str, Any]]:
+        result = await self._request_with_retry("GET", path, params=params)
+        if result is None:
+            result = []
+        if not isinstance(result, list):
+            raise ServiceNowClientError(
+                "Unexpected ServiceNow response: 'result' is not a list"
+            )
+        return [row for row in result if isinstance(row, dict)]
+
+    # [HUMAN REVIEW] Write-back method for opt-in CMDB CI creation; validates table name
+    # against strict identifier regex and reuses SSRF-guarded client + 429/5xx retry.
+    async def create_ci(
+        self,
+        payload: dict[str, Any],
+        table: str = "cmdb_ci_linux_server",
+    ) -> dict[str, Any]:
+        """Create a CMDB CI record via POST /api/now/table/{table}."""
+        if not _TABLE_NAME_RE.match(table):
+            raise ValueError(f"Invalid ServiceNow table name: {table!r}")
+        result = await self._request_with_retry(
+            "POST",
+            f"/api/now/table/{table}",
+            json_body=payload,
+        )
+        if not isinstance(result, dict):
+            raise ServiceNowClientError(
+                "Unexpected ServiceNow response: 'result' is not an object"
+            )
+        return result
 
     async def fetch_table_incremental(
         self,

@@ -373,3 +373,80 @@ def test_servicenow_sync_ssrf_and_webhook_ingest(monkeypatch: pytest.MonkeyPatch
     assert hook.status_code == 200
     assert hook.json()["result"]["sys_id"] == "ci-555"
     assert store.tx_tenants == [TENANT_A, TENANT_A]
+
+
+@pytest.mark.anyio
+async def test_servicenow_create_ci_posts_and_returns_sys_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from connectors.servicenow.client import ServiceNowClient, ServiceNowConfig
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, type=0: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        ],
+    )
+
+    attempts = 0
+    seen_requests: list[tuple[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        seen_requests.append((request.method, request.url.path))
+        if attempts == 1:
+            return httpx.Response(503, json={"error": "temporary"})
+        return httpx.Response(
+            201,
+            json={"result": {"sys_id": "snow-sys-123", "name": "web-02.prod.local"}},
+        )
+
+    async def _no_sleep(_seconds: float) -> None:
+        return None
+
+    cfg = ServiceNowConfig(
+        instance_url="https://example.service-now.com",
+        bearer_token="test-token",
+        max_retries=2,
+    )
+    async with ServiceNowClient(
+        cfg,
+        transport=httpx.MockTransport(handler),
+        sleep_fn=_no_sleep,
+    ) as snow:
+        created = await snow.create_ci(
+            {"name": "web-02.prod.local", "host_name": "web-02"},
+            table="cmdb_ci_linux_server",
+        )
+
+    assert created["sys_id"] == "snow-sys-123"
+    assert seen_requests == [
+        ("POST", "/api/now/table/cmdb_ci_linux_server"),
+        ("POST", "/api/now/table/cmdb_ci_linux_server"),
+    ]
+
+
+@pytest.mark.anyio
+async def test_servicenow_create_ci_rejects_invalid_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from connectors.servicenow.client import ServiceNowClient, ServiceNowConfig
+
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda host, port, type=0: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))
+        ],
+    )
+
+    cfg = ServiceNowConfig(instance_url="https://example.service-now.com")
+    async with ServiceNowClient(
+        cfg,
+        transport=httpx.MockTransport(lambda _req: httpx.Response(200, json={"result": {}})),
+    ) as snow:
+        for bad_table in ("", "../cmdb_ci", "cmdb_ci;drop", "CMDB_CI"):
+            with pytest.raises(ValueError, match="Invalid ServiceNow table name"):
+                await snow.create_ci({"name": "x"}, table=bad_table)
