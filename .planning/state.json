@@ -5,22 +5,32 @@
   "phases": [
     {
       "number": "16",
-      "name": "Housekeeping, Unified Test/CI & High-Risk Safety Isolation",
+      "name": "(Steps 1–2): Stabilize, Decide & Lock",
       "status": "pending"
     },
     {
       "number": "17",
-      "name": "Security Hardening & Agent Packaging / Linux Footprint",
+      "name": "(Step 4): Agent on Linux & Packaging",
       "status": "pending"
     },
     {
       "number": "18",
-      "name": "Real-World Connectors, Cluster HA Smoke & Platform Self-Monitoring",
+      "name": "(Step 3): Real Systems Early & Platform Self-Monitoring",
       "status": "pending"
     },
     {
       "number": "19",
-      "name": "500k/sec Scale Soak, Full HA/DR, AI Evaluation Harness & Platform Completeness",
+      "name": "a (Step 5a): Scale & Gateway Design",
+      "status": "pending"
+    },
+    {
+      "number": "19",
+      "name": "b (Step 5b): HA, DR, Version Matrix & PromQL",
+      "status": "pending"
+    },
+    {
+      "number": "19",
+      "name": "c (Step 6): Assurance, Pen Test & Enterprise Completeness",
       "status": "pending"
     },
     {
@@ -61,23 +71,128 @@
     {
       "number": "11",
       "name": "Problems & RCA Hub, Performance Explorer, Estate & SLA Reports",
-      "status": "in_progress"
+      "status": "pending"
     },
     {
       "number": "9",
       "name": "Babylon.js 3D Fleet & Topology Twins + Command Center & NOC Wallboard",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "20",
       "name": "Change Correlation, Approval-Gated ITSM Write-Back, SLOs & Capacity",
+      "status": "pending"
+    },
+    {
+      "number": "21",
+      "name": "(U0): Truth and Trust",
+      "status": "complete"
+    },
+    {
+      "number": "22",
+      "name": "(U1): Product Story, Navigation and Language",
+      "status": "complete"
+    },
+    {
+      "number": "23",
+      "name": "(U2): First-Run Experience and Onboarding",
+      "status": "complete"
+    },
+    {
+      "number": "24",
+      "name": "(U3): Login and Access",
+      "status": "complete"
+    },
+    {
+      "number": "25",
+      "name": "(U4): Home (replaces Command Center)",
+      "status": "complete"
+    },
+    {
+      "number": "26",
+      "name": "(U5): Servers & Devices (replaces Monitored Estate)",
+      "status": "complete"
+    },
+    {
+      "number": "27",
+      "name": "(U6): Metrics (replaces Performance)",
+      "status": "complete"
+    },
+    {
+      "number": "28",
+      "name": "(U7): Logs",
+      "status": "complete"
+    },
+    {
+      "number": "29",
+      "name": "(U8): Alert Rules (replaces Alert Policies)",
+      "status": "complete"
+    },
+    {
+      "number": "30",
+      "name": "(U9): Problems (replaces Problems & RCA)",
+      "status": "complete"
+    },
+    {
+      "number": "31",
+      "name": "(U10): Service Map (replaces Service Topology)",
+      "status": "complete"
+    },
+    {
+      "number": "32",
+      "name": "(U11): Add Data / Integrations (replaces Integrations Hub)",
+      "status": "complete"
+    },
+    {
+      "number": "33",
+      "name": "(U12): Admin (Users, Access, Data & Privacy, Audit, Settings, License)",
+      "status": "complete"
+    },
+    {
+      "number": "34",
+      "name": "(U13): Dashboards and Reports",
+      "status": "complete"
+    },
+    {
+      "number": "35",
+      "name": "(U14): Service Health, SLOs and Capacity",
+      "status": "in_progress"
+    },
+    {
+      "number": "36",
+      "name": "(U15): Help, Guidance and Support",
+      "status": "pending"
+    },
+    {
+      "number": "37",
+      "name": "(U16): Design System and Visual Polish",
+      "status": "pending"
+    },
+    {
+      "number": "38",
+      "name": "(U17): Accessibility, Internationalization, Responsive",
+      "status": "pending"
+    },
+    {
+      "number": "39",
+      "name": "(U18): Quality, Testing and Measurement",
+      "status": "pending"
+    },
+    {
+      "number": "40",
+      "name": "(U19): Pitch Kit and Demo Mode",
+      "status": "pending"
+    },
+    {
+      "number": "41",
+      "name": "(U20): SaaS-Grade Completeness",
       "status": "pending"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 11 of 1 · 100% · executing"
+    "reason": "Phase 35 of 1 · 100% · executing"
   },
-  "updated_at": "2026-12-06T02:15:47.083Z"
+  "updated_at": "2026-12-12T20:46:13.636Z"
 }

@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Validation, Hardening & Gap Closure
-current_phase: 16
-current_phase_name: "Stabilize, Decide & Lock (Step 1: STAB-01..09)"
-status: "v2.3 Step 1 (Stabilize) in progress on branch wip/stabilize-v2.3; v2.0 Phases 7, 8, 9 complete (Phases 10, 11 queued)"
-stopped_at: "Step 1 stabilization in progress"
-last_updated: "2026-12-06T16:22:00.000Z"
-last_activity: 2026-12-06
-last_activity_desc: "Split uncommitted work onto wip/stabilize-v2.3 and updated roadmap for 02-improvement.md (STAB-01..08)"
-state_head: 9900900
+current_phase: 35
+current_phase_name: Service Health, SLOs and Capacity
+status: executing
+stopped_at: Step 1 stabilization in progress
+last_updated: "2026-12-12T20:46:13.543Z"
+last_activity: 2026-12-13
+last_activity_desc: Phase 35 execution started
+state_head: 76e709eca01d6eba52c38f08cd59d989ac86825e
 progress:
   total_phases: 1
   completed_phases: 2
@@ -25,14 +25,14 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 **Core value:** Deliver accurate, deterministic-first topology correlation and root-cause analysis across hybrid agent, agentless, and CMDB/monitoring sources inside the customer's own network — starting from a sub-10 MB Rust host agent and high-throughput Go/ClickHouse ingestion pipeline.
-**Current focus:** v2.3 Step 1 — Stabilize (`STAB-01..09`) on `wip/stabilize-v2.3` (`v2.0` Phases 7–9 complete; Phases 10–11 queued)
+**Current focus:** Phase 35 (U14: Service Health, SLOs and Capacity) — COMPLETE (next: Phase 36 / U15)
 
 ## Current Position
 
-Phase: 34 (U13: Dashboards and Reports) — COMPLETE (`passed` 7/7 requirements, 8/8 plans; next: Phase 35 / U14)
-Plan: 8 of 8 complete (`34-01` through `34-08` + `34-VERIFICATION.md`)
-Status: Phase 34 (U13) shipped; ready for `/gsd-plan-phase 35` (U14: Service Health, SLOs and Capacity)
-Last activity: 2026-12-13 — Completed Phase 34 (U13) Dashboards and Reports across Postgres 00015/PDF-1.4/kiosk API, mfe-dashboards, cross-MFE saved views, and Playwright E2E
+Phase: 35 (U14: Service Health, SLOs and Capacity) — COMPLETE (`passed` 6/6 requirements, 5/5 plans; next: Phase 36 / U15)
+Plan: 5 of 5 complete (`35-01` through `35-05` + `35-VERIFICATION.md`)
+Status: Phase 35 (U14) shipped; ready for `/gsd-plan-phase 36` (U15: Help, Guidance and Support)
+Last activity: 2026-12-13 — Completed Phase 35 (U14) Service Health, SLOs and Capacity across Postgres 00016 RLS, pure-Python SLO/OLS/change math, U13 report wiring, @hummingbird/mfe-service-health (/slos), and Playwright E2E
 
 ## Performance Metrics
 
