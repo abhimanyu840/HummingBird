@@ -1,201 +1,96 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react';
 import * as stylex from '@stylexjs/stylex';
+import { Link } from 'react-router';
 import {
   Button,
   Card,
+  CardListSkeleton,
   DataTable,
   EmptyState,
   ErrorPanel,
   Input,
-  paginateArray,
   StatusPill,
+  TableRegion,
   type ColumnDef,
 } from '@hummingbird/design-system';
-import {
-  openHelpDrawer,
-  serializeApiError,
-  useAppDispatch,
-  useAppSelector,
-  useI18n,
-} from '@hummingbird/shell';
+import { serializeApiError, useAppSelector } from '@hummingbird/shell';
 import {
   exportAuditLogs,
   fetchAuditLogs,
   type AuditLogEntry,
   type AuditLogFilters,
 } from '../adminApi';
-import { setAdminError, setAuditLogs } from '../adminSlice';
 import { adminStyles } from '../admin.stylex';
 
-const DEMO_AUDIT_LOGS: AuditLogEntry[] = [
-  {
-    id: 'demo-aud-1',
-    actor_id: 'sre-lead@corp.local',
-    action: 'resolution.merge',
-    resource_type: 'server',
-    resource_id: 'prod-core-00001',
-    metadata: { confidence: 0.94, source: 'dynatrace' },
-    created_at: '2026-12-06T23:40:00Z',
-  },
-  {
-    id: 'demo-aud-2',
-    actor_id: 'sec-admin@corp.local',
-    action: 'alert_rule.update',
-    resource_type: 'alert_rule',
-    resource_id: 'rule-cpu-saturation',
-    metadata: { threshold_pct: 90 },
-    created_at: '2026-12-06T22:15:00Z',
-  },
-  {
-    id: 'demo-aud-3',
-    actor_id: 'oncall@corp.local',
-    action: 'incident.acknowledge',
-    resource_type: 'problem',
-    resource_id: 'inc-2048',
-    metadata: { severity: 'high' },
-    created_at: '2026-12-06T20:05:00Z',
-  },
-  {
-    id: 'demo-aud-4',
-    actor_id: 'sec-admin@corp.local',
-    action: 'integration.test',
-    resource_type: 'integration',
-    resource_id: 'servicenow-cmdb',
-    metadata: { status: 'ok' },
-    created_at: '2026-12-06T18:30:00Z',
-  },
-];
-
-function resolveObjectPath(resourceType: string, resourceId: string): string | null {
-  const type = resourceType.trim().toLowerCase();
-  const id = resourceId.trim();
-  if (!type) {
-    return null;
+function resolveResourceLink(
+  resourceType: string,
+  resourceId: string,
+): string | null {
+  const rt = resourceType.toLowerCase();
+  if (rt === 'host' || rt === 'server' || rt === 'entity') {
+    return resourceId ? `/servers/${encodeURIComponent(resourceId)}` : '/servers';
   }
-  if (type === 'host' || type === 'server' || type === 'entity') {
-    return id ? `/servers/${encodeURIComponent(id)}` : '/servers';
+  if (rt === 'incident' || rt === 'problem' || rt === 'rca') {
+    return resourceId ? `/problems/${encodeURIComponent(resourceId)}` : '/problems';
   }
-  if (type === 'problem' || type === 'incident') {
-    return id ? `/problems/${encodeURIComponent(id)}` : '/problems';
-  }
-  if (type === 'alert_rule' || type === 'alert-rule' || type === 'alert') {
+  if (rt === 'alert_rule' || rt === 'alert') {
     return '/alert-rules';
   }
-  if (
-    type === 'integration' ||
-    type === 'connection' ||
-    type === 'connector' ||
-    type === 'collector'
-  ) {
+  if (rt === 'integration' || rt === 'connection' || rt === 'connector') {
     return '/integrations';
   }
   return null;
 }
 
-function summarizeMetadata(metadata?: Record<string, unknown>): string {
-  if (!metadata || Object.keys(metadata).length === 0) {
-    return '—';
-  }
-  const text = JSON.stringify(metadata);
-  return text.length > 120 ? `${text.slice(0, 117)}…` : text;
-}
-
-function triggerTextDownload(filename: string, content: string, mimeType: string): void {
-  const blob = new Blob([content], { type: mimeType });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
-}
-
-function filterDemoLogs(logs: AuditLogEntry[], filters: AuditLogFilters): AuditLogEntry[] {
-  return logs.filter((entry) => {
-    if (filters.actor_id && !entry.actor_id.toLowerCase().includes(filters.actor_id.toLowerCase())) {
-      return false;
-    }
-    if (filters.action && !entry.action.toLowerCase().includes(filters.action.toLowerCase())) {
-      return false;
-    }
-    if (
-      filters.resource_type &&
-      !entry.resource_type.toLowerCase().includes(filters.resource_type.toLowerCase())
-    ) {
-      return false;
-    }
-    if (filters.since && entry.created_at < filters.since) {
-      return false;
-    }
-    if (filters.until && entry.created_at > `${filters.until}T23:59:59Z`) {
-      return false;
-    }
-    if (filters.q) {
-      const needle = filters.q.toLowerCase();
-      const hay = `${entry.actor_id} ${entry.action} ${entry.resource_type} ${entry.resource_id} ${JSON.stringify(entry.metadata ?? {})}`.toLowerCase();
-      if (!hay.includes(needle)) {
-        return false;
-      }
-    }
-    return true;
-  });
-}
-
 export function AuditLogSection() {
-  const { t } = useI18n();
-  const dispatch = useAppDispatch();
-  const token = useAppSelector((s) => s.auth.token);
-  const dataMode = useAppSelector((s) => s.uiShell.dataMode);
-  const auditLogs = useAppSelector((s) => s.admin?.auditLogs ?? []);
-
-  const [queryText, setQueryText] = useState('');
-  const [actorFilter, setActorFilter] = useState('');
-  const [actionFilter, setActionFilter] = useState('');
-  const [resourceTypeFilter, setResourceTypeFilter] = useState('');
-  const [sinceDate, setSinceDate] = useState('');
-  const [untilDate, setUntilDate] = useState('');
+  const token = useAppSelector((s) => s.auth.token) ?? '';
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [entries, setEntries] = useState<AuditLogEntry[]>([]);
   const [exporting, setExporting] = useState<'csv' | 'json' | null>(null);
-  const [localError, setLocalError] = useState<string | null>(null);
+
+  const [q, setQ] = useState('');
+  const [actorId, setActorId] = useState('');
+  const [action, setAction] = useState('');
+  const [resourceType, setResourceType] = useState('');
+  const [since, setSince] = useState('');
+  const [until, setUntil] = useState('');
 
   const buildFilters = useCallback((): AuditLogFilters => {
-    const filters: AuditLogFilters = {};
-    if (queryText.trim()) filters.q = queryText.trim();
-    if (actorFilter.trim()) filters.actor_id = actorFilter.trim();
-    if (actionFilter.trim()) filters.action = actionFilter.trim();
-    if (resourceTypeFilter.trim()) filters.resource_type = resourceTypeFilter.trim();
-    if (sinceDate) filters.since = sinceDate;
-    if (untilDate) filters.until = untilDate;
-    return filters;
-  }, [actionFilter, actorFilter, queryText, resourceTypeFilter, sinceDate, untilDate]);
+    const f: AuditLogFilters = { limit: 100 };
+    if (q.trim()) f.q = q.trim();
+    if (actorId.trim()) f.actor_id = actorId.trim();
+    if (action.trim()) f.action = action.trim();
+    if (resourceType.trim()) f.resource_type = resourceType.trim();
+    if (since.trim()) f.since = since.trim();
+    if (until.trim()) f.until = until.trim();
+    return f;
+  }, [q, actorId, action, resourceType, since, until]);
 
-  const loadAuditLogs = useCallback(
+  const loadLogs = useCallback(
     async (filters: AuditLogFilters, signal?: AbortSignal) => {
-      setLoading(true);
-      setLocalError(null);
-      if (dataMode === 'demo') {
-        dispatch(setAuditLogs(filterDemoLogs(DEMO_AUDIT_LOGS, filters)));
-        setLoading(false);
-        return;
-      }
       if (!token) {
         setLoading(false);
         return;
       }
+      setLoading(true);
+      setError(null);
       try {
-        const logs = await fetchAuditLogs(token, filters, signal);
+        const res = await fetchAuditLogs(token, filters, signal);
         if (!signal?.aborted) {
-          dispatch(setAuditLogs(logs));
+          setEntries(res);
         }
       } catch (err) {
         if (!signal?.aborted) {
-          const serialized = serializeApiError(err);
-          setLocalError(serialized.message);
-          dispatch(setAdminError(serialized));
+          setError(serializeApiError(err).message);
         }
       } finally {
         if (!signal?.aborted) {
@@ -203,111 +98,82 @@ export function AuditLogSection() {
         }
       }
     },
-    [dataMode, dispatch, token],
+    [token],
   );
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadAuditLogs({}, controller.signal);
+    void loadLogs({ limit: 100 }, controller.signal);
     return () => controller.abort();
-  }, [loadAuditLogs]);
+  }, [loadLogs]);
 
-  function handleApplyFilters(event: FormEvent) {
-    event.preventDefault();
-    void loadAuditLogs(buildFilters());
-  }
+  const handleApplyFilters = (e: FormEvent) => {
+    e.preventDefault();
+    void loadLogs(buildFilters());
+  };
 
-  function handleResetFilters() {
-    setQueryText('');
-    setActorFilter('');
-    setActionFilter('');
-    setResourceTypeFilter('');
-    setSinceDate('');
-    setUntilDate('');
-    void loadAuditLogs({});
-  }
-
-  async function handleExport(format: 'csv' | 'json') {
-    setLocalError(null);
+  const handleExport = async (format: 'csv' | 'json') => {
+    if (!token) return;
     setExporting(format);
-    const filters = buildFilters();
+    setError(null);
     try {
-      if (dataMode === 'demo' || !token) {
-        if (format === 'json') {
-          triggerTextDownload(
-            'hummingbird-audit-logs.json',
-            JSON.stringify(auditLogs, null, 2),
-            'application/json',
-          );
-        } else {
-          const header = 'created_at,actor_id,action,resource_type,resource_id,metadata';
-          const rows = auditLogs.map((row) =>
-            [
-              row.created_at,
-              row.actor_id,
-              row.action,
-              row.resource_type,
-              row.resource_id,
-              JSON.stringify(row.metadata ?? {}),
-            ]
-              .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
-              .join(','),
-          );
-          triggerTextDownload('hummingbird-audit-logs.csv', [header, ...rows].join('\n'), 'text/csv');
-        }
-        return;
-      }
-      const content = await exportAuditLogs(format, filters, token);
-      triggerTextDownload(
-        `hummingbird-audit-logs.${format}`,
-        content,
-        format === 'csv' ? 'text/csv' : 'application/json',
-      );
+      const text = await exportAuditLogs(format, buildFilters(), token);
+      const blob = new Blob([text], {
+        type: format === 'csv' ? 'text/csv;charset=utf-8' : 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `hummingbird-audit-log.${format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
     } catch (err) {
-      setLocalError(serializeApiError(err).message);
+      setError(serializeApiError(err).message);
     } finally {
       setExporting(null);
     }
-  }
+  };
 
-  const columns = useMemo<ColumnDef<AuditLogEntry>[]>(
+  const columns: ColumnDef<AuditLogEntry>[] = useMemo(
     () => [
       {
-        accessorKey: 'created_at',
+        id: 'created_at',
         header: 'Timestamp',
-        cell: ({ row }) => (
-          <span {...stylex.props(adminStyles.monoCell)}>{row.original.created_at}</span>
-        ),
+        accessorKey: 'created_at',
       },
       {
+        id: 'actor_id',
+        header: 'Actor',
         accessorKey: 'actor_id',
-        header: 'User',
-        cell: ({ row }) => <span>{row.original.actor_id}</span>,
       },
       {
-        accessorKey: 'action',
+        id: 'action',
         header: 'Action',
-        cell: ({ row }) => (
-          <span {...stylex.props(adminStyles.monoCell)}>{row.original.action}</span>
-        ),
+        accessorKey: 'action',
       },
       {
+        id: 'resource_type',
+        header: 'Resource Type',
         accessorKey: 'resource_type',
-        header: 'Object type',
-        cell: ({ row }) => <span>{row.original.resource_type}</span>,
       },
       {
+        id: 'resource_id',
+        header: 'Resource',
         accessorKey: 'resource_id',
-        header: 'Object',
         cell: ({ row }) => {
-          const targetPath = resolveObjectPath(
-            row.original.resource_type,
-            row.original.resource_id,
-          );
+          const entry = row.original;
+          const href = resolveResourceLink(entry.resource_type, entry.resource_id);
           return (
-            <span {...stylex.props(adminStyles.actions)}>
-              <span {...stylex.props(adminStyles.monoCell)}>{row.original.resource_id}</span>
-              {targetPath ? <Link to={targetPath}>View</Link> : null}
+            <span>
+              {entry.resource_id}
+              {href ? (
+                <>
+                  {' '}
+                  <Link to={href}>View</Link>
+                </>
+              ) : null}
             </span>
           );
         },
@@ -315,31 +181,28 @@ export function AuditLogSection() {
       {
         id: 'metadata',
         header: 'Details',
-        cell: ({ row }) => (
-          <span {...stylex.props(adminStyles.monoCell)}>
-            {summarizeMetadata(row.original.metadata)}
-          </span>
-        ),
+        accessorFn: (row) =>
+          row.metadata && Object.keys(row.metadata).length > 0
+            ? JSON.stringify(row.metadata)
+            : '—',
       },
     ],
     [],
   );
 
+  if (loading && entries.length === 0) {
+    return <CardListSkeleton cards={3} />;
+  }
+
   return (
     <div {...stylex.props(adminStyles.stack)}>
-      {localError ? (
-        <ErrorPanel
-          title="Audit log query failed"
-          error={{ message: localError }}
-          onRetry={() => void loadAuditLogs(buildFilters())}
-        />
-      ) : null}
+      {error && <ErrorPanel title="Audit Log Error" error={error} />}
 
       <Card>
         <div {...stylex.props(adminStyles.toolbar)}>
           <div {...stylex.props(adminStyles.titleGroup)}>
-            <h2 {...stylex.props(adminStyles.title)}>{t('admin.audit.title')}</h2>
-            <StatusPill tone="ok" label={t('admin.audit.immutableBadge')} icon="shield" />
+            <h2 {...stylex.props(adminStyles.sectionTitle)}>Audit Log</h2>
+            <StatusPill tone="ok" label="Immutable (append-only)" />
           </div>
           <div {...stylex.props(adminStyles.actions)}>
             <Button
@@ -348,7 +211,7 @@ export function AuditLogSection() {
               disabled={exporting !== null}
               onClick={() => void handleExport('csv')}
             >
-              {exporting === 'csv' ? 'Exporting…' : t('admin.audit.exportCsv')}
+              {exporting === 'csv' ? 'Exporting…' : 'Export CSV'}
             </Button>
             <Button
               type="button"
@@ -356,111 +219,100 @@ export function AuditLogSection() {
               disabled={exporting !== null}
               onClick={() => void handleExport('json')}
             >
-              {exporting === 'json' ? 'Exporting…' : t('admin.audit.exportJson')}
+              {exporting === 'json' ? 'Exporting…' : 'Export JSON'}
             </Button>
           </div>
         </div>
 
-        <p {...stylex.props(adminStyles.itemMeta)}>{t('admin.audit.description')}</p>
-
-        <form onSubmit={handleApplyFilters}>
-          <div {...stylex.props(adminStyles.filterRow)}>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>Search</span>
-              <Input
-                value={queryText}
-                onChange={(e) => setQueryText(e.target.value)}
-                placeholder={t('admin.audit.searchPlaceholder')}
-              />
+        <form onSubmit={handleApplyFilters} {...stylex.props(adminStyles.filterRow)}>
+          <div>
+            <label htmlFor="audit-q" {...stylex.props(adminStyles.fieldLabel)}>
+              Search
             </label>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>User</span>
-              <Input
-                value={actorFilter}
-                onChange={(e) => setActorFilter(e.target.value)}
-                placeholder="actor@corp.local"
-              />
-            </label>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>Action</span>
-              <Input
-                value={actionFilter}
-                onChange={(e) => setActionFilter(e.target.value)}
-                placeholder="sso.create"
-              />
-            </label>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>Object type</span>
-              <Input
-                value={resourceTypeFilter}
-                onChange={(e) => setResourceTypeFilter(e.target.value)}
-                placeholder="server, problem, alert_rule"
-              />
-            </label>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>From</span>
-              <Input
-                type="date"
-                value={sinceDate}
-                onChange={(e) => setSinceDate(e.target.value)}
-              />
-            </label>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>To</span>
-              <Input
-                type="date"
-                value={untilDate}
-                onChange={(e) => setUntilDate(e.target.value)}
-              />
-            </label>
-            <div {...stylex.props(adminStyles.actions)}>
-              <Button type="submit" variant="primary" disabled={loading}>
-                Apply filters
-              </Button>
-              <Button type="button" variant="secondary" onClick={handleResetFilters}>
-                Reset
-              </Button>
-            </div>
+            <Input
+              id="audit-q"
+              value={q}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setQ(e.target.value)}
+              placeholder="Search logs…"
+            />
           </div>
+          <div>
+            <label htmlFor="audit-actor" {...stylex.props(adminStyles.fieldLabel)}>
+              Actor
+            </label>
+            <Input
+              id="audit-actor"
+              value={actorId}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setActorId(e.target.value)}
+              placeholder="user@company.com"
+            />
+          </div>
+          <div>
+            <label htmlFor="audit-action" {...stylex.props(adminStyles.fieldLabel)}>
+              Action
+            </label>
+            <Input
+              id="audit-action"
+              value={action}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setAction(e.target.value)}
+              placeholder="update_retention"
+            />
+          </div>
+          <div>
+            <label htmlFor="audit-rtype" {...stylex.props(adminStyles.fieldLabel)}>
+              Resource Type
+            </label>
+            <Input
+              id="audit-rtype"
+              value={resourceType}
+              onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                setResourceType(e.target.value)
+              }
+              placeholder="host, alert_rule…"
+            />
+          </div>
+          <div>
+            <label htmlFor="audit-since" {...stylex.props(adminStyles.fieldLabel)}>
+              Since
+            </label>
+            <Input
+              id="audit-since"
+              type="date"
+              value={since}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setSince(e.target.value)}
+            />
+          </div>
+          <div>
+            <label htmlFor="audit-until" {...stylex.props(adminStyles.fieldLabel)}>
+              Until
+            </label>
+            <Input
+              id="audit-until"
+              type="date"
+              value={until}
+              onChange={(e: ChangeEvent<HTMLInputElement>) => setUntil(e.target.value)}
+            />
+          </div>
+          <Button type="submit" variant="primary" disabled={loading}>
+            Apply filters
+          </Button>
         </form>
-      </Card>
 
-      {!loading && auditLogs.length === 0 ? (
-        <Card>
+        {entries.length === 0 ? (
           <EmptyState
-            icon="shield"
-            title="No immutable audit log entries recorded."
-            description={t('emptyStates.admin.description')}
-            secondaryAction={
-              <Button type="button" onClick={() => dispatch(openHelpDrawer('admin'))}>
-                Learn more
-              </Button>
-            }
+            title="No audit events found"
+            description="No immutable audit log entries match the current filters."
           />
-        </Card>
-      ) : (
-        <DataTable<AuditLogEntry>
-          label="Immutable Audit Logs"
-          columns={columns}
-          queryKey={[
-            'admin-audit-logs',
-            dataMode,
-            auditLogs.length,
-            queryText,
-            actorFilter,
-            actionFilter,
-            resourceTypeFilter,
-            sinceDate,
-            untilDate,
-          ]}
-          fetchPage={(page) => Promise.resolve(paginateArray(auditLogs, page, 25))}
-          isLoading={loading}
-          height={420}
-          initialSkeletonRows={8}
-          getRowId={(entry) => entry.id}
-          emptyMessage="No immutable audit log entries recorded."
-        />
-      )}
+        ) : (
+          <TableRegion label="Audit log entries">
+            <DataTable
+              label="Audit log entries"
+              columns={columns}
+              data={entries}
+            />
+          </TableRegion>
+        )}
+      </Card>
     </div>
   );
 }
