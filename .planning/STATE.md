@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Validation, Hardening & Gap Closure
-current_phase: 35
-current_phase_name: Service Health, SLOs and Capacity
+current_phase: 36
+current_phase_name: Help, Guidance and Support
 status: executing
 stopped_at: Step 1 stabilization in progress
-last_updated: "2026-12-12T20:46:13.543Z"
+last_updated: "2026-12-12T22:45:11.087Z"
 last_activity: 2026-12-13
-last_activity_desc: Phase 35 execution started
-state_head: 76e709eca01d6eba52c38f08cd59d989ac86825e
+last_activity_desc: Phase 36 execution started
+state_head: 707a0c07dfe71e2bb0491df7e14db8cdf58f861d
 progress:
   total_phases: 1
   completed_phases: 2
@@ -25,14 +25,14 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 **Core value:** Deliver accurate, deterministic-first topology correlation and root-cause analysis across hybrid agent, agentless, and CMDB/monitoring sources inside the customer's own network — starting from a sub-10 MB Rust host agent and high-throughput Go/ClickHouse ingestion pipeline.
-**Current focus:** Phase 35 (U14: Service Health, SLOs and Capacity) — COMPLETE (next: Phase 36 / U15)
+**Current focus:** Phase 36 (U15: Help, Guidance and Support) — COMPLETE (next: Phase 37 / U16)
 
 ## Current Position
 
-Phase: 35 (U14: Service Health, SLOs and Capacity) — COMPLETE (`passed` 6/6 requirements, 5/5 plans; next: Phase 36 / U15)
-Plan: 5 of 5 complete (`35-01` through `35-05` + `35-VERIFICATION.md`)
-Status: Phase 35 (U14) shipped; ready for `/gsd-plan-phase 36` (U15: Help, Guidance and Support)
-Last activity: 2026-12-13 — Completed Phase 35 (U14) Service Health, SLOs and Capacity across Postgres 00016 RLS, pure-Python SLO/OLS/change math, U13 report wiring, @hummingbird/mfe-service-health (/slos), and Playwright E2E
+Phase: 36 (U15: Help, Guidance and Support) — COMPLETE (`passed` 8/8 requirements, 4/4 plans; next: Phase 37 / U16)
+Plan: 4 of 4 complete (`36-01` through `36-04` + `36-VERIFICATION.md`)
+Status: Phase 36 (U15) shipped; ready for `/gsd-plan-phase 37` (U16: Design System and Visual Polish)
+Last activity: 2026-12-13 — Completed Phase 36 (U15) Help, Guidance and Support across sanitized workspace-status API, offline Help Center, Changelog, Support, contextual deep-links, CommandPalette, keyboard shortcuts, and Playwright E2E
 
 ## Performance Metrics
 
