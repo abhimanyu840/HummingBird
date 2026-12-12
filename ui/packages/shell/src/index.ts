@@ -28,6 +28,34 @@ export {
   type ClassifyAuthErrorContext,
 } from './api/authApi';
 export {
+  listSavedViews,
+  createSavedViewApi,
+  patchSavedViewApi,
+  deleteSavedViewApi,
+  loadLocalSavedViews,
+  saveLocalSavedViews,
+  buildSavedViewUrl,
+  type SavedViewScope,
+  type SavedViewVisibility,
+  type SavedViewItem,
+  type CreateSavedViewInput,
+  type PatchSavedViewInput,
+  type ListSavedViewsOptions,
+} from './api/savedViewsApi';
+export {
+  savedViewsSlice,
+  fetchSavedViews,
+  createSavedView,
+  togglePinSavedView,
+  removeSavedView,
+  clearSavedViewsError,
+  selectSavedViewsByScope,
+  selectPinnedNavViews,
+  selectPinnedHomeViews,
+  type SavedViewsState,
+  type TogglePinSavedViewInput,
+} from './store/savedViewsSlice';
+export {
   authSlice,
   DEFAULT_DEV_TOKEN,
   setToken,

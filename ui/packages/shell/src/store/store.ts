@@ -1,6 +1,7 @@
 import { combineSlices, configureStore } from '@reduxjs/toolkit';
 import { useDispatch, useSelector } from 'react-redux';
 import { authSlice } from './authSlice';
+import { savedViewsSlice } from './savedViewsSlice';
 import { summarySlice } from './summarySlice';
 import { uiShellSlice } from './uiShellSlice';
 
@@ -11,6 +12,7 @@ export const rootReducer = combineSlices(
   authSlice,
   uiShellSlice,
   summarySlice,
+  savedViewsSlice,
 ).withLazyLoadedSlices<LazyLoadedSlices>();
 
 export type RootState = ReturnType<typeof rootReducer>;
