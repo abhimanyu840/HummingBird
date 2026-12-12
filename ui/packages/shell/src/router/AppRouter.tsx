@@ -19,10 +19,13 @@ const HelpPage = lazy(() =>
   import('../layout/HelpPage').then((m) => ({ default: m.HelpPage })),
 );
 const DashboardsView = lazy(() =>
-  import('../layout/ReportViews').then((m) => ({ default: m.DashboardsView })),
+  import('@hummingbird/mfe-dashboards').then((m) => ({ default: m.DashboardsView })),
 );
 const ReportsView = lazy(() =>
-  import('../layout/ReportViews').then((m) => ({ default: m.ReportsView })),
+  import('@hummingbird/mfe-dashboards').then((m) => ({ default: m.ReportsView })),
+);
+const KioskDashboardView = lazy(() =>
+  import('@hummingbird/mfe-dashboards').then((m) => ({ default: m.KioskDashboardView })),
 );
 const ServiceHealthSlosView = lazy(() =>
   import('../layout/ReportViews').then((m) => ({ default: m.ServiceHealthSlosView })),
@@ -172,6 +175,22 @@ export function AppRouter() {
         element={
           <Suspense fallback={<ViewSkeleton />}>
             <DashboardsView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/dashboards/:dashboardId"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <DashboardsView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/kiosk/dashboards/:dashboardId"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <KioskDashboardView />
           </Suspense>
         }
       />
