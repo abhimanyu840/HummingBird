@@ -17,10 +17,12 @@ import {
   fetchOverview,
   openHelpDrawer,
   resetHomeSections,
+  selectPinnedHomeViews,
   serializeApiError,
   setDataMode,
   setWallboardActive,
   toggleHomeSection,
+  togglePinSavedView,
   useAlertSummary,
   useAppDispatch,
   useAppSelector,
@@ -35,6 +37,7 @@ import { CompactFleetMap } from './components/CompactFleetMap';
 import { DataFreshnessCard } from './components/DataFreshnessCard';
 import { HealthSummaryStrip } from './components/HealthSummaryStrip';
 import { NeedsAttentionCard } from './components/NeedsAttentionCard';
+import { PinnedViewsCard } from './components/PinnedViewsCard';
 import { RecentChangesCard } from './components/RecentChangesCard';
 import { SetupChecklistCard } from './components/SetupChecklistCard';
 import { WelcomeCard } from './components/WelcomeCard';
@@ -66,6 +69,7 @@ export function OverviewView() {
   const checklistDismissed = useAppSelector((s) => s.uiShell.checklistDismissed);
   const wallboardActive = useAppSelector((s) => s.uiShell.wallboardActive);
   const homeSections = useAppSelector((s) => s.uiShell.homeSections);
+  const pinnedHomeViews = useAppSelector(selectPinnedHomeViews);
 
   const fleetSummary = useFleetSummary();
   const problemSummary = useProblemSummary();
@@ -610,6 +614,13 @@ export function OverviewView() {
           offlineHosts={offlineHosts}
           agentHosts={agentHosts}
           agentlessHosts={agentlessHosts}
+        />
+      )}
+
+      {pinnedHomeViews.length > 0 && !wallboardActive && (
+        <PinnedViewsCard
+          views={pinnedHomeViews}
+          onUnpin={(id) => void dispatch(togglePinSavedView({ id, target: 'home', value: false }))}
         />
       )}
 

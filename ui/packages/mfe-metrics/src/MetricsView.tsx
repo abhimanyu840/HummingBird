@@ -7,17 +7,24 @@ import {
   ChartSkeleton,
   ErrorPanel,
   FreshnessBadge,
+  Input,
   PageHeader,
   Select,
   TechnicalDetails,
 } from '@hummingbird/design-system';
 import {
+  apiFetch,
+  createSavedView,
+  removeSavedView,
   resolveTheme,
+  selectSavedViewsByScope,
   serializeApiError,
   setSelectedHostId,
+  togglePinSavedView,
   useAppDispatch,
   useAppSelector,
   useI18n,
+  type SavedViewItem,
 } from '@hummingbird/shell';
 import {
   buildMetricsPromql,
@@ -153,7 +160,7 @@ function fromDatetimeLocalValue(localVal: string): string {
 }
 
 function sanitizeCsvCell(raw: string): string {
-  const neutralized = /^[=+\-@]/.test(raw) ? `'${raw}` : raw;
+  const neutralized = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
   if (/[",\r\n]/.test(neutralized)) {
     return `"${neutralized.replace(/"/g, '""')}"`;
   }
@@ -253,11 +260,16 @@ export function MetricsView() {
 
   const [studioRunning, setStudioRunning] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+  const [pinnedDashboardId, setPinnedDashboardId] = useState<string | null>(null);
+  const [availableDashboards, setAvailableDashboards] = useState<Array<{ id: string; name: string }>>([]);
+  const [targetDashboardId, setTargetDashboardId] = useState<string>('');
+  const [newViewName, setNewViewName] = useState('');
+  const savedMetricsViews = useAppSelector((s) => selectSavedViewsByScope(s, 'metrics'));
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const chartApiRef = useRef<MetricChartApi | null>(null);
-  const hashHydratedRef = useRef(false);
+  const lastAppliedHashRef = useRef<string | null>(null);
 
   const navigateSafe = useCallback((to: string) => {
     if (navigateRef.current) {
@@ -267,17 +279,20 @@ export function MetricsView() {
     window.location.hash = to.startsWith('#') ? to : `#${to}`;
   }, []);
 
-  // Hydrate URL hash query params on mount with strict allowlist validation (T-27-06)
-  useEffect(() => {
-    if (hashHydratedRef.current) {
+  // Hydrate URL hash query params on mount & hashchange with strict allowlist validation (T-27-06, U13-04)
+  const hydrateFromHash = useCallback(() => {
+    if (typeof window === 'undefined') {
       return;
     }
-    hashHydratedRef.current = true;
     const rawHash = window.location.hash || '';
+    if (rawHash === lastAppliedHashRef.current) {
+      return;
+    }
     const qIdx = rawHash.indexOf('?');
     if (qIdx === -1) {
       return;
     }
+    lastAppliedHashRef.current = rawHash;
     const params = new URLSearchParams(rawHash.slice(qIdx + 1));
     const metricParam = params.get('metric')?.trim();
     if (metricParam && SAFE_METRIC_NAME_RE.test(metricParam)) {
@@ -319,6 +334,12 @@ export function MetricsView() {
       dispatch(setCustomRange({ start: startParam, end: endParam }));
     }
   }, [dispatch]);
+
+  useEffect(() => {
+    hydrateFromHash();
+    window.addEventListener('hashchange', hydrateFromHash);
+    return () => window.removeEventListener('hashchange', hydrateFromHash);
+  }, [hydrateFromHash]);
 
   const resolvedHostIdsRef = useRef<string[]>([]);
   const resolvedHostIds = useMemo(() => {
@@ -827,7 +848,69 @@ export function MetricsView() {
     navigateSafe(`/alert-rules?${params.toString()}`);
   }, [metricName, navigateSafe, thresholds]);
 
+  const handleSaveMetricsView = useCallback(() => {
+    const trimmed = newViewName.trim();
+    if (!trimmed) {
+      return;
+    }
+    void dispatch(
+      createSavedView({
+        scope: 'metrics',
+        name: trimmed,
+        filters: {
+          metric: metricName,
+          window: windowRange,
+          agg: aggregation,
+          groupBy,
+          hosts: resolvedHostIds,
+        },
+      }),
+    );
+    setNewViewName('');
+  }, [aggregation, dispatch, groupBy, metricName, newViewName, resolvedHostIds, windowRange]);
+
+  const handleApplyMetricsSavedView = useCallback(
+    (view: SavedViewItem) => {
+      const f = view.filters ?? {};
+      const m = typeof f.metric === 'string' ? f.metric.trim() : '';
+      if (m && SAFE_METRIC_NAME_RE.test(m)) {
+        dispatch(setMetricName(m));
+      }
+      const w = typeof f.window === 'string' ? f.window.trim() : '';
+      if (w && ALLOWED_WINDOWS.has(w)) {
+        dispatch(setWindowRange(w as TimeWindow));
+      }
+      const agg = typeof f.agg === 'string' ? f.agg.trim() : '';
+      if (agg && ALLOWED_AGGS.has(agg)) {
+        dispatch(setAggregation(agg as PromqlAggregation));
+      }
+      const gb = typeof f.groupBy === 'string' ? f.groupBy.trim() : '';
+      if (gb && ALLOWED_GROUP_BYS.has(gb)) {
+        dispatch(setGroupBy(gb as GroupByMode));
+      }
+      const rawHosts = f.hosts;
+      const parsedHosts = Array.isArray(rawHosts)
+        ? rawHosts
+            .map((h) => String(h).trim())
+            .filter((h) => h.length > 0 && SAFE_METRIC_NAME_RE.test(h))
+        : typeof rawHosts === 'string'
+          ? rawHosts
+              .split(',')
+              .map((h) => h.trim())
+              .filter((h) => h.length > 0 && SAFE_METRIC_NAME_RE.test(h))
+          : [];
+      if (parsedHosts.length > 0) {
+        dispatch(setTargets({ hosts: parsedHosts, groups: [], tags: [] }));
+        if (parsedHosts.length === 1) {
+          dispatch(setSelectedHostId(parsedHosts[0]));
+        }
+      }
+    },
+    [dispatch],
+  );
+
   const handleAddToDashboard = useCallback(() => {
+    const widgetTitle = activeCatalogEntry?.label ?? metricName;
     try {
       const key = 'hummingbird.pinnedCharts';
       const existingRaw = window.localStorage.getItem(key);
@@ -836,7 +919,7 @@ export function MetricsView() {
       list.push({
         id: `${metricName}-${Date.now()}`,
         metricName,
-        label: activeCatalogEntry?.label ?? metricName,
+        label: widgetTitle,
         windowRange,
         aggregation,
         groupBy,
@@ -848,7 +931,106 @@ export function MetricsView() {
     } catch {
       setActionFeedback('Could not save to dashboard');
     }
-  }, [activeCatalogEntry?.label, aggregation, groupBy, metricName, resolvedHostIds, windowRange]);
+
+    if (dataMode === 'live' && token) {
+      const widgetDef = {
+        id: `chart-${Date.now()}`,
+        type: 'chart',
+        title: widgetTitle,
+        x: 0,
+        y: 0,
+        w: 6,
+        h: 4,
+        config: {
+          metric: metricName,
+          window: windowRange,
+          aggregation,
+          groupBy,
+          hosts: resolvedHostIds,
+        },
+      };
+
+      void (async () => {
+        try {
+          const listRes = await apiFetch<{ dashboards?: Array<{ id: string; name: string }> }>(
+            '/api/v1/dashboards',
+            token,
+            { method: 'GET' },
+          );
+          const dashboards = Array.isArray(listRes?.dashboards) ? listRes.dashboards : [];
+          setAvailableDashboards(dashboards);
+          const chosen =
+            dashboards.find((d) => d.id === targetDashboardId) ??
+            dashboards.find((d) => d.name === 'Metrics pins');
+
+          if (chosen) {
+            const detailRes = await apiFetch<{
+              dashboard?: {
+                id: string;
+                name: string;
+                description?: string;
+                visibility?: string;
+                layout_json?: { widgets?: Array<{ y?: number; h?: number }> };
+              };
+            }>(`/api/v1/dashboards/${encodeURIComponent(chosen.id)}`, token, { method: 'GET' });
+            const existingWidgets = Array.isArray(detailRes?.dashboard?.layout_json?.widgets)
+              ? detailRes.dashboard.layout_json.widgets
+              : [];
+            const nextY = existingWidgets.reduce(
+              (maxY, w) => Math.max(maxY, (w.y ?? 0) + (w.h ?? 4)),
+              0,
+            );
+            await apiFetch(`/api/v1/dashboards/${encodeURIComponent(chosen.id)}`, token, {
+              method: 'PUT',
+              body: JSON.stringify({
+                name: detailRes?.dashboard?.name ?? chosen.name,
+                description: detailRes?.dashboard?.description ?? '',
+                visibility: detailRes?.dashboard?.visibility ?? 'private',
+                layout_json: {
+                  widgets: [...existingWidgets, { ...widgetDef, y: nextY }],
+                },
+              }),
+            });
+            setPinnedDashboardId(chosen.id);
+            setTargetDashboardId(chosen.id);
+            setActionFeedback(`Pinned to dashboard "${chosen.name}"`);
+          } else {
+            const created = await apiFetch<{ dashboard?: { id: string; name: string }; id?: string }>(
+              '/api/v1/dashboards',
+              token,
+              {
+                method: 'POST',
+                body: JSON.stringify({
+                  name: 'Metrics pins',
+                  description: 'Charts pinned from Metrics Explorer',
+                  visibility: 'private',
+                  layout_json: { widgets: [widgetDef] },
+                }),
+              },
+            );
+            const newId = created?.dashboard?.id ?? created?.id ?? null;
+            if (newId) {
+              setPinnedDashboardId(newId);
+              setTargetDashboardId(newId);
+              setActionFeedback('Pinned to dashboard "Metrics pins"');
+            }
+          }
+        } catch {
+          // Keep synchronous localStorage pin feedback intact on offline/404 backends
+        }
+      })();
+    }
+  }, [
+    activeCatalogEntry?.label,
+    aggregation,
+    dataMode,
+    groupBy,
+    metricName,
+    resolvedHostIds,
+    targetDashboardId,
+    token,
+    windowRange,
+  ]);
 
   const handleCopyLink = useCallback(() => {
     const params = new URLSearchParams({
@@ -1013,6 +1195,87 @@ export function MetricsView() {
           >
             Advanced query
           </Button>
+        </div>
+
+        <div data-testid="metrics-saved-views" {...stylex.props(metricsStyles.starterBar)}>
+          <div role="group" aria-label={t('savedViews.title')} {...stylex.props(metricsStyles.starterRow)}>
+            <span {...stylex.props(metricsStyles.starterLabel)}>{t('savedViews.title')}</span>
+            {savedMetricsViews.map((view) => (
+              <div key={view.id} {...stylex.props(metricsStyles.starterRow)}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => handleApplyMetricsSavedView(view)}
+                >
+                  {view.name}
+                </Button>
+                <Button
+                  type="button"
+                  variant={view.pinned_nav ? 'primary' : 'secondary'}
+                  aria-pressed={view.pinned_nav}
+                  aria-label={
+                    view.pinned_nav
+                      ? t('savedViews.unpinFromSidebar')
+                      : t('savedViews.pinToSidebar')
+                  }
+                  onClick={() =>
+                    void dispatch(
+                      togglePinSavedView({
+                        id: view.id,
+                        target: 'nav',
+                        value: !view.pinned_nav,
+                      }),
+                    )
+                  }
+                >
+                  {view.pinned_nav ? '★Nav' : '☆Nav'}
+                </Button>
+                <Button
+                  type="button"
+                  variant={view.pinned_home ? 'primary' : 'secondary'}
+                  aria-pressed={view.pinned_home}
+                  aria-label={
+                    view.pinned_home
+                      ? t('savedViews.unpinFromHome')
+                      : t('savedViews.pinToHome')
+                  }
+                  onClick={() =>
+                    void dispatch(
+                      togglePinSavedView({
+                        id: view.id,
+                        target: 'home',
+                        value: !view.pinned_home,
+                      }),
+                    )
+                  }
+                >
+                  {view.pinned_home ? '★Home' : '☆Home'}
+                </Button>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  aria-label={`${t('savedViews.delete')} ${view.name}`}
+                  onClick={() => void dispatch(removeSavedView(view.id))}
+                >
+                  ×
+                </Button>
+              </div>
+            ))}
+            <Input
+              aria-label="New metrics view name"
+              placeholder={t('savedViews.namePlaceholder')}
+              value={newViewName}
+              onChange={(e) => setNewViewName(e.target.value)}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={newViewName.trim().length === 0}
+              onClick={handleSaveMetricsView}
+            >
+              {t('savedViews.saveCurrent')}
+            </Button>
+          </div>
         </div>
 
         <div {...stylex.props(metricsStyles.toolbar)}>
@@ -1210,6 +1473,20 @@ export function MetricsView() {
             <Button type="button" variant="secondary" onClick={handleCreateAlert}>
               Create alert from this
             </Button>
+            {availableDashboards.length > 0 && (
+              <Select
+                aria-label="Target dashboard"
+                value={targetDashboardId}
+                onChange={(e) => setTargetDashboardId(e.target.value)}
+              >
+                <option value="">Metrics pins (auto)</option>
+                {availableDashboards.map((dash) => (
+                  <option key={dash.id} value={dash.id}>
+                    {dash.name}
+                  </option>
+                ))}
+              </Select>
+            )}
             <Button type="button" variant="secondary" onClick={handleAddToDashboard}>
               Add to dashboard
             </Button>
@@ -1228,6 +1505,14 @@ export function MetricsView() {
             {actionFeedback && (
               <span role="status" {...stylex.props(metricsStyles.feedbackBanner)}>
                 {actionFeedback}
+                {pinnedDashboardId ? (
+                  <>
+                    {' · '}
+                    <a href={`#/dashboards/${encodeURIComponent(pinnedDashboardId)}`}>
+                      Open dashboard
+                    </a>
+                  </>
+                ) : null}
               </span>
             )}
           </div>
