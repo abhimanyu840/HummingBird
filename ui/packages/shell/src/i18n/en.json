@@ -1160,5 +1160,27 @@
     "readOnlyBadge": "Read-only NOC display",
     "invalidTokenTitle": "Kiosk access unavailable",
     "invalidTokenDescription": "This kiosk token is invalid, expired, or has been revoked."
+  },
+  "slos": {
+    "tabs": {
+      "services": "Services",
+      "slos": "SLOs & Budgets",
+      "capacity": "Capacity Forecasts",
+      "changes": "Change Events",
+      "executive": "Executive Summary"
+    },
+    "emptyStates": {
+      "noServices": "No business services defined yet",
+      "noSlos": "No SLOs defined yet",
+      "noSloData": "No data yet",
+      "noCapacityData": "Not enough historical data",
+      "noChanges": "No change events recorded yet",
+      "noCorrelations": "No correlated problems"
+    },
+    "provenance": {
+      "capacity": "Deterministic OLS linear regression over real ClickHouse host telemetry with 95% confidence intervals.",
+      "changes": "Correlations use recorded change events matched by service, host, or workspace scope.",
+      "executive": "Computed directly from live services, SLO evaluations, and recorded incidents."
+    }
   }
 }

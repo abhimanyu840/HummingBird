@@ -28,7 +28,7 @@ const KioskDashboardView = lazy(() =>
   import('@hummingbird/mfe-dashboards').then((m) => ({ default: m.KioskDashboardView })),
 );
 const ServiceHealthSlosView = lazy(() =>
-  import('../layout/ReportViews').then((m) => ({ default: m.ServiceHealthSlosView })),
+  import('@hummingbird/mfe-service-health').then((m) => ({ default: m.ServiceHealthSlosView })),
 );
 
 const MetricsView = lazy(() =>

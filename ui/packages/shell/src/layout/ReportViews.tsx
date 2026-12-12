@@ -82,21 +82,3 @@ export function ReportsView() {
     </div>
   );
 }
-
-export function ServiceHealthSlosView() {
-  const { t } = useI18n();
-
-  return (
-    <div {...stylex.props(styles.page)}>
-      <PageHeader
-        title={t('pages.slos.title')}
-        description={t('pages.slos.description')}
-        helpLabel={t('header.helpLabel')}
-        helpTo="#/help/glossary"
-      />
-      <Card>
-        <EmptyState message="No service health targets (SLOs) are defined yet. Uptime targets, latency objectives, and remaining error budgets will appear here once configured." />
-      </Card>
-    </div>
-  );
-}
