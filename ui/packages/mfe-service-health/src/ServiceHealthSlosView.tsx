@@ -1,9 +1,12 @@
 import { useMemo } from 'react';
 import { useSearchParams } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
-import { Badge, Card, EmptyState, PageHeader } from '@hummingbird/design-system';
+import { Badge, PageHeader } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import { useI18n } from '@hummingbird/shell';
+import { CapacityTab } from './tabs/CapacityTab';
+import { ChangesTab } from './tabs/ChangesTab';
+import { ExecutiveTab } from './tabs/ExecutiveTab';
 import { ServicesTab } from './tabs/ServicesTab';
 import { SlosTab } from './tabs/SlosTab';
 
@@ -143,33 +146,9 @@ export function ServiceHealthSlosView() {
       >
         {activeTab === 'services' ? <ServicesTab /> : null}
         {activeTab === 'slos' ? <SlosTab /> : null}
-        {activeTab === 'capacity' ? (
-          <Card>
-            <EmptyState
-              icon="metrics"
-              title="Capacity Forecasts"
-              description="Disk, CPU, and memory linear capacity forecasts will appear here."
-            />
-          </Card>
-        ) : null}
-        {activeTab === 'changes' ? (
-          <Card>
-            <EmptyState
-              icon="logs"
-              title="Change Events & Incident Correlation"
-              description="Deployment and configuration change timeline will appear here."
-            />
-          </Card>
-        ) : null}
-        {activeTab === 'executive' ? (
-          <Card>
-            <EmptyState
-              icon="report"
-              title="Executive Summary"
-              description="Executive service health summary and PDF/CSV export will appear here."
-            />
-          </Card>
-        ) : null}
+        {activeTab === 'capacity' ? <CapacityTab /> : null}
+        {activeTab === 'changes' ? <ChangesTab /> : null}
+        {activeTab === 'executive' ? <ExecutiveTab /> : null}
       </div>
     </div>
   );
