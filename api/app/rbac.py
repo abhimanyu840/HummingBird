@@ -27,6 +27,10 @@ _VIEWER_PERMISSIONS: frozenset[str] = frozenset(
         "reports:read",
         "saved_views:read",
         "saved_views:write",
+        # [HUMAN REVIEW] Phase 35 (U14): read-only service health, SLOs, and change events
+        "services:read",
+        "slos:read",
+        "changes:read",
     }
 )
 
@@ -42,6 +46,10 @@ _OPERATOR_PERMISSIONS: frozenset[str] = _VIEWER_PERMISSIONS | frozenset(
         # [HUMAN REVIEW] Phase 34 (U13): dashboard authoring, kiosk tokens, and report schedules
         "dashboards:write",
         "reports:write",
+        # [HUMAN REVIEW] Phase 35 (U14): service definitions, SLOs, and change-event mutations
+        "services:write",
+        "slos:write",
+        "changes:write",
     }
 )
 
