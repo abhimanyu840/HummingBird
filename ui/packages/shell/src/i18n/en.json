@@ -1034,5 +1034,131 @@
       "notTheSame": "Not the same",
       "undo": "Undo"
     }
+  },
+  "dashboards": {
+    "title": "Dashboards",
+    "subtitle": "Build custom operational views from scratch or built-in templates.",
+    "createButton": "Create dashboard",
+    "createFromTemplate": "Create from template",
+    "templateGallery": "Templates",
+    "templates": {
+      "serverOverview": "Server overview",
+      "networkOverview": "Network overview",
+      "executiveHealth": "Executive health",
+      "nocWall": "NOC wall"
+    },
+    "widgetTypes": {
+      "chart": "Chart",
+      "table": "Table",
+      "number": "Number",
+      "healthList": "Health list",
+      "problemList": "Problem list",
+      "text": "Text"
+    },
+    "editLayout": "Edit layout",
+    "doneEditing": "Done editing",
+    "addWidget": "Add widget",
+    "saveChanges": "Save changes",
+    "timeRangeLabel": "Time range",
+    "timeRanges": {
+      "15m": "15m",
+      "1h": "1h",
+      "6h": "6h",
+      "24h": "24h",
+      "7d": "7d"
+    },
+    "variables": {
+      "host": "Host",
+      "group": "Group",
+      "allHosts": "All hosts",
+      "allGroups": "All groups"
+    },
+    "visibilityLabel": "Visibility",
+    "visibility": {
+      "private": "Private",
+      "team": "Team",
+      "workspace": "Workspace"
+    },
+    "shareLink": "Share link",
+    "shareLinkCopied": "Share link copied",
+    "duplicate": "Duplicate",
+    "delete": "Delete dashboard",
+    "versions": {
+      "title": "Version history",
+      "preview": "Preview",
+      "restore": "Restore",
+      "exitPreview": "Exit preview",
+      "current": "Current"
+    },
+    "export": {
+      "label": "Export",
+      "png": "PNG",
+      "csv": "CSV",
+      "json": "JSON",
+      "rowLimitWarning": "Export capped at {{limit}} of {{total}} rows."
+    },
+    "emptyTitle": "No dashboards yet",
+    "emptyDescription": "Create a custom dashboard from scratch or start with a built-in template."
+  },
+  "reports": {
+    "title": "Scheduled reports",
+    "subtitle": "Generate offline PDF and CSV operational summaries on a schedule or on demand.",
+    "createButton": "Create scheduled report",
+    "offlineNotice": "Generated completely offline",
+    "types": {
+      "weeklyHealth": "Weekly health",
+      "slaSlo": "SLA / SLO",
+      "topProblems": "Top problems",
+      "capacity": "Capacity"
+    },
+    "formats": {
+      "pdf": "PDF",
+      "csv": "CSV"
+    },
+    "cadences": {
+      "daily": "Daily",
+      "weekly": "Weekly",
+      "monthly": "Monthly"
+    },
+    "recipientsLabel": "Recipients",
+    "recipientsPlaceholder": "ops@example.com, noc@example.com",
+    "runNow": "Run now",
+    "runHistory": "Run history",
+    "download": "Download",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "emptyTitle": "No scheduled reports yet",
+    "emptyDescription": "Create a scheduled PDF or CSV report to capture health, capacity, and top problems offline."
+  },
+  "savedViews": {
+    "title": "Saved views",
+    "pinnedViews": "Pinned views",
+    "saveCurrent": "Save view",
+    "namePlaceholder": "Name this view...",
+    "pinToSidebar": "Pin to sidebar",
+    "unpinFromSidebar": "Unpin from sidebar",
+    "pinToHome": "Pin to Home",
+    "unpinFromHome": "Unpin from Home",
+    "delete": "Delete view",
+    "scopes": {
+      "servers": "Servers",
+      "logs": "Logs",
+      "problems": "Problems",
+      "metrics": "Metrics"
+    },
+    "emptyPinned": "No pinned views yet."
+  },
+  "kiosk": {
+    "linkTitle": "Kiosk / NOC link",
+    "generateToken": "Generate kiosk token",
+    "copyOnce": "Copy once",
+    "copyOnceNotice": "Copy this kiosk link now. The token will not be shown again.",
+    "revoke": "Revoke",
+    "revoked": "Revoked",
+    "fullscreenMode": "Fullscreen kiosk mode",
+    "exitKiosk": "Exit kiosk",
+    "readOnlyBadge": "Read-only NOC display",
+    "invalidTokenTitle": "Kiosk access unavailable",
+    "invalidTokenDescription": "This kiosk token is invalid, expired, or has been revoked."
   }
 }
