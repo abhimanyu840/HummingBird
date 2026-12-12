@@ -29,10 +29,10 @@ See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 ## Current Position
 
-Phase: 32 (U11: Add Data / Integrations) — COMPLETE (`passed` 10/10 requirements, 7/7 plans; next: Phase 33 / U12)
-Plan: 7 of 7 complete (`32-01` through `32-07` + `32-VERIFICATION.md`)
-Status: Phase 32 (U11) shipped; ready for `/gsd-plan-phase 33` (U12: Admin)
-Last activity: 2026-12-07 — Completed Phase 32 (U11) Add Data / Integrations across Postgres/Connections API, 8-tab mfe-connections UI, 5-step wizard, Custom data sources, and Playwright E2E
+Phase: 33 (U12: Admin) — COMPLETE (`passed` 13/13 requirements, 7/7 plans; next: Phase 34 / U13)
+Plan: 7 of 7 complete (`33-01` through `33-07` + `33-VERIFICATION.md`)
+Status: Phase 33 (U12) shipped; ready for `/gsd-plan-phase 34` (U13: Dashboards and Reports)
+Last activity: 2026-12-12 — Completed Phase 33 (U12) Admin across governance migration, admin/enterprise/resolution APIs, 5-section mfe-admin UI, and Playwright E2E
 
 ## Performance Metrics
 
