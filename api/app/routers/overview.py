@@ -15,6 +15,12 @@ from pydantic import BaseModel, Field
 from app.auth import AuthContext
 from app.config import Settings, get_settings
 from app.rbac import require_role
+from app.routers.admin import AdminStore, get_admin_store
+from app.services.health_probe import (
+    WorkspaceComponentHealth,
+    probe_system_health,
+    sanitize_workspace_status,
+)
 
 router = APIRouter(prefix="/api/v1", tags=["overview"])
 
@@ -388,9 +394,33 @@ def get_overview_store(
     return PostgresClickHouseOverviewStore(settings)
 
 
+class WorkspaceComponentStatus(BaseModel):
+    id: str
+    name: str
+    status: WorkspaceComponentHealth
+    detail: str
+
+
+class WorkspaceStatusResponse(BaseModel):
+    overall_status: WorkspaceComponentHealth
+    checked_at: str
+    version: str
+    components: list[WorkspaceComponentStatus] = Field(default_factory=list)
+
+
 @router.get("/overview", response_model=OverviewResponse)
 async def get_executive_overview(
     auth: AuthContext = Depends(require_role("viewer", "operator", "admin", "auditor")),  # noqa: B008
     store: OverviewStore = Depends(get_overview_store),  # noqa: B008
 ) -> OverviewResponse:
     return await store.get_overview(auth.tenant_id)
+
+
+@router.get("/workspace-status", response_model=WorkspaceStatusResponse)
+async def get_workspace_status(
+    auth: AuthContext = Depends(require_role("viewer", "operator", "auditor", "admin")),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+    admin_store: AdminStore = Depends(get_admin_store),  # noqa: B008
+) -> WorkspaceStatusResponse:
+    raw = await probe_system_health(auth.tenant_id, settings, admin_store)
+    return WorkspaceStatusResponse(**sanitize_workspace_status(raw))
