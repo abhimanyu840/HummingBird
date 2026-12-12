@@ -14,7 +14,7 @@ JWKS_PORT="${JWKS_PORT:-18089}"
 QUICK="${QUICK:-0}"
 
 COMPOSE_CMD="podman compose"
-if ! command -v podman >/dev/null 2>&1; then
+if ! command -v podman >/dev/null 2>&1 || ! podman info >/dev/null 2>&1; then
   COMPOSE_CMD="docker compose"
 fi
 

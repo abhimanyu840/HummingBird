@@ -376,7 +376,7 @@ describe('Hummingbird MFE Console', () => {
     expect(routeFromHash('#/admin')).toBe('admin');
     fireEvent.click(screen.getByRole('link', { name: 'Users & Access' }));
     expect(
-      await screen.findByText('Possible duplicate servers — Same server? Confirm / Not the same'),
+      await screen.findByText(/Users, access, entity resolution/),
     ).toBeInTheDocument();
 
     // Connections Hub MFE (#/connections -> /integrations)

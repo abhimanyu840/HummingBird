@@ -50,7 +50,10 @@ class ServiceNowClientError(RuntimeError):
 def _validate_instance_url(url: str, *, allow_private: bool) -> str:
     """Validate ServiceNow instance_url using api/app/ssrf.py or an equivalent fallback."""
     try:
-        from app.ssrf import SSRFValidationError, validate_webhook_url  # type: ignore[import-not-found]
+        from app.ssrf import (  # type: ignore[import-not-found]
+            SSRFValidationError,
+            validate_webhook_url,
+        )
     except ImportError:
         try:
             from api.app.ssrf import (  # type: ignore[import-not-found]

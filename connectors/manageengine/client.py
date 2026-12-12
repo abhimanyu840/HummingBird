@@ -27,7 +27,10 @@ class OpManagerClientError(RuntimeError):
 
 def _validate_base_url(url: str, *, allow_private: bool) -> str:
     try:
-        from app.ssrf import SSRFValidationError, validate_webhook_url  # type: ignore[import-not-found]
+        from app.ssrf import (  # type: ignore[import-not-found]
+            SSRFValidationError,
+            validate_webhook_url,
+        )
     except ImportError:
         try:
             from api.app.ssrf import (  # type: ignore[import-not-found]

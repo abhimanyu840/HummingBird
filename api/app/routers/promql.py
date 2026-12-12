@@ -12,7 +12,6 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import JSONResponse
 
 from app.auth import AuthContext
-from app.rbac import require_permission
 from app.config import Settings, get_settings
 from app.promql import (
     CompiledQuery,
@@ -26,6 +25,7 @@ from app.promql import (
     parse_matchers,
     parse_promql,
 )
+from app.rbac import require_permission
 
 router = APIRouter(prefix="/api/v1", tags=["promql"])
 
