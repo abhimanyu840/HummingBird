@@ -18,13 +18,18 @@ import {
 } from '@hummingbird/design-system';
 import {
   apiFetch,
+  createSavedView,
   openHelpDrawer,
+  removeSavedView,
   resolveTheme,
+  selectSavedViewsByScope,
   serializeApiError,
   setDataMode,
+  togglePinSavedView,
   useAppDispatch,
   useAppSelector,
   useI18n,
+  type SavedViewItem,
 } from '@hummingbird/shell';
 import {
   fetchLogsQuery,
@@ -270,6 +275,7 @@ export function LogExplorerView() {
   const error = logsState?.error ?? null;
   const lastFetchedAt = logsState?.lastFetchedAt ?? null;
   const savedSearches = logsState?.savedSearches ?? [];
+  const unifiedLogViews = useAppSelector((s) => selectSavedViewsByScope(s, 'logs'));
 
   const [selectedEntry, setSelectedEntry] = useState<LogEntry | null>(null);
   const [fallbackHosts, setFallbackHosts] = useState<string[]>([]);
@@ -521,6 +527,23 @@ export function LogExplorerView() {
     return Array.from(merged).sort();
   }, [facets.sources, sourceFilter]);
 
+  const mergedSavedSearches = useMemo(() => {
+    const unifiedNames = new Set(unifiedLogViews.map((v) => v.name.toLowerCase()));
+    const list: Array<{ id: string; name: string; unified?: SavedViewItem; legacy?: SavedLogSearch }> =
+      unifiedLogViews.map((v) => ({
+        id: v.id,
+        name: v.name,
+        unified: v,
+        legacy: savedSearches.find((ls) => ls.name.toLowerCase() === v.name.toLowerCase()),
+      }));
+    for (const ls of savedSearches) {
+      if (!unifiedNames.has(ls.name.toLowerCase())) {
+        list.push({ id: ls.id, name: ls.name, legacy: ls });
+      }
+    }
+    return list;
+  }, [unifiedLogViews, savedSearches]);
+
   const handleSaveSearchSubmit = (e: FormEvent) => {
     e.preventDefault();
     const trimmed = saveSearchName.trim();
@@ -528,6 +551,22 @@ export function LogExplorerView() {
       return;
     }
     dispatch(saveCurrentSearch({ tenantId: activeTenantId, name: trimmed }));
+    void dispatch(
+      createSavedView({
+        scope: 'logs',
+        name: trimmed,
+        filters: {
+          host: hostFilter,
+          severity: severities,
+          service: serviceFilter,
+          source: sourceFilter,
+          search,
+          window: logWindow,
+          start,
+          end,
+        },
+      }),
+    );
     setSaveSearchName('');
     setSaveFormOpen(false);
   };
@@ -539,6 +578,38 @@ export function LogExplorerView() {
     dispatch(setSourceFilter(saved.sourceFilter));
     dispatch(setLogSearch(saved.search));
     dispatch(setTimeRange({ window: saved.window, start: null, end: null }));
+  };
+
+  const handleApplyUnifiedSavedView = (view: SavedViewItem) => {
+    const f = view.filters ?? {};
+    const hostVal = typeof f.host === 'string' ? f.host : typeof f.hostFilter === 'string' ? f.hostFilter : '';
+    const rawSev = f.severity ?? f.severities;
+    const sevList: LogLevel[] = Array.isArray(rawSev)
+      ? rawSev
+          .map((s) => String(s).toUpperCase())
+          .filter((s): s is LogLevel => LOG_LEVELS.includes(s as LogLevel))
+      : typeof rawSev === 'string' && rawSev.trim().length > 0
+        ? rawSev
+            .split(',')
+            .map((s) => s.trim().toUpperCase())
+            .filter((s): s is LogLevel => LOG_LEVELS.includes(s as LogLevel))
+        : [];
+    const svcVal = typeof f.service === 'string' ? f.service : typeof f.serviceFilter === 'string' ? f.serviceFilter : '';
+    const srcVal = typeof f.source === 'string' ? f.source : typeof f.sourceFilter === 'string' ? f.sourceFilter : '';
+    const searchVal = typeof f.search === 'string' ? f.search : typeof f.q === 'string' ? f.q : '';
+    const winRaw = typeof f.window === 'string' ? f.window : '1h';
+    const winVal: LogsWindow = TIME_WINDOWS.includes(winRaw as LogsWindow)
+      ? (winRaw as LogsWindow)
+      : '1h';
+    const startVal = typeof f.start === 'string' ? f.start : null;
+    const endVal = typeof f.end === 'string' ? f.end : null;
+
+    dispatch(setHostFilter(hostVal));
+    dispatch(setSeverities(sevList));
+    dispatch(setServiceFilter(svcVal));
+    dispatch(setSourceFilter(srcVal));
+    dispatch(setLogSearch(searchVal));
+    dispatch(setTimeRange({ window: winVal, start: startVal, end: endVal }));
   };
 
   const handleExport = (format: 'csv' | 'jsonl') => {
@@ -858,21 +929,90 @@ export function LogExplorerView() {
 
           <div {...stylex.props(logsStyles.savedSearchBar)}>
             <span {...stylex.props(logsStyles.savedSearchLabel)}>{t('logs.savedSearches')}:</span>
-            {savedSearches.map((saved) => (
-              <span key={saved.id} {...stylex.props(logsStyles.savedSearchPill)}>
+            {mergedSavedSearches.map((entry) => (
+              <span key={entry.id} {...stylex.props(logsStyles.savedSearchPill)}>
                 <button
                   type="button"
-                  onClick={() => handleApplySavedSearch(saved)}
+                  onClick={() => {
+                    if (entry.unified) {
+                      handleApplyUnifiedSavedView(entry.unified);
+                    } else if (entry.legacy) {
+                      handleApplySavedSearch(entry.legacy);
+                    }
+                  }}
                   {...stylex.props(logsStyles.savedSearchBtn)}
                 >
-                  {saved.name}
+                  {entry.name}
                 </button>
+                {entry.unified ? (
+                  <>
+                    <button
+                      type="button"
+                      aria-pressed={entry.unified.pinned_nav}
+                      aria-label={
+                        entry.unified.pinned_nav
+                          ? t('savedViews.unpinFromSidebar')
+                          : t('savedViews.pinToSidebar')
+                      }
+                      title={
+                        entry.unified.pinned_nav
+                          ? t('savedViews.unpinFromSidebar')
+                          : t('savedViews.pinToSidebar')
+                      }
+                      onClick={() => {
+                        if (!entry.unified) return;
+                        void dispatch(
+                          togglePinSavedView({
+                            id: entry.unified.id,
+                            target: 'nav',
+                            value: !entry.unified.pinned_nav,
+                          }),
+                        );
+                      }}
+                      {...stylex.props(logsStyles.savedSearchBtn)}
+                    >
+                      {entry.unified.pinned_nav ? '★Nav' : '☆Nav'}
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={entry.unified.pinned_home}
+                      aria-label={
+                        entry.unified.pinned_home
+                          ? t('savedViews.unpinFromHome')
+                          : t('savedViews.pinToHome')
+                      }
+                      title={
+                        entry.unified.pinned_home
+                          ? t('savedViews.unpinFromHome')
+                          : t('savedViews.pinToHome')
+                      }
+                      onClick={() => {
+                        if (!entry.unified) return;
+                        void dispatch(
+                          togglePinSavedView({
+                            id: entry.unified.id,
+                            target: 'home',
+                            value: !entry.unified.pinned_home,
+                          }),
+                        );
+                      }}
+                      {...stylex.props(logsStyles.savedSearchBtn)}
+                    >
+                      {entry.unified.pinned_home ? '★Home' : '☆Home'}
+                    </button>
+                  </>
+                ) : null}
                 <button
                   type="button"
                   aria-label={t('logs.deleteSavedSearch')}
-                  onClick={() =>
-                    dispatch(deleteSavedSearch({ tenantId: activeTenantId, id: saved.id }))
-                  }
+                  onClick={() => {
+                    if (entry.unified) {
+                      void dispatch(removeSavedView(entry.unified.id));
+                    }
+                    if (entry.legacy) {
+                      dispatch(deleteSavedSearch({ tenantId: activeTenantId, id: entry.legacy.id }));
+                    }
+                  }}
                   {...stylex.props(logsStyles.savedSearchDeleteBtn)}
                 >
                   ×

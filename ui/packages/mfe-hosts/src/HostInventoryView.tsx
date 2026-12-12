@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
 import {
   Badge,
@@ -23,18 +23,23 @@ import {
 } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import {
+  createSavedView,
   deleteHostsView,
   navigateToHost,
   openHelpDrawer,
+  removeSavedView,
   saveHostsView,
+  selectSavedViewsByScope,
   serializeApiError,
   setDataMode,
   setHostsDensity,
+  togglePinSavedView,
   useAppDispatch,
   useAppSelector,
   useFleetSummary,
   useI18n,
   type HostsSavedView,
+  type SavedViewItem,
 } from '@hummingbird/shell';
 import {
   decommissionHost,
@@ -80,6 +85,35 @@ const DEMO_SITES = ['us-east-1', 'us-west-2', 'eu-central-1', 'dc-chicago'];
 const DEMO_ENVS = ['production', 'staging', 'shared-infra'];
 const DEMO_GROUPS = ['core-compute', 'payments-prod', 'data-tier', 'edge-ingress'];
 const DEMO_OWNERS = ['sre-core', 'platform-eng', 'payments-team', 'netops'];
+
+const ALLOWED_HOST_STATUSES: ReadonlySet<string> = new Set(['all', 'online', 'stale', 'offline']);
+const ALLOWED_HOST_TYPES: ReadonlySet<string> = new Set([
+  'all',
+  'server',
+  'network_device',
+  'database',
+  'container_host',
+]);
+const ALLOWED_GROUP_BY: ReadonlySet<string> = new Set(['none', 'tag', 'site', 'environment']);
+
+function extractServersQueryString(locationSearch: string): string {
+  if (locationSearch && locationSearch.length > 1) {
+    return locationSearch.startsWith('?') ? locationSearch.slice(1) : locationSearch;
+  }
+  if (typeof window === 'undefined') {
+    return '';
+  }
+  const hash = window.location.hash || '';
+  const qIdx = hash.indexOf('?');
+  if (qIdx < 0) {
+    return '';
+  }
+  const pathPart = hash.slice(0, qIdx);
+  if (!pathPart.includes('/servers')) {
+    return '';
+  }
+  return hash.slice(qIdx + 1);
+}
 
 const localStyles = stylex.create({
   nameCell: {
@@ -316,6 +350,7 @@ export function HostInventoryView() {
   const { t } = useI18n();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const token = useAppSelector((s) => s.auth.token);
   const userRole = useAppSelector((s) => s.auth.role);
@@ -323,6 +358,7 @@ export function HostInventoryView() {
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
   const hostsDensity = useAppSelector((s) => s.uiShell.hostsDensity);
   const hostsSavedViews = useAppSelector((s) => s.uiShell.hostsSavedViews);
+  const unifiedSavedViews = useAppSelector((s) => selectSavedViewsByScope(s, 'servers'));
 
   const hostsState = useAppSelector((s) => s.hosts);
   const hosts = hostsState?.hosts ?? [];
@@ -353,6 +389,79 @@ export function HostInventoryView() {
 
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
+  const lastAppliedQueryRef = useRef<string | null>(null);
+
+  // Hydrate Servers filter state from URL query params on mount, location.search, and hashchange (U13-04, T-34-15)
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const queryStr = extractServersQueryString(location.search);
+      if (!queryStr || queryStr === lastAppliedQueryRef.current) {
+        return;
+      }
+      lastAppliedQueryRef.current = queryStr;
+      const params = new URLSearchParams(queryStr);
+      const patch: Partial<{
+        status: 'all' | HostSummary['status'];
+        type: 'all' | HostType;
+        os: string;
+        tag: string;
+        group: string;
+        source: string;
+        hasOpenProblem: boolean;
+        outdatedAgents: boolean;
+        groupBy: HostsGroupBy;
+      }> = {};
+
+      const status = params.get('status');
+      if (status && ALLOWED_HOST_STATUSES.has(status)) {
+        patch.status = status as 'all' | HostSummary['status'];
+      }
+      const type = params.get('type');
+      if (type && ALLOWED_HOST_TYPES.has(type)) {
+        patch.type = type as 'all' | HostType;
+      }
+      const os = params.get('os');
+      if (os !== null) {
+        patch.os = os;
+      }
+      const tag = params.get('tag');
+      if (tag !== null) {
+        patch.tag = tag;
+      }
+      const group = params.get('group');
+      if (group !== null) {
+        patch.group = group;
+      }
+      const source = params.get('source');
+      if (source !== null) {
+        patch.source = source;
+      }
+      const hasOpenProblem = params.get('hasOpenProblem');
+      if (hasOpenProblem !== null) {
+        patch.hasOpenProblem = hasOpenProblem === 'true' || hasOpenProblem === '1';
+      }
+      const outdatedAgents = params.get('outdatedAgents');
+      if (outdatedAgents !== null) {
+        patch.outdatedAgents = outdatedAgents === 'true' || outdatedAgents === '1';
+      }
+      const groupBy = params.get('groupBy');
+      if (groupBy && ALLOWED_GROUP_BY.has(groupBy)) {
+        patch.groupBy = groupBy as HostsGroupBy;
+      }
+
+      if (Object.keys(patch).length > 0) {
+        dispatch(setHostsFilters(patch));
+      }
+      const searchParam = params.get('search') ?? params.get('q');
+      if (searchParam !== null) {
+        dispatch(setHostsSearch(searchParam));
+      }
+    };
+
+    syncFromUrl();
+    window.addEventListener('hashchange', syncFromUrl);
+    return () => window.removeEventListener('hashchange', syncFromUrl);
+  }, [location.search, dispatch]);
 
   const reload = useCallback(
     async (signal?: AbortSignal) => {
@@ -803,9 +912,43 @@ export function HostInventoryView() {
     [t, navigate, userRole, handleRowAction],
   );
 
+  const mergedSavedViews = useMemo(() => {
+    const unifiedNames = new Set(unifiedSavedViews.map((v) => v.name.toLowerCase()));
+    const combined: Array<{ id: string; name: string; unified?: SavedViewItem; legacy?: HostsSavedView }> =
+      unifiedSavedViews.map((v) => ({
+        id: v.id,
+        name: v.name,
+        unified: v,
+        legacy: hostsSavedViews.find((lv) => lv.name.toLowerCase() === v.name.toLowerCase()),
+      }));
+    for (const lv of hostsSavedViews) {
+      if (!unifiedNames.has(lv.name.toLowerCase())) {
+        combined.push({ id: lv.id, name: lv.name, legacy: lv });
+      }
+    }
+    return combined;
+  }, [unifiedSavedViews, hostsSavedViews]);
+
+  const selectedViewEntry = useMemo(
+    () => mergedSavedViews.find((v) => v.id === selectedViewId) ?? null,
+    [mergedSavedViews, selectedViewId],
+  );
+
   const handleSaveCurrentView = () => {
     const trimmed = newViewName.trim();
     if (!trimmed) return;
+    const filtersPayload = {
+      status: activeFilters.status,
+      type: activeFilters.type,
+      os: activeFilters.os,
+      tag: activeFilters.tag,
+      group: activeFilters.group,
+      source: activeFilters.source,
+      search,
+      hasOpenProblem: activeFilters.hasOpenProblem,
+      outdatedAgents: activeFilters.outdatedAgents,
+      groupBy: activeFilters.groupBy,
+    };
     dispatch(
       saveHostsView({
         name: trimmed,
@@ -823,12 +966,51 @@ export function HostInventoryView() {
         groupBy: activeFilters.groupBy,
       }),
     );
+    void dispatch(
+      createSavedView({
+        scope: 'servers',
+        name: trimmed,
+        filters: filtersPayload,
+      }),
+    );
     setNewViewName('');
   };
 
   const handleApplySavedView = (viewId: string) => {
     setSelectedViewId(viewId);
-    const view: HostsSavedView | undefined = hostsSavedViews.find((v) => v.id === viewId);
+    const entry = mergedSavedViews.find((v) => v.id === viewId);
+    if (!entry) return;
+    if (entry.unified) {
+      const f = entry.unified.filters ?? {};
+      const statusVal = typeof f.status === 'string' && ALLOWED_HOST_STATUSES.has(f.status)
+        ? (f.status as typeof activeFilters.status)
+        : 'all';
+      const typeVal = typeof f.type === 'string' && ALLOWED_HOST_TYPES.has(f.type)
+        ? (f.type as typeof activeFilters.type)
+        : 'all';
+      const groupByVal = typeof f.groupBy === 'string' && ALLOWED_GROUP_BY.has(f.groupBy)
+        ? (f.groupBy as HostsGroupBy)
+        : 'none';
+      dispatch(
+        setHostsFilters({
+          status: statusVal,
+          type: typeVal,
+          os: String(f.os ?? ''),
+          tag: String(f.tag ?? ''),
+          group: String(f.group ?? ''),
+          source: String(f.source ?? ''),
+          hasOpenProblem: Boolean(f.hasOpenProblem),
+          outdatedAgents: Boolean(f.outdatedAgents),
+          groupBy: groupByVal,
+        }),
+      );
+      dispatch(setHostsSearch(String(f.search ?? f.q ?? '')));
+      if (entry.legacy?.columnVisibility) {
+        setColumnVisibility(entry.legacy.columnVisibility);
+      }
+      return;
+    }
+    const view = entry.legacy;
     if (!view) return;
     dispatch(
       setHostsFilters({
@@ -889,18 +1071,67 @@ export function HostInventoryView() {
         onChange={(e) => handleApplySavedView(e.target.value)}
       >
         <option value="">{t('servers.views.savedViews')}</option>
-        {hostsSavedViews.map((v) => (
+        {mergedSavedViews.map((v) => (
           <option key={v.id} value={v.id}>
             {v.name}
           </option>
         ))}
       </Select>
+      {selectedViewEntry?.unified ? (
+        <>
+          <Button
+            type="button"
+            variant={selectedViewEntry.unified.pinned_nav ? 'primary' : 'secondary'}
+            aria-pressed={selectedViewEntry.unified.pinned_nav}
+            onClick={() => {
+              if (!selectedViewEntry.unified) return;
+              void dispatch(
+                togglePinSavedView({
+                  id: selectedViewEntry.unified.id,
+                  target: 'nav',
+                  value: !selectedViewEntry.unified.pinned_nav,
+                }),
+              );
+            }}
+          >
+            {selectedViewEntry.unified.pinned_nav
+              ? t('savedViews.unpinFromSidebar')
+              : t('savedViews.pinToSidebar')}
+          </Button>
+          <Button
+            type="button"
+            variant={selectedViewEntry.unified.pinned_home ? 'primary' : 'secondary'}
+            aria-pressed={selectedViewEntry.unified.pinned_home}
+            onClick={() => {
+              if (!selectedViewEntry.unified) return;
+              void dispatch(
+                togglePinSavedView({
+                  id: selectedViewEntry.unified.id,
+                  target: 'home',
+                  value: !selectedViewEntry.unified.pinned_home,
+                }),
+              );
+            }}
+          >
+            {selectedViewEntry.unified.pinned_home
+              ? t('savedViews.unpinFromHome')
+              : t('savedViews.pinToHome')}
+          </Button>
+        </>
+      ) : null}
       {selectedViewId ? (
         <Button
           type="button"
           variant="secondary"
           onClick={() => {
-            dispatch(deleteHostsView(selectedViewId));
+            if (selectedViewEntry?.unified) {
+              void dispatch(removeSavedView(selectedViewEntry.unified.id));
+            }
+            if (selectedViewEntry?.legacy) {
+              dispatch(deleteHostsView(selectedViewEntry.legacy.id));
+            } else {
+              dispatch(deleteHostsView(selectedViewId));
+            }
             setSelectedViewId('');
           }}
         >
