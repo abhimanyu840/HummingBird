@@ -112,6 +112,20 @@ describe('Phase 23 Onboarding, Guided Tour & In-Context Help', () => {
       'reports',
       'slos',
     ];
+    const expectedSectionByTopic: Record<HelpTopicId, string> = {
+      home: 'getting-started',
+      hosts: 'add-servers',
+      problems: 'problems',
+      alerts: 'alerts',
+      logs: 'problems',
+      topology: 'integrations',
+      connections: 'integrations',
+      admin: 'admin',
+      metrics: 'getting-started',
+      dashboards: 'getting-started',
+      reports: 'getting-started',
+      slos: 'getting-started',
+    };
     for (const topic of topics) {
       act(() => {
         store.dispatch(openHelpDrawer(topic));
@@ -120,6 +134,11 @@ describe('Phase 23 Onboarding, Guided Tour & In-Context Help', () => {
       expect(drawer).toBeInTheDocument();
       expect(drawer.querySelector('svg')).toBeInTheDocument();
       expect(container.innerHTML).not.toMatch(/https?:\/\//i);
+      const topicGuideLink = screen.getByRole('link', { name: 'Open full guide' });
+      expect(topicGuideLink).toHaveAttribute(
+        'href',
+        `#/help/guides?section=${expectedSectionByTopic[topic]}`,
+      );
     }
 
     const guideLink = screen.getByRole('link', { name: 'Open full guide' });

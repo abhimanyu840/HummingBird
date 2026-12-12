@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
@@ -99,6 +99,19 @@ beforeEach(() => {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
+      }
+      if (url.startsWith('/api/v1/workspace-status')) {
+        return new Response(
+          JSON.stringify({
+            tenant_id: 'default',
+            overall: 'healthy',
+            checked_at: '2026-12-12T00:00:00Z',
+            components: [
+              { id: 'api', name: 'Control Plane API', status: 'healthy', detail: 'OK' },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
       }
       return new Response(JSON.stringify({}), {
         status: 200,
@@ -252,7 +265,7 @@ describe('NavigationAndI18n — U1 Role-Based Nav, Workspace Switcher, Help & Ti
     expect(
       await screen.findByRole('heading', { name: 'Servers & Devices' }, { timeout: 5000 }),
     ).toBeInTheDocument();
-    expect(document.title).toBe('Servers & Devices · Hummingbird');
+    await waitFor(() => expect(document.title).toBe('Servers & Devices · Hummingbird'));
 
     const rail = screen.getByRole('complementary', { name: 'Workspace navigation rail' });
     fireEvent.click(within(rail).getByRole('link', { name: 'Help' }));
@@ -285,5 +298,67 @@ describe('NavigationAndI18n — U1 Role-Based Nav, Workspace Switcher, Help & Ti
 
     fireEvent.click(screen.getByRole('button', { name: /Show technical details/i }));
     expect(screen.getByText('Cytoscape.js engine details')).toBeInTheDocument();
+  });
+
+  it('opens KeyboardShortcutsModal on "?" unless typing inside an input, and navigates on "g" -> "s" chord (U15-04)', async () => {
+    renderWithRole('viewer', '/home');
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
+
+    const input = document.createElement('input');
+    document.body.appendChild(input);
+    input.focus();
+    fireEvent.keyDown(input, { key: '?', shiftKey: true });
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
+    document.body.removeChild(input);
+
+    fireEvent.keyDown(window, { key: '?', shiftKey: true });
+    expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog', { name: 'Keyboard shortcuts' })).not.toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'g' });
+    fireEvent.keyDown(window, { key: 's' });
+    expect(
+      await screen.findByRole('heading', { name: 'Servers & Devices' }, { timeout: 5000 }),
+    ).toBeInTheDocument();
+  });
+
+  it('opens CommandPalette via Ctrl+K with quick actions, keyboard hints, and persists recent items (U15-03)', async () => {
+    renderWithRole('operator', '/home');
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const palette = await screen.findByRole('dialog', { name: 'Command palette' });
+    expect(palette).toBeInTheDocument();
+    expect(within(palette).getByText('Create alert rule')).toBeInTheDocument();
+    expect(within(palette).getByText('Add server')).toBeInTheDocument();
+    expect(within(palette).getByText(/Esc Close/i)).toBeInTheDocument();
+
+    const searchInput = within(palette).getByRole('combobox', { name: 'Search commands' });
+    fireEvent.change(searchInput, { target: { value: 'System status' } });
+    fireEvent.click(within(palette).getByRole('option', { name: /System status/i }));
+
+    expect(await screen.findByRole('heading', { name: 'Help' })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const reopened = await screen.findByRole('dialog', { name: 'Command palette' });
+    expect(within(reopened).getByText('Recent')).toBeInTheDocument();
+    expect(
+      within(reopened).getAllByRole('option', { name: /System status/i }).length,
+    ).toBeGreaterThanOrEqual(2);
+  });
+
+  it('ensures every icon-only button in AppShell has non-empty aria-label and title (U15-08)', async () => {
+    renderWithRole('admin', '/home');
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
+
+    const buttons = screen.getAllByRole('button');
+    const iconOnlyButtons = buttons.filter((btn) => (btn.textContent ?? '').trim() === '');
+    expect(iconOnlyButtons.length).toBeGreaterThan(0);
+    for (const btn of iconOnlyButtons) {
+      expect(btn.getAttribute('aria-label')?.trim().length).toBeGreaterThan(0);
+      expect(btn.getAttribute('title')?.trim().length).toBeGreaterThan(0);
+    }
   });
 });
