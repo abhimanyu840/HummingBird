@@ -296,6 +296,38 @@ export function AppRouter() {
           </Suspense>
         }
       />
+      <Route
+        path="/help/changelog"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <HelpPage initialSection="changelog" />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/help/support"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <HelpPage initialSection="support" />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/help/status"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <HelpPage initialSection="status" />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/status"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <HelpPage initialSection="status" />
+          </Suspense>
+        }
+      />
 
       {/* Auth Route */}
       <Route

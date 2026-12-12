@@ -257,7 +257,10 @@
     "tabs": {
       "glossary": "Glossary",
       "scope": "Scope",
-      "guides": "Guides"
+      "guides": "Guides",
+      "changelog": "What's New",
+      "support": "Feedback & Support",
+      "status": "System Status"
     },
     "guides": {
       "title": "Quick-start guides",
@@ -544,6 +547,22 @@
       "admin": {
         "title": "About Administration",
         "explanation": "Administration controls user roles, workspace boundaries, data privacy rules, and audit history. Only workspace administrators can modify access or system settings."
+      },
+      "metrics": {
+        "title": "About Metrics",
+        "explanation": "Metrics lets you chart live and historical performance counters across servers and devices, compare baselines, and create alert rules directly from a query."
+      },
+      "dashboards": {
+        "title": "About Dashboards",
+        "explanation": "Dashboards combine pinned charts, KPI cards, and markdown notes into shareable views or read-only wallboards for operations teams."
+      },
+      "reports": {
+        "title": "About Reports",
+        "explanation": "Reports package scheduled availability, problem summary, and capacity snapshots for operational and executive review."
+      },
+      "slos": {
+        "title": "About Service Health (SLOs)",
+        "explanation": "Service Health tracks uptime and latency targets against remaining error budgets, capacity forecasts, and recent change correlations."
       }
     }
   },
