@@ -31,6 +31,8 @@ import {
   useAlertSummary,
   useProblemSummary,
 } from '../store/summarySlice';
+import { fetchSavedViews, selectPinnedNavViews } from '../store/savedViewsSlice';
+import { buildSavedViewUrl, type SavedViewScope } from '../api/savedViewsApi';
 import { useAppDispatch, useAppSelector } from '../store/store';
 import {
   resolveTheme,
@@ -214,6 +216,13 @@ const WALLBOARD_ROUTE_LABEL_KEYS: Record<WallboardRoute, string> = {
   '/metrics': 'nav.metrics',
 };
 
+const SAVED_VIEW_SCOPE_KEYS: Record<SavedViewScope, string> = {
+  servers: 'savedViews.scopes.servers',
+  logs: 'savedViews.scopes.logs',
+  problems: 'savedViews.scopes.problems',
+  metrics: 'savedViews.scopes.metrics',
+};
+
 const IDLE_WARNING_MS = 14 * 60 * 1000;
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000;
 const ACTIVITY_THROTTLE_MS = 30 * 1000;
@@ -232,6 +241,15 @@ function getTimezoneOptions(): string[] {
 function resolvePageTitle(pathname: string, t: (key: string) => string): string {
   if (pathname === '/help' || pathname.startsWith('/help/')) {
     return t('pages.help.title');
+  }
+  if (pathname.startsWith('/dashboards/') || pathname.startsWith('/kiosk/dashboards/')) {
+    return t('pages.dashboards.title');
+  }
+  if (pathname.startsWith('/servers/')) {
+    return t('pages.servers.title');
+  }
+  if (pathname.startsWith('/problems/')) {
+    return t('pages.problems.title');
   }
   switch (pathname) {
     case '/home':
@@ -324,6 +342,7 @@ export function AppShell() {
 
   const { openCount } = useProblemSummary();
   const { firingCount } = useAlertSummary();
+  const pinnedNavViews = useAppSelector(selectPinnedNavViews);
 
   const [queryClient] = useState(
     () =>
@@ -345,6 +364,9 @@ export function AppShell() {
   const effectiveRole = role || 'viewer';
   const isAuthStandaloneRoute =
     location.pathname === '/login' || location.pathname === '/invite';
+  const isKioskMode =
+    location.pathname.startsWith('/kiosk/dashboards/') ||
+    new URLSearchParams(location.search).get('kiosk') === '1';
   const activeTenant = useMemo(
     () => tenants.find((item) => item.id === activeTenantId) ?? tenants[0],
     [tenants, activeTenantId],
@@ -391,7 +413,7 @@ export function AppShell() {
   }, [dispatch, location.pathname]);
 
   useEffect(() => {
-    if (!token && dataMode !== 'demo') {
+    if ((isKioskMode && !token) || (!token && dataMode !== 'demo')) {
       dispatch(resetSummary());
       return;
     }
@@ -399,9 +421,22 @@ export function AppShell() {
     return () => {
       promise.abort();
     };
-  }, [dispatch, activeTenantId, dataMode, token]);
+  }, [dispatch, activeTenantId, dataMode, token, isKioskMode]);
 
   useEffect(() => {
+    if (isKioskMode && !token) {
+      return;
+    }
+    const promise = dispatch(fetchSavedViews());
+    return () => {
+      promise.abort();
+    };
+  }, [dispatch, activeTenantId, dataMode, token, isKioskMode]);
+
+  useEffect(() => {
+    if (isKioskMode) {
+      return;
+    }
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
@@ -415,7 +450,7 @@ export function AppShell() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [dispatch, commandPaletteOpen, wallboardActive]);
+  }, [dispatch, commandPaletteOpen, wallboardActive, isKioskMode]);
 
   const advanceWallboardRoute = () => {
     const idx = wallboardRoutes.indexOf(location.pathname as WallboardRoute);
@@ -424,7 +459,7 @@ export function AppShell() {
   };
 
   useEffect(() => {
-    if (!token || isAuthStandaloneRoute) {
+    if (!token || isAuthStandaloneRoute || isKioskMode) {
       return;
     }
     const onActivity = () => {
@@ -440,10 +475,10 @@ export function AppShell() {
       window.removeEventListener('pointerdown', onActivity);
       window.removeEventListener('keydown', onActivity);
     };
-  }, [dispatch, token, isAuthStandaloneRoute, idleWarningOpen]);
+  }, [dispatch, token, isAuthStandaloneRoute, isKioskMode, idleWarningOpen]);
 
   useEffect(() => {
-    if (!token || isAuthStandaloneRoute) {
+    if (!token || isAuthStandaloneRoute || isKioskMode) {
       setIdleWarningOpen(false);
       return;
     }
@@ -461,10 +496,10 @@ export function AppShell() {
       }
     }, 1000);
     return () => window.clearInterval(timerId);
-  }, [dispatch, token, isAuthStandaloneRoute, lastActivityAt, idleWarningOpen, navigate, t]);
+  }, [dispatch, token, isAuthStandaloneRoute, isKioskMode, lastActivityAt, idleWarningOpen, navigate, t]);
 
   useEffect(() => {
-    if (!wallboardActive || wallboardPaused || isAuthStandaloneRoute) {
+    if (!wallboardActive || wallboardPaused || isAuthStandaloneRoute || isKioskMode) {
       return;
     }
     const timerId = window.setInterval(() => {
@@ -479,6 +514,7 @@ export function AppShell() {
     wallboardIntervalSec,
     wallboardRoutes,
     isAuthStandaloneRoute,
+    isKioskMode,
     location.pathname,
     navigate,
   ]);
@@ -675,6 +711,49 @@ export function AppShell() {
     </nav>
   );
 
+  const renderPinnedViewsNav = (collapsed: boolean, onNavigate?: () => void) => {
+    if (collapsed || pinnedNavViews.length === 0) {
+      return null;
+    }
+    return (
+      <nav
+        aria-label={t('savedViews.pinnedViews')}
+        data-testid="pinned-views-nav"
+        {...stylex.props(shellStyles.pinnedNav)}
+      >
+        <div {...stylex.props(shellStyles.railSection)}>
+          <p {...stylex.props(shellStyles.railSectionLabel)}>
+            {t('savedViews.pinnedViews')}
+          </p>
+          {pinnedNavViews.map((view) => {
+            const targetUrl = buildSavedViewUrl(view);
+            const scopeLabel = t(SAVED_VIEW_SCOPE_KEYS[view.scope]);
+            return (
+              <NavLink
+                key={view.id}
+                to={targetUrl}
+                title={`${view.name} (${scopeLabel})`}
+                onClick={onNavigate}
+                {...({
+                  className: ({ isActive }: { isActive: boolean }) =>
+                    stylex.props(
+                      shellStyles.navItem,
+                      isActive && shellStyles.navItemActive,
+                    ).className,
+                })}
+              >
+                <span {...stylex.props(shellStyles.navItemLeft)}>
+                  <span {...stylex.props(shellStyles.navItemLabel)}>{view.name}</span>
+                </span>
+                <span {...stylex.props(shellStyles.pinnedScopeTag)}>{scopeLabel}</span>
+              </NavLink>
+            );
+          })}
+        </div>
+      </nav>
+    );
+  };
+
   return (
     <QueryClientProvider client={queryClient}>
       <div
@@ -687,7 +766,11 @@ export function AppShell() {
         <div className="hb-ambient-orb hb-ambient-orb-2" />
         <div className="hb-ambient-orb hb-ambient-orb-3" />
       </div>
-      {isAuthStandaloneRoute ? (
+      {isKioskMode ? (
+        <main data-testid="kiosk-main" {...stylex.props(shellStyles.wallboardMain)}>
+          <AppRouter />
+        </main>
+      ) : isAuthStandaloneRoute ? (
         <main {...stylex.props(shellStyles.loginMain)}>
           <AppRouter />
         </main>
@@ -792,6 +875,7 @@ export function AppShell() {
               </div>
 
               {renderNavSections(railCollapsed)}
+              {renderPinnedViewsNav(railCollapsed)}
             </div>
 
             <div {...stylex.props(shellStyles.railBottom)}>
@@ -1023,47 +1107,52 @@ export function AppShell() {
         </div>
       )}
 
-      {mobileNavOpen ? (
-        <Drawer
-          open={true}
-          onClose={() => setMobileNavOpen(false)}
-          title="Hummingbird Navigation"
-          description="Enterprise observability sections"
-          side="left"
-        >
-          {renderNavSections(false, () => setMobileNavOpen(false))}
-        </Drawer>
-      ) : null}
+      {!isKioskMode ? (
+        <>
+          {mobileNavOpen ? (
+            <Drawer
+              open={true}
+              onClose={() => setMobileNavOpen(false)}
+              title="Hummingbird Navigation"
+              description="Enterprise observability sections"
+              side="left"
+            >
+              {renderNavSections(false, () => setMobileNavOpen(false))}
+              {renderPinnedViewsNav(false, () => setMobileNavOpen(false))}
+            </Drawer>
+          ) : null}
 
-      {commandPaletteOpen ? (
-        <CommandPalette
-          open={true}
-          onClose={() => dispatch(setCommandPaletteOpen(false))}
-          items={commandItems}
-          onSelect={handleCommandSelect}
-        />
-      ) : null}
+          {commandPaletteOpen ? (
+            <CommandPalette
+              open={true}
+              onClose={() => dispatch(setCommandPaletteOpen(false))}
+              items={commandItems}
+              onSelect={handleCommandSelect}
+            />
+          ) : null}
 
-      {signInModalOpen ? (
-        <Suspense fallback={null}>
-          <SignInModal />
-        </Suspense>
-      ) : null}
+          {signInModalOpen ? (
+            <Suspense fallback={null}>
+              <SignInModal />
+            </Suspense>
+          ) : null}
 
-      {reauthRequired ? (
-        <IdleTimeoutModal open={true} mode="reauth" />
-      ) : idleWarningOpen && token && !isAuthStandaloneRoute ? (
-        <IdleTimeoutModal
-          open={true}
-          mode="idle"
-          remainingSeconds={idleRemainingSec}
-          onStaySignedIn={() => setIdleWarningOpen(false)}
-          onSignOut={() => setIdleWarningOpen(false)}
-        />
-      ) : null}
+          {reauthRequired ? (
+            <IdleTimeoutModal open={true} mode="reauth" />
+          ) : idleWarningOpen && token && !isAuthStandaloneRoute ? (
+            <IdleTimeoutModal
+              open={true}
+              mode="idle"
+              remainingSeconds={idleRemainingSec}
+              onStaySignedIn={() => setIdleWarningOpen(false)}
+              onSignOut={() => setIdleWarningOpen(false)}
+            />
+          ) : null}
 
-      <InContextHelpDrawer />
-      <GuidedTourOverlay />
+          <InContextHelpDrawer />
+          <GuidedTourOverlay />
+        </>
+      ) : null}
       </div>
     </QueryClientProvider>
   );
