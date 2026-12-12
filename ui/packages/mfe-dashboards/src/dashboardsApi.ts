@@ -1,0 +1,1489 @@
+import { ApiError, apiFetch } from '@hummingbird/shell';
+
+export type WidgetType =
+  | 'chart'
+  | 'table'
+  | 'number'
+  | 'health_list'
+  | 'problem_list'
+  | 'text';
+
+export type DashboardTimeRange = '15m' | '1h' | '6h' | '24h' | '7d';
+
+export type DashboardVisibility = 'private' | 'team' | 'workspace';
+
+export type ChartStyle = 'line' | 'area' | 'bar';
+
+export type KpiKey =
+  | 'active_hosts'
+  | 'online_hosts'
+  | 'open_incidents'
+  | 'firing_rules'
+  | 'metrics_per_sec'
+  | 'metric_latest';
+
+export interface DashboardTeamOption {
+  id: string;
+  name: string;
+}
+
+export interface DashboardVariables {
+  host?: string;
+  group?: string;
+  [key: string]: string | undefined;
+}
+
+export interface DashboardWidgetConfig {
+  metricName?: string;
+  aggregation?: 'avg' | 'max' | 'min' | 'sum';
+  chartStyle?: ChartStyle;
+  unit?: string;
+  dataSource?: 'hosts' | 'problems' | 'metrics';
+  kpiKey?: KpiKey;
+  hostTypeFilter?: string;
+  severityFilter?: string;
+  markdown?: string;
+  limit?: number;
+}
+
+export interface DashboardWidget {
+  id: string;
+  type: WidgetType;
+  title: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  config: DashboardWidgetConfig;
+}
+
+export interface DashboardRecord {
+  id: string;
+  tenant_id?: string;
+  name: string;
+  description: string;
+  visibility: DashboardVisibility;
+  team_id: string | null;
+  owner_id?: string;
+  owner_label?: string;
+  time_range: DashboardTimeRange;
+  variables: DashboardVariables;
+  widgets: DashboardWidget[];
+  current_version: number;
+  template_key?: string | null;
+  can_edit?: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DashboardTemplate {
+  key: string;
+  name: string;
+  description: string;
+  category: string;
+  time_range: DashboardTimeRange;
+  variables: DashboardVariables;
+  widgets: DashboardWidget[];
+}
+
+export interface DashboardVersion {
+  id?: string;
+  dashboard_id?: string;
+  version_number: number;
+  change_summary: string;
+  created_by?: string;
+  created_by_label: string;
+  created_at: string;
+  time_range: DashboardTimeRange;
+  variables: DashboardVariables;
+  widgets: DashboardWidget[];
+}
+
+export interface KioskTokenSummary {
+  id: string;
+  dashboard_id: string;
+  name: string;
+  token_prefix: string;
+  expires_at: string;
+  last_used_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export interface KioskTokenCreated extends KioskTokenSummary {
+  token: string;
+  kiosk_url: string;
+}
+
+export interface DashboardHostItem {
+  host_id: string;
+  hostname: string;
+  status: string;
+  host_type: string;
+  group: string;
+  os?: string;
+  cpu_pct?: number | null;
+  mem_pct?: number | null;
+  disk_pct?: number | null;
+  last_seen?: string | null;
+}
+
+export interface DashboardIncidentItem {
+  id: string;
+  title: string;
+  severity: string;
+  status: string;
+  host_id?: string | null;
+  group?: string | null;
+  service?: string | null;
+  created_at?: string | null;
+}
+
+export interface DashboardOverviewSummary {
+  active_hosts: number | null;
+  online_hosts: number | null;
+  open_incidents: number | null;
+  firing_rules: number | null;
+  metrics_per_sec: number | null;
+}
+
+export interface DashboardMetricPoint {
+  timestamp: string;
+  value: number;
+  host_id?: string;
+  group?: string;
+}
+
+export interface DashboardLiveData {
+  hosts: DashboardHostItem[];
+  incidents: DashboardIncidentItem[];
+  overview: DashboardOverviewSummary;
+  seriesByMetric: Record<string, DashboardMetricPoint[]>;
+  fetchedAt: string | null;
+  partialErrors?: string[];
+}
+
+export interface KioskSnapshotResponse {
+  dashboard: DashboardRecord;
+  live_data: DashboardLiveData;
+  fetched_at: string;
+  expires_at?: string | null;
+}
+
+export type ReportType = 'weekly_health' | 'sla_slo' | 'top_problems' | 'capacity';
+export type ReportFormat = 'pdf' | 'csv';
+export type ReportCadence = 'daily' | 'weekly' | 'monthly';
+
+export interface ScheduledReportRecord {
+  id: string;
+  name: string;
+  report_type: ReportType;
+  format: ReportFormat;
+  cadence: ReportCadence;
+  recipients: string[];
+  enabled: boolean;
+  dashboard_id?: string | null;
+  last_run_at: string | null;
+  next_run_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReportRunRecord {
+  id: string;
+  report_id: string;
+  status: 'completed' | 'failed' | 'running';
+  format: ReportFormat;
+  filename: string;
+  byte_size: number;
+  row_count?: number | null;
+  summary?: string | null;
+  created_at: string;
+  completed_at?: string | null;
+  error?: string | null;
+}
+
+export interface CreateDashboardPayload {
+  name: string;
+  description?: string;
+  visibility?: DashboardVisibility;
+  team_id?: string | null;
+  time_range?: DashboardTimeRange;
+  variables?: DashboardVariables;
+  widgets?: DashboardWidget[];
+  template_key?: string | null;
+}
+
+export interface UpdateDashboardPayload {
+  name?: string;
+  description?: string;
+  visibility?: DashboardVisibility;
+  team_id?: string | null;
+  time_range?: DashboardTimeRange;
+  variables?: DashboardVariables;
+  widgets?: DashboardWidget[];
+  change_summary?: string;
+}
+
+export interface CreateScheduledReportPayload {
+  name: string;
+  report_type: ReportType;
+  format: ReportFormat;
+  cadence: ReportCadence;
+  recipients: string[];
+  enabled?: boolean;
+  dashboard_id?: string | null;
+}
+
+export interface UpdateScheduledReportPayload {
+  name?: string;
+  report_type?: ReportType;
+  format?: ReportFormat;
+  cadence?: ReportCadence;
+  recipients?: string[];
+  enabled?: boolean;
+  dashboard_id?: string | null;
+}
+
+export interface CreateKioskTokenPayload {
+  name: string;
+  ttl_days?: number;
+}
+
+export interface DownloadedReportArtifact {
+  blob: Blob;
+  filename: string;
+  contentType: string;
+}
+
+const VALID_WIDGET_TYPES: ReadonlySet<WidgetType> = new Set([
+  'chart',
+  'table',
+  'number',
+  'health_list',
+  'problem_list',
+  'text',
+]);
+
+const VALID_TIME_RANGES: ReadonlySet<DashboardTimeRange> = new Set([
+  '15m',
+  '1h',
+  '6h',
+  '24h',
+  '7d',
+]);
+
+const VALID_VISIBILITIES: ReadonlySet<DashboardVisibility> = new Set([
+  'private',
+  'team',
+  'workspace',
+]);
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function asString(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function asNullableString(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function asFiniteNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value;
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
+
+function clampInt(value: unknown, min: number, max: number, fallback: number): number {
+  const num = asFiniteNumber(value);
+  if (num === null) {
+    return fallback;
+  }
+  return Math.max(min, Math.min(max, Math.round(num)));
+}
+
+function normalizeWidget(raw: unknown, index: number): DashboardWidget {
+  const obj = asRecord(raw);
+  const rawType = asString(obj.type, 'chart') as WidgetType;
+  const type: WidgetType = VALID_WIDGET_TYPES.has(rawType) ? rawType : 'chart';
+  const w = clampInt(obj.w, 3, 12, 6);
+  const x = clampInt(obj.x, 0, Math.max(0, 12 - w), 0);
+  const y = clampInt(obj.y, 0, 200, index * 2);
+  const h = clampInt(obj.h, 2, 6, 3);
+  const cfg = asRecord(obj.config);
+  const config: DashboardWidgetConfig = {
+    metricName: typeof cfg.metricName === 'string' ? cfg.metricName : undefined,
+    aggregation:
+      cfg.aggregation === 'avg' ||
+      cfg.aggregation === 'max' ||
+      cfg.aggregation === 'min' ||
+      cfg.aggregation === 'sum'
+        ? cfg.aggregation
+        : undefined,
+    chartStyle:
+      cfg.chartStyle === 'line' || cfg.chartStyle === 'area' || cfg.chartStyle === 'bar'
+        ? cfg.chartStyle
+        : undefined,
+    unit: typeof cfg.unit === 'string' ? cfg.unit : undefined,
+    dataSource:
+      cfg.dataSource === 'hosts' || cfg.dataSource === 'problems' || cfg.dataSource === 'metrics'
+        ? cfg.dataSource
+        : undefined,
+    kpiKey:
+      cfg.kpiKey === 'active_hosts' ||
+      cfg.kpiKey === 'online_hosts' ||
+      cfg.kpiKey === 'open_incidents' ||
+      cfg.kpiKey === 'firing_rules' ||
+      cfg.kpiKey === 'metrics_per_sec' ||
+      cfg.kpiKey === 'metric_latest'
+        ? cfg.kpiKey
+        : undefined,
+    hostTypeFilter: typeof cfg.hostTypeFilter === 'string' ? cfg.hostTypeFilter : undefined,
+    severityFilter: typeof cfg.severityFilter === 'string' ? cfg.severityFilter : undefined,
+    markdown: typeof cfg.markdown === 'string' ? cfg.markdown : undefined,
+    limit: asFiniteNumber(cfg.limit) ?? undefined,
+  };
+  return {
+    id: asString(obj.id, `widget-${index + 1}`),
+    type,
+    title: asString(obj.title, 'Untitled widget'),
+    x,
+    y,
+    w,
+    h,
+    config,
+  };
+}
+
+function normalizeVariables(raw: unknown): DashboardVariables {
+  const obj = asRecord(raw);
+  const out: DashboardVariables = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (typeof v === 'string') {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+export function normalizeDashboardRecord(raw: unknown): DashboardRecord {
+  const obj = asRecord(raw);
+  const rawVis = asString(obj.visibility, 'private') as DashboardVisibility;
+  const visibility: DashboardVisibility = VALID_VISIBILITIES.has(rawVis) ? rawVis : 'private';
+  const rawRange = asString(obj.time_range, '1h') as DashboardTimeRange;
+  const time_range: DashboardTimeRange = VALID_TIME_RANGES.has(rawRange) ? rawRange : '1h';
+  const rawWidgets = Array.isArray(obj.widgets) ? obj.widgets : [];
+  return {
+    id: asString(obj.id, ''),
+    tenant_id: typeof obj.tenant_id === 'string' ? obj.tenant_id : undefined,
+    name: asString(obj.name, 'Untitled dashboard'),
+    description: asString(obj.description, ''),
+    visibility,
+    team_id: asNullableString(obj.team_id),
+    owner_id: typeof obj.owner_id === 'string' ? obj.owner_id : undefined,
+    owner_label: typeof obj.owner_label === 'string' ? obj.owner_label : undefined,
+    time_range,
+    variables: normalizeVariables(obj.variables),
+    widgets: rawWidgets.map((w, idx) => normalizeWidget(w, idx)),
+    current_version: clampInt(obj.current_version, 1, 100000, 1),
+    template_key: asNullableString(obj.template_key),
+    can_edit: typeof obj.can_edit === 'boolean' ? obj.can_edit : true,
+    created_at: asString(obj.created_at, ''),
+    updated_at: asString(obj.updated_at, ''),
+  };
+}
+
+function normalizeTemplate(raw: unknown): DashboardTemplate {
+  const obj = asRecord(raw);
+  const rawRange = asString(obj.time_range, '1h') as DashboardTimeRange;
+  const time_range: DashboardTimeRange = VALID_TIME_RANGES.has(rawRange) ? rawRange : '1h';
+  const rawWidgets = Array.isArray(obj.widgets) ? obj.widgets : [];
+  return {
+    key: asString(obj.key, ''),
+    name: asString(obj.name, 'Template'),
+    description: asString(obj.description, ''),
+    category: asString(obj.category, 'General'),
+    time_range,
+    variables: normalizeVariables(obj.variables),
+    widgets: rawWidgets.map((w, idx) => normalizeWidget(w, idx)),
+  };
+}
+
+function normalizeVersion(raw: unknown): DashboardVersion {
+  const obj = asRecord(raw);
+  const rawRange = asString(obj.time_range, '1h') as DashboardTimeRange;
+  const time_range: DashboardTimeRange = VALID_TIME_RANGES.has(rawRange) ? rawRange : '1h';
+  const rawWidgets = Array.isArray(obj.widgets) ? obj.widgets : [];
+  return {
+    id: typeof obj.id === 'string' ? obj.id : undefined,
+    dashboard_id: typeof obj.dashboard_id === 'string' ? obj.dashboard_id : undefined,
+    version_number: clampInt(obj.version_number, 1, 100000, 1),
+    change_summary: asString(obj.change_summary, 'Updated dashboard'),
+    created_by: typeof obj.created_by === 'string' ? obj.created_by : undefined,
+    created_by_label: asString(obj.created_by_label, 'Unknown user'),
+    created_at: asString(obj.created_at, ''),
+    time_range,
+    variables: normalizeVariables(obj.variables),
+    widgets: rawWidgets.map((w, idx) => normalizeWidget(w, idx)),
+  };
+}
+
+function normalizeKioskTokenSummary(raw: unknown): KioskTokenSummary {
+  const obj = asRecord(raw);
+  return {
+    id: asString(obj.id, ''),
+    dashboard_id: asString(obj.dashboard_id, ''),
+    name: asString(obj.name, 'Kiosk display'),
+    token_prefix: asString(obj.token_prefix, 'hbk_'),
+    expires_at: asString(obj.expires_at, ''),
+    last_used_at: asNullableString(obj.last_used_at),
+    revoked_at: asNullableString(obj.revoked_at),
+    created_at: asString(obj.created_at, ''),
+  };
+}
+
+function normalizeReport(raw: unknown): ScheduledReportRecord {
+  const obj = asRecord(raw);
+  const reportType = asString(obj.report_type, 'weekly_health') as ReportType;
+  const format = obj.format === 'csv' ? 'csv' : 'pdf';
+  const cadence: ReportCadence =
+    obj.cadence === 'daily' || obj.cadence === 'monthly' ? obj.cadence : 'weekly';
+  const recipients = Array.isArray(obj.recipients)
+    ? obj.recipients.filter((r): r is string => typeof r === 'string')
+    : [];
+  return {
+    id: asString(obj.id, ''),
+    name: asString(obj.name, 'Scheduled report'),
+    report_type:
+      reportType === 'sla_slo' || reportType === 'top_problems' || reportType === 'capacity'
+        ? reportType
+        : 'weekly_health',
+    format,
+    cadence,
+    recipients,
+    enabled: typeof obj.enabled === 'boolean' ? obj.enabled : true,
+    dashboard_id: asNullableString(obj.dashboard_id),
+    last_run_at: asNullableString(obj.last_run_at),
+    next_run_at: asNullableString(obj.next_run_at),
+    created_at: asString(obj.created_at, ''),
+    updated_at: asString(obj.updated_at, ''),
+  };
+}
+
+function normalizeReportRun(raw: unknown): ReportRunRecord {
+  const obj = asRecord(raw);
+  const status =
+    obj.status === 'failed' || obj.status === 'running' ? obj.status : 'completed';
+  return {
+    id: asString(obj.id, ''),
+    report_id: asString(obj.report_id, ''),
+    status,
+    format: obj.format === 'csv' ? 'csv' : 'pdf',
+    filename: asString(obj.filename, 'report.pdf'),
+    byte_size: asFiniteNumber(obj.byte_size) ?? 0,
+    row_count: asFiniteNumber(obj.row_count),
+    summary: asNullableString(obj.summary),
+    created_at: asString(obj.created_at, ''),
+    completed_at: asNullableString(obj.completed_at),
+    error: asNullableString(obj.error),
+  };
+}
+
+function normalizeHost(raw: unknown): DashboardHostItem {
+  const obj = asRecord(raw);
+  const tags = asRecord(obj.tags);
+  const hostId = asString(obj.host_id, asString(obj.id, asString(obj.hostname, 'unknown-host')));
+  return {
+    host_id: hostId,
+    hostname: asString(obj.hostname, hostId),
+    status: asString(obj.status, 'unknown'),
+    host_type: asString(obj.host_type, asString(obj.type, 'agent')),
+    group: asString(obj.group, asString(tags.group, asString(tags.env, 'default'))),
+    os: typeof obj.os === 'string' ? obj.os : undefined,
+    cpu_pct: asFiniteNumber(obj.cpu_pct ?? obj.cpu_percent),
+    mem_pct: asFiniteNumber(obj.mem_pct ?? obj.memory_percent),
+    disk_pct: asFiniteNumber(obj.disk_pct ?? obj.disk_percent),
+    last_seen: asNullableString(obj.last_seen ?? obj.updated_at),
+  };
+}
+
+function normalizeIncident(raw: unknown): DashboardIncidentItem {
+  const obj = asRecord(raw);
+  return {
+    id: asString(obj.id, asString(obj.incident_id, '')),
+    title: asString(obj.title, asString(obj.summary, 'Active problem')),
+    severity: asString(obj.severity, 'warning'),
+    status: asString(obj.status, 'open'),
+    host_id: asNullableString(obj.host_id ?? obj.entity_id),
+    group: asNullableString(obj.group),
+    service: asNullableString(obj.service),
+    created_at: asNullableString(obj.created_at ?? obj.opened_at),
+  };
+}
+
+function normalizeLiveData(raw: unknown): DashboardLiveData {
+  const obj = asRecord(raw);
+  const hosts = Array.isArray(obj.hosts) ? obj.hosts.map(normalizeHost) : [];
+  const incidents = Array.isArray(obj.incidents) ? obj.incidents.map(normalizeIncident) : [];
+  const ov = asRecord(obj.overview);
+  const overview: DashboardOverviewSummary = {
+    active_hosts: asFiniteNumber(ov.active_hosts),
+    online_hosts: asFiniteNumber(ov.online_hosts),
+    open_incidents: asFiniteNumber(ov.open_incidents),
+    firing_rules: asFiniteNumber(ov.firing_rules),
+    metrics_per_sec: asFiniteNumber(ov.metrics_per_sec),
+  };
+  const rawSeries = asRecord(obj.seriesByMetric ?? obj.series_by_metric);
+  const seriesByMetric: Record<string, DashboardMetricPoint[]> = {};
+  for (const [metricName, points] of Object.entries(rawSeries)) {
+    if (Array.isArray(points)) {
+      seriesByMetric[metricName] = points
+        .map((p) => {
+          const item = asRecord(p);
+          const value = asFiniteNumber(item.value);
+          const timestamp = asString(item.timestamp, '');
+          if (value === null || !timestamp) {
+            return null;
+          }
+          const point: DashboardMetricPoint = {
+            timestamp,
+            value,
+            host_id: typeof item.host_id === 'string' ? item.host_id : undefined,
+            group: typeof item.group === 'string' ? item.group : undefined,
+          };
+          return point;
+        })
+        .filter((pt): pt is DashboardMetricPoint => pt !== null);
+    }
+  }
+  return {
+    hosts,
+    incidents,
+    overview,
+    seriesByMetric,
+    fetchedAt: asNullableString(obj.fetchedAt ?? obj.fetched_at),
+    partialErrors: Array.isArray(obj.partialErrors)
+      ? obj.partialErrors.filter((e): e is string => typeof e === 'string')
+      : undefined,
+  };
+}
+
+export async function listTemplates(token: string): Promise<DashboardTemplate[]> {
+  const res = await apiFetch<{ templates?: unknown[] }>('/api/v1/dashboards/templates', token);
+  return Array.isArray(res?.templates) ? res.templates.map(normalizeTemplate) : [];
+}
+
+export async function fetchDashboardTeams(token: string): Promise<DashboardTeamOption[]> {
+  const res = await apiFetch<{ teams?: unknown[] }>('/api/v1/dashboards/teams', token);
+  if (!Array.isArray(res?.teams)) {
+    return [];
+  }
+  return res.teams
+    .map((item) => {
+      const obj = asRecord(item);
+      const id = asString(obj.id, '');
+      const name = asString(obj.name, '');
+      return id && name ? { id, name } : null;
+    })
+    .filter((team): team is DashboardTeamOption => team !== null);
+}
+
+export async function listDashboards(token: string): Promise<DashboardRecord[]> {
+  const res = await apiFetch<{ dashboards?: unknown[] }>('/api/v1/dashboards', token);
+  return Array.isArray(res?.dashboards) ? res.dashboards.map(normalizeDashboardRecord) : [];
+}
+
+export async function getDashboard(token: string, dashboardId: string): Promise<DashboardRecord> {
+  const res = await apiFetch<{ dashboard?: unknown } | Record<string, unknown>>(
+    `/api/v1/dashboards/${encodeURIComponent(dashboardId)}`,
+    token,
+  );
+  const payload = asRecord(res);
+  return normalizeDashboardRecord(payload.dashboard ?? payload);
+}
+
+export async function createDashboard(
+  token: string,
+  payload: CreateDashboardPayload,
+): Promise<DashboardRecord> {
+  const res = await apiFetch<{ dashboard?: unknown } | Record<string, unknown>>(
+    '/api/v1/dashboards',
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+  const obj = asRecord(res);
+  return normalizeDashboardRecord(obj.dashboard ?? obj);
+}
+
+export async function updateDashboard(
+  token: string,
+  dashboardId: string,
+  payload: UpdateDashboardPayload,
+): Promise<DashboardRecord> {
+  const res = await apiFetch<{ dashboard?: unknown } | Record<string, unknown>>(
+    `/api/v1/dashboards/${encodeURIComponent(dashboardId)}`,
+    token,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+  );
+  const obj = asRecord(res);
+  return normalizeDashboardRecord(obj.dashboard ?? obj);
+}
+
+export async function deleteDashboard(token: string, dashboardId: string): Promise<void> {
+  await apiFetch<unknown>(`/api/v1/dashboards/${encodeURIComponent(dashboardId)}`, token, {
+    method: 'DELETE',
+  });
+}
+
+export async function duplicateDashboard(
+  token: string,
+  dashboardId: string,
+  payload: { name?: string } = {},
+): Promise<DashboardRecord> {
+  const res = await apiFetch<{ dashboard?: unknown } | Record<string, unknown>>(
+    `/api/v1/dashboards/${encodeURIComponent(dashboardId)}/duplicate`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+  const obj = asRecord(res);
+  return normalizeDashboardRecord(obj.dashboard ?? obj);
+}
+
+export async function listDashboardVersions(
+  token: string,
+  dashboardId: string,
+): Promise<DashboardVersion[]> {
+  const res = await apiFetch<{ versions?: unknown[] }>(
+    `/api/v1/dashboards/${encodeURIComponent(dashboardId)}/versions`,
+    token,
+  );
+  return Array.isArray(res?.versions) ? res.versions.map(normalizeVersion) : [];
+}
+
+export async function restoreDashboardVersion(
+  token: string,
+  dashboardId: string,
+  versionNumber: number,
+): Promise<DashboardRecord> {
+  const res = await apiFetch<{ dashboard?: unknown } | Record<string, unknown>>(
+    `/api/v1/dashboards/${encodeURIComponent(dashboardId)}/versions/${encodeURIComponent(String(versionNumber))}/restore`,
+    token,
+    {
+      method: 'POST',
+    },
+  );
+  const obj = asRecord(res);
+  return normalizeDashboardRecord(obj.dashboard ?? obj);
+}
+
+export async function listKioskTokens(
+  token: string,
+  dashboardId: string,
+): Promise<KioskTokenSummary[]> {
+  const res = await apiFetch<{ tokens?: unknown[] }>(
+    `/api/v1/dashboards/${encodeURIComponent(dashboardId)}/kiosk-tokens`,
+    token,
+  );
+  return Array.isArray(res?.tokens) ? res.tokens.map(normalizeKioskTokenSummary) : [];
+}
+
+export async function createKioskToken(
+  token: string,
+  dashboardId: string,
+  payload: CreateKioskTokenPayload,
+): Promise<KioskTokenCreated> {
+  const res = await apiFetch<Record<string, unknown>>(
+    `/api/v1/dashboards/${encodeURIComponent(dashboardId)}/kiosk-tokens`,
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+  const obj = asRecord(res);
+  const base = normalizeKioskTokenSummary(obj.token_info ?? obj);
+  return {
+    ...base,
+    token: asString(obj.token, ''),
+    kiosk_url: asString(obj.kiosk_url, ''),
+  };
+}
+
+export async function revokeKioskToken(
+  token: string,
+  dashboardId: string,
+  tokenId: string,
+): Promise<void> {
+  await apiFetch<unknown>(
+    `/api/v1/dashboards/${encodeURIComponent(dashboardId)}/kiosk-tokens/${encodeURIComponent(tokenId)}`,
+    token,
+    { method: 'DELETE' },
+  );
+}
+
+/**
+ * [HUMAN REVIEW] Authenticates kiosk read-only dashboard snapshot strictly via
+ * the `X-Kiosk-Token` HTTP header (never query string, never Bearer session).
+ */
+export async function fetchKioskDashboard(
+  dashboardId: string,
+  kioskToken: string,
+): Promise<KioskSnapshotResponse> {
+  const trimmedToken = kioskToken.trim();
+  if (!trimmedToken) {
+    throw new ApiError(401, 'Kiosk token is required.');
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(
+      `/api/v1/kiosk/dashboards/${encodeURIComponent(dashboardId)}`,
+      {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'X-Kiosk-Token': trimmedToken,
+        },
+      },
+    );
+  } catch (err) {
+    throw new ApiError(
+      0,
+      err instanceof Error ? err.message : 'Network error loading kiosk dashboard',
+      { causeClass: 'network' },
+    );
+  }
+
+  if (!response.ok) {
+    let detail = response.statusText || 'Failed to load kiosk dashboard';
+    try {
+      const errBody = (await response.json()) as { detail?: unknown; message?: unknown };
+      if (typeof errBody?.detail === 'string') {
+        detail = errBody.detail;
+      } else if (typeof errBody?.message === 'string') {
+        detail = errBody.message;
+      }
+    } catch {
+      // ignore non-JSON error bodies
+    }
+    throw new ApiError(response.status, detail, { detail });
+  }
+
+  const body = asRecord(await response.json());
+  const dashboard = normalizeDashboardRecord(body.dashboard ?? {});
+  const live_data = normalizeLiveData(body.live_data ?? body.snapshot ?? {});
+  return {
+    dashboard,
+    live_data,
+    fetched_at: asString(body.fetched_at, new Date().toISOString()),
+    expires_at: asNullableString(body.expires_at),
+  };
+}
+
+export async function listScheduledReports(token: string): Promise<ScheduledReportRecord[]> {
+  const res = await apiFetch<{ reports?: unknown[] }>('/api/v1/reports', token);
+  return Array.isArray(res?.reports) ? res.reports.map(normalizeReport) : [];
+}
+
+export async function createScheduledReport(
+  token: string,
+  payload: CreateScheduledReportPayload,
+): Promise<ScheduledReportRecord> {
+  const res = await apiFetch<{ report?: unknown } | Record<string, unknown>>(
+    '/api/v1/reports',
+    token,
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+  );
+  const obj = asRecord(res);
+  return normalizeReport(obj.report ?? obj);
+}
+
+export async function updateScheduledReport(
+  token: string,
+  reportId: string,
+  payload: UpdateScheduledReportPayload,
+): Promise<ScheduledReportRecord> {
+  const res = await apiFetch<{ report?: unknown } | Record<string, unknown>>(
+    `/api/v1/reports/${encodeURIComponent(reportId)}`,
+    token,
+    {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    },
+  );
+  const obj = asRecord(res);
+  return normalizeReport(obj.report ?? obj);
+}
+
+export async function deleteScheduledReport(token: string, reportId: string): Promise<void> {
+  await apiFetch<unknown>(`/api/v1/reports/${encodeURIComponent(reportId)}`, token, {
+    method: 'DELETE',
+  });
+}
+
+export async function triggerReportRun(token: string, reportId: string): Promise<ReportRunRecord> {
+  const res = await apiFetch<{ run?: unknown } | Record<string, unknown>>(
+    `/api/v1/reports/${encodeURIComponent(reportId)}/run`,
+    token,
+    { method: 'POST' },
+  );
+  const obj = asRecord(res);
+  return normalizeReportRun(obj.run ?? obj);
+}
+
+export async function listReportRuns(
+  token: string,
+  reportId: string,
+): Promise<ReportRunRecord[]> {
+  const res = await apiFetch<{ runs?: unknown[] }>(
+    `/api/v1/reports/${encodeURIComponent(reportId)}/runs`,
+    token,
+  );
+  return Array.isArray(res?.runs) ? res.runs.map(normalizeReportRun) : [];
+}
+
+export async function downloadReportRun(
+  token: string,
+  runId: string,
+): Promise<DownloadedReportArtifact> {
+  let response: Response;
+  try {
+    response = await fetch(
+      `/api/v1/reports/runs/${encodeURIComponent(runId)}/download`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      },
+    );
+  } catch (err) {
+    throw new ApiError(
+      0,
+      err instanceof Error ? err.message : 'Network error downloading report artifact',
+      { causeClass: 'network' },
+    );
+  }
+
+  if (!response.ok) {
+    throw new ApiError(response.status, response.statusText || 'Report download failed');
+  }
+
+  const contentType = response.headers.get('Content-Type') ?? 'application/octet-stream';
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const filenameMatch = /filename="?([^";]+)"?/i.exec(disposition);
+  const ext = contentType.includes('csv') ? 'csv' : 'pdf';
+  const filename = filenameMatch?.[1] ?? `hummingbird-report-${runId}.${ext}`;
+  const blob = await response.blob();
+  return { blob, filename, contentType };
+}
+
+function rangeSeconds(range: DashboardTimeRange): { durationSec: number; stepSec: number } {
+  switch (range) {
+    case '15m':
+      return { durationSec: 15 * 60, stepSec: 30 };
+    case '6h':
+      return { durationSec: 6 * 3600, stepSec: 300 };
+    case '24h':
+      return { durationSec: 24 * 3600, stepSec: 900 };
+    case '7d':
+      return { durationSec: 7 * 24 * 3600, stepSec: 3600 };
+    case '1h':
+    default:
+      return { durationSec: 3600, stepSec: 60 };
+  }
+}
+
+export async function fetchDashboardLiveData(
+  token: string,
+  timeRange: DashboardTimeRange,
+  variables: DashboardVariables = {},
+  metricNames: string[] = ['system.cpu.utilization', 'system.memory.utilization'],
+): Promise<DashboardLiveData> {
+  const partialErrors: string[] = [];
+  const uniqueMetrics = Array.from(
+    new Set(metricNames.filter((m) => typeof m === 'string' && m.trim().length > 0)),
+  );
+  const nowSec = Math.floor(Date.now() / 1000);
+  const { durationSec, stepSec } = rangeSeconds(timeRange);
+  const startSec = nowSec - durationSec;
+
+  const [overviewRes, hostsRes, incidentsRes] = await Promise.allSettled([
+    apiFetch<Record<string, unknown>>('/api/v1/overview', token),
+    apiFetch<{ hosts?: unknown[] } | unknown[]>('/api/v1/hosts', token),
+    apiFetch<{ incidents?: unknown[] } | unknown[]>('/api/v1/incidents', token),
+  ]);
+
+  let overview: DashboardOverviewSummary = {
+    active_hosts: null,
+    online_hosts: null,
+    open_incidents: null,
+    firing_rules: null,
+    metrics_per_sec: null,
+  };
+  if (overviewRes.status === 'fulfilled') {
+    const ov = asRecord(overviewRes.value);
+    const fleet = asRecord(ov.fleet);
+    const alerts = asRecord(ov.alerts);
+    const problems = asRecord(ov.problems);
+    overview = {
+      active_hosts: asFiniteNumber(ov.active_hosts ?? fleet.total ?? fleet.active_hosts),
+      online_hosts: asFiniteNumber(ov.online_hosts ?? fleet.online ?? fleet.healthy),
+      open_incidents: asFiniteNumber(ov.open_incidents ?? problems.open),
+      firing_rules: asFiniteNumber(ov.firing_rules ?? alerts.firing),
+      metrics_per_sec: asFiniteNumber(ov.metrics_per_sec),
+    };
+  } else {
+    partialErrors.push('Overview metrics unavailable');
+  }
+
+  let hosts: DashboardHostItem[] = [];
+  if (hostsRes.status === 'fulfilled') {
+    const raw = hostsRes.value;
+    const list = Array.isArray(raw)
+      ? raw
+      : Array.isArray(asRecord(raw).hosts)
+        ? (asRecord(raw).hosts as unknown[])
+        : [];
+    hosts = list.map(normalizeHost);
+  } else {
+    partialErrors.push('Host inventory unavailable');
+  }
+
+  let incidents: DashboardIncidentItem[] = [];
+  if (incidentsRes.status === 'fulfilled') {
+    const raw = incidentsRes.value;
+    const list = Array.isArray(raw)
+      ? raw
+      : Array.isArray(asRecord(raw).incidents)
+        ? (asRecord(raw).incidents as unknown[])
+        : [];
+    incidents = list.map(normalizeIncident);
+  } else {
+    partialErrors.push('Active problems unavailable');
+  }
+
+  const seriesByMetric: Record<string, DashboardMetricPoint[]> = {};
+  const metricResults = await Promise.allSettled(
+    uniqueMetrics.map(async (metricName) => {
+      const filters: string[] = [];
+      if (variables.host && variables.host !== 'all') {
+        filters.push(`host_id="${variables.host.replace(/"/g, '')}"`);
+      }
+      if (variables.group && variables.group !== 'all') {
+        filters.push(`group="${variables.group.replace(/"/g, '')}"`);
+      }
+      const query = filters.length > 0 ? `${metricName}{${filters.join(',')}}` : metricName;
+      const params = new URLSearchParams({
+        query,
+        start: String(startSec),
+        end: String(nowSec),
+        step: String(stepSec),
+      });
+      const res = await apiFetch<Record<string, unknown>>(
+        `/api/v1/query_range?${params.toString()}`,
+        token,
+      );
+      const data = asRecord(res.data);
+      const result = Array.isArray(data.result) ? data.result : [];
+      const points: DashboardMetricPoint[] = [];
+      for (const series of result) {
+        const sObj = asRecord(series);
+        const metricLabels = asRecord(sObj.metric);
+        const values = Array.isArray(sObj.values) ? sObj.values : [];
+        for (const pair of values) {
+          if (Array.isArray(pair) && pair.length >= 2) {
+            const tsSec = asFiniteNumber(pair[0]);
+            const val = asFiniteNumber(pair[1]);
+            if (tsSec !== null && val !== null) {
+              points.push({
+                timestamp: new Date(tsSec * 1000).toISOString(),
+                value: val,
+                host_id: typeof metricLabels.host_id === 'string' ? metricLabels.host_id : undefined,
+                group: typeof metricLabels.group === 'string' ? metricLabels.group : undefined,
+              });
+            }
+          }
+        }
+      }
+      return { metricName, points };
+    }),
+  );
+
+  for (const outcome of metricResults) {
+    if (outcome.status === 'fulfilled') {
+      seriesByMetric[outcome.value.metricName] = outcome.value.points;
+    } else {
+      partialErrors.push('Metric series query unavailable');
+    }
+  }
+
+  return {
+    hosts,
+    incidents,
+    overview,
+    seriesByMetric,
+    fetchedAt: new Date().toISOString(),
+    partialErrors: partialErrors.length > 0 ? partialErrors : undefined,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Demo-mode fixtures (used ONLY when dataMode === 'demo').
+// Never fabricates synthetic SLA percentages (e.g. 99.98%).
+// ---------------------------------------------------------------------------
+
+export const DEMO_TEAMS: DashboardTeamOption[] = [
+  { id: '00000000-0000-4000-8000-000000000101', name: 'Platform SRE' },
+  { id: '00000000-0000-4000-8000-000000000102', name: 'Network Operations' },
+  { id: '00000000-0000-4000-8000-000000000103', name: 'Database Engineering' },
+];
+
+export const DEMO_TEMPLATES: DashboardTemplate[] = [
+  {
+    key: 'server_overview',
+    name: 'Server overview',
+    description: 'CPU, memory, disk utilization, fleet inventory, and active host problems.',
+    category: 'Infrastructure',
+    time_range: '1h',
+    variables: { host: 'all', group: 'all' },
+    widgets: [
+      {
+        id: 'srv-kpi-hosts',
+        type: 'number',
+        title: 'Online servers',
+        x: 0,
+        y: 0,
+        w: 3,
+        h: 2,
+        config: { kpiKey: 'online_hosts' },
+      },
+      {
+        id: 'srv-kpi-problems',
+        type: 'number',
+        title: 'Open problems',
+        x: 3,
+        y: 0,
+        w: 3,
+        h: 2,
+        config: { kpiKey: 'open_incidents' },
+      },
+      {
+        id: 'srv-cpu-chart',
+        type: 'chart',
+        title: 'CPU utilization (%)',
+        x: 6,
+        y: 0,
+        w: 6,
+        h: 3,
+        config: {
+          metricName: 'system.cpu.utilization',
+          chartStyle: 'area',
+          unit: '%',
+          aggregation: 'avg',
+        },
+      },
+      {
+        id: 'srv-health-list',
+        type: 'health_list',
+        title: 'Server health',
+        x: 0,
+        y: 2,
+        w: 6,
+        h: 3,
+        config: { hostTypeFilter: 'agent', limit: 8 },
+      },
+      {
+        id: 'srv-table',
+        type: 'table',
+        title: 'Host utilization table',
+        x: 6,
+        y: 3,
+        w: 6,
+        h: 3,
+        config: { dataSource: 'hosts' },
+      },
+    ],
+  },
+  {
+    key: 'network_overview',
+    name: 'Network overview',
+    description: 'Interface throughput, edge device health, and network alerts.',
+    category: 'Network',
+    time_range: '1h',
+    variables: { host: 'all', group: 'network' },
+    widgets: [
+      {
+        id: 'net-throughput',
+        type: 'chart',
+        title: 'Network throughput (Mbps)',
+        x: 0,
+        y: 0,
+        w: 8,
+        h: 3,
+        config: {
+          metricName: 'system.network.io',
+          chartStyle: 'line',
+          unit: 'Mbps',
+          aggregation: 'avg',
+        },
+      },
+      {
+        id: 'net-devices',
+        type: 'health_list',
+        title: 'Network devices',
+        x: 8,
+        y: 0,
+        w: 4,
+        h: 3,
+        config: { hostTypeFilter: 'snmp', limit: 8 },
+      },
+      {
+        id: 'net-problems',
+        type: 'problem_list',
+        title: 'Network problems',
+        x: 0,
+        y: 3,
+        w: 6,
+        h: 3,
+        config: { limit: 6 },
+      },
+      {
+        id: 'net-notes',
+        type: 'text',
+        title: 'Runbook notes',
+        x: 6,
+        y: 3,
+        w: 6,
+        h: 3,
+        config: {
+          markdown:
+            '## Edge Operations\n- Verify SNMP collector reachability before escalating.\n- Inspect live topology at [Topology](#/topology).',
+        },
+      },
+    ],
+  },
+  {
+    key: 'executive_health',
+    name: 'Executive health',
+    description: 'High-level fleet availability, active problem count, and honest status notes.',
+    category: 'Leadership',
+    time_range: '24h',
+    variables: { host: 'all', group: 'all' },
+    widgets: [
+      {
+        id: 'exec-active',
+        type: 'number',
+        title: 'Monitored assets',
+        x: 0,
+        y: 0,
+        w: 4,
+        h: 2,
+        config: { kpiKey: 'active_hosts' },
+      },
+      {
+        id: 'exec-online',
+        type: 'number',
+        title: 'Online assets',
+        x: 4,
+        y: 0,
+        w: 4,
+        h: 2,
+        config: { kpiKey: 'online_hosts' },
+      },
+      {
+        id: 'exec-problems',
+        type: 'number',
+        title: 'Open problems',
+        x: 8,
+        y: 0,
+        w: 4,
+        h: 2,
+        config: { kpiKey: 'open_incidents' },
+      },
+      {
+        id: 'exec-summary-note',
+        type: 'text',
+        title: 'Reporting methodology',
+        x: 0,
+        y: 2,
+        w: 6,
+        h: 3,
+        config: {
+          markdown:
+            '### Observed Availability\n- Metrics reflect live telemetry observed from reporting hosts.\n- Custom Service SLO error budgets are configured in Service Health.\n- Export any chart or table offline as **PNG**, **CSV**, or **JSON**.',
+        },
+      },
+      {
+        id: 'exec-problem-list',
+        type: 'problem_list',
+        title: 'Top active problems',
+        x: 6,
+        y: 2,
+        w: 6,
+        h: 3,
+        config: { limit: 6 },
+      },
+    ],
+  },
+  {
+    key: 'noc_wall',
+    name: 'NOC wall',
+    description: 'High-contrast operations wallboard layout designed for read-only kiosk displays.',
+    category: 'Operations',
+    time_range: '15m',
+    variables: { host: 'all', group: 'all' },
+    widgets: [
+      {
+        id: 'noc-online',
+        type: 'number',
+        title: 'Online hosts',
+        x: 0,
+        y: 0,
+        w: 3,
+        h: 2,
+        config: { kpiKey: 'online_hosts' },
+      },
+      {
+        id: 'noc-firing',
+        type: 'number',
+        title: 'Firing alerts',
+        x: 3,
+        y: 0,
+        w: 3,
+        h: 2,
+        config: { kpiKey: 'firing_rules' },
+      },
+      {
+        id: 'noc-incidents',
+        type: 'number',
+        title: 'Open problems',
+        x: 6,
+        y: 0,
+        w: 3,
+        h: 2,
+        config: { kpiKey: 'open_incidents' },
+      },
+      {
+        id: 'noc-mps',
+        type: 'number',
+        title: 'Metrics / sec',
+        x: 9,
+        y: 0,
+        w: 3,
+        h: 2,
+        config: { kpiKey: 'metrics_per_sec' },
+      },
+      {
+        id: 'noc-cpu',
+        type: 'chart',
+        title: 'Fleet CPU trend (%)',
+        x: 0,
+        y: 2,
+        w: 6,
+        h: 3,
+        config: {
+          metricName: 'system.cpu.utilization',
+          chartStyle: 'bar',
+          unit: '%',
+        },
+      },
+      {
+        id: 'noc-problems',
+        type: 'problem_list',
+        title: 'Live incident queue',
+        x: 6,
+        y: 2,
+        w: 6,
+        h: 3,
+        config: { limit: 8 },
+      },
+    ],
+  },
+];
+
+function buildDemoSeries(base: number, amplitude: number, count = 16): DashboardMetricPoint[] {
+  const now = Date.now();
+  const points: DashboardMetricPoint[] = [];
+  for (let i = count - 1; i >= 0; i--) {
+    const ts = new Date(now - i * 3 * 60 * 1000).toISOString();
+    const wave = Math.sin(i * 0.7) * amplitude;
+    const value = Math.round((base + wave) * 10) / 10;
+    points.push({ timestamp: ts, value: Math.max(0, value), host_id: 'prod-core-01', group: 'production' });
+  }
+  return points;
+}
+
+export const DEMO_LIVE_DATA: DashboardLiveData = {
+  hosts: [
+    {
+      host_id: 'prod-core-01',
+      hostname: 'prod-core-01',
+      status: 'online',
+      host_type: 'agent',
+      group: 'production',
+      os: 'Ubuntu 24.04',
+      cpu_pct: 42.5,
+      mem_pct: 61.2,
+      disk_pct: 54.0,
+      last_seen: new Date().toISOString(),
+    },
+    {
+      host_id: 'prod-core-02',
+      hostname: 'prod-core-02',
+      status: 'degraded',
+      host_type: 'agent',
+      group: 'production',
+      os: 'Ubuntu 24.04',
+      cpu_pct: 84.1,
+      mem_pct: 78.4,
+      disk_pct: 69.3,
+      last_seen: new Date().toISOString(),
+    },
+    {
+      host_id: 'db-replica-01',
+      hostname: 'db-replica-01',
+      status: 'online',
+      host_type: 'ssh',
+      group: 'databases',
+      os: 'RHEL 9',
+      cpu_pct: 37.8,
+      mem_pct: 81.9,
+      disk_pct: 72.1,
+      last_seen: new Date().toISOString(),
+    },
+    {
+      host_id: 'edge-gw-01',
+      hostname: 'edge-gw-01',
+      status: 'online',
+      host_type: 'snmp',
+      group: 'network',
+      os: 'IOS-XE',
+      cpu_pct: 24.0,
+      mem_pct: 44.5,
+      disk_pct: 31.0,
+      last_seen: new Date().toISOString(),
+    },
+  ],
+  incidents: [
+    {
+      id: 'inc-demo-101',
+      title: 'High CPU utilization on prod-core-02',
+      severity: 'warning',
+      status: 'open',
+      host_id: 'prod-core-02',
+      group: 'production',
+      service: 'payments-worker',
+      created_at: new Date(Date.now() - 18 * 60 * 1000).toISOString(),
+    },
+    {
+      id: 'inc-demo-102',
+      title: 'Elevated memory pressure on db-replica-01',
+      severity: 'critical',
+      status: 'open',
+      host_id: 'db-replica-01',
+      group: 'databases',
+      service: 'postgres-replica',
+      created_at: new Date(Date.now() - 42 * 60 * 1000).toISOString(),
+    },
+  ],
+  overview: {
+    active_hosts: 4,
+    online_hosts: 3,
+    open_incidents: 2,
+    firing_rules: 2,
+    metrics_per_sec: 1240,
+  },
+  seriesByMetric: {
+    'system.cpu.utilization': buildDemoSeries(48, 16),
+    'system.memory.utilization': buildDemoSeries(66, 9),
+    'system.network.io': buildDemoSeries(185, 42),
+  },
+  fetchedAt: new Date().toISOString(),
+};
+
+export const DEMO_DASHBOARDS: DashboardRecord[] = [
+  {
+    id: 'demo-dash-server-overview',
+    name: 'Server overview (Demo)',
+    description: 'Demo mode preview of the Server overview template.',
+    visibility: 'workspace',
+    team_id: null,
+    owner_label: 'Demo Operator',
+    time_range: '1h',
+    variables: { host: 'all', group: 'all' },
+    widgets: DEMO_TEMPLATES[0].widgets,
+    current_version: 1,
+    template_key: 'server_overview',
+    can_edit: true,
+    created_at: new Date(Date.now() - 86400 * 1000).toISOString(),
+    updated_at: new Date().toISOString(),
+  },
+  {
+    id: 'demo-dash-noc-wall',
+    name: 'NOC wall (Demo)',
+    description: 'Demo mode preview of the NOC wallboard layout.',
+    visibility: 'workspace',
+    team_id: null,
+    owner_label: 'Demo Operator',
+    time_range: '15m',
+    variables: { host: 'all', group: 'all' },
+    widgets: DEMO_TEMPLATES[3].widgets,
+    current_version: 1,
+    template_key: 'noc_wall',
+    can_edit: true,
+    created_at: new Date(Date.now() - 43200 * 1000).toISOString(),
+    updated_at: new Date().toISOString(),
+  },
+];
+
+export const DEMO_REPORTS: ScheduledReportRecord[] = [
+  {
+    id: 'demo-report-weekly-health',
+    name: 'Weekly fleet health summary',
+    report_type: 'weekly_health',
+    format: 'pdf',
+    cadence: 'weekly',
+    recipients: ['ops@example.local'],
+    enabled: true,
+    dashboard_id: 'demo-dash-server-overview',
+    last_run_at: new Date(Date.now() - 6 * 3600 * 1000).toISOString(),
+    created_at: new Date(Date.now() - 7 * 86400 * 1000).toISOString(),
+    updated_at: new Date().toISOString(),
+  },
+  {
+    id: 'demo-report-capacity-csv',
+    name: 'Capacity utilization export',
+    report_type: 'capacity',
+    format: 'csv',
+    cadence: 'monthly',
+    recipients: ['capacity@example.local'],
+    enabled: true,
+    dashboard_id: null,
+    last_run_at: null,
+    created_at: new Date(Date.now() - 3 * 86400 * 1000).toISOString(),
+    updated_at: new Date().toISOString(),
+  },
+];
