@@ -302,6 +302,7 @@ export function PopoverMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={triggerAriaLabel}
+        title={triggerAriaLabel}
         onClick={() => setOpen((prev) => !prev)}
         {...stylex.props(styles.trigger)}
       >

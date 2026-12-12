@@ -1316,6 +1316,7 @@ export function AppShell() {
                 type="button"
                 aria-expanded={!railCollapsed}
                 aria-label={railCollapsed ? 'Expand navigation rail' : undefined}
+                title={railCollapsed ? 'Expand navigation rail' : 'Collapse Sidebar'}
                 onClick={() => dispatch(toggleRailCollapsed())}
                 {...stylex.props(shellStyles.collapseBtn)}
               >
@@ -1331,6 +1332,7 @@ export function AppShell() {
                 <button
                   type="button"
                   aria-label="Open navigation menu"
+                  title="Open navigation menu"
                   onClick={() => setMobileNavOpen(true)}
                   {...stylex.props(shellStyles.mobileMenuBtn)}
                 >
