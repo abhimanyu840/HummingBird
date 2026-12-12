@@ -525,6 +525,15 @@ export function routeFromHash(hash: string): MfeRoute {
   if (cleaned === 'help' || cleaned.startsWith('help/')) {
     return 'help';
   }
+  if (cleaned.startsWith('dashboards/') || cleaned.startsWith('kiosk/dashboards/')) {
+    return 'dashboards';
+  }
+  if (cleaned.startsWith('servers/')) {
+    return 'servers';
+  }
+  if (cleaned.startsWith('problems/')) {
+    return 'problems';
+  }
   switch (cleaned) {
     case 'home':
     case 'servers':
