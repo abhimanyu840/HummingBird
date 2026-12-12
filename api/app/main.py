@@ -20,6 +20,7 @@ from app.config import Settings, get_settings
 from app.routers import admin as admin_router
 from app.routers import alerts as alerts_router
 from app.routers import connections as connections_router
+from app.routers import dashboards as dashboards_router
 from app.routers import enterprise as enterprise_router
 from app.routers import hosts as hosts_router
 from app.routers import incidents as incidents_router
@@ -44,7 +45,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=cfg.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-SAML-Assertion"],
+        allow_headers=["Authorization", "Content-Type", "X-SAML-Assertion", "X-Kiosk-Token"],
     )
 
     app.include_router(metrics_router.router)
@@ -61,6 +62,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(connections_router.router)
     app.include_router(overview_router.router)
     app.include_router(admin_router.router)
+    app.include_router(dashboards_router.router)
 
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next):
