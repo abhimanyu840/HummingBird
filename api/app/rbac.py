@@ -22,6 +22,11 @@ _VIEWER_PERMISSIONS: frozenset[str] = frozenset(
         "rca:read",
         "resolution:read",
         "telemetry:read",
+        # [HUMAN REVIEW] Phase 34 (U13): read-only dashboards/reports + personal saved views
+        "dashboards:read",
+        "reports:read",
+        "saved_views:read",
+        "saved_views:write",
     }
 )
 
@@ -34,6 +39,9 @@ _OPERATOR_PERMISSIONS: frozenset[str] = _VIEWER_PERMISSIONS | frozenset(
         "connectors:sync",
         "telemetry:test",
         "telemetry:write",
+        # [HUMAN REVIEW] Phase 34 (U13): dashboard authoring, kiosk tokens, and report schedules
+        "dashboards:write",
+        "reports:write",
     }
 )
 
