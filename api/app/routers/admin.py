@@ -1305,7 +1305,7 @@ async def update_user(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     await audit.log(
         auth.tenant_id,
-        auth.user_id,
+        auth.actor_id,
         "admin.user.update",
         "user",
         str(user_id),
@@ -1326,7 +1326,7 @@ async def reset_user_access(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
     await audit.log(
         auth.tenant_id,
-        auth.user_id,
+        auth.actor_id,
         "admin.user.reset_access",
         "user",
         str(user_id),
@@ -1363,7 +1363,7 @@ async def import_users_csv(
     result = await store.import_users_csv(auth.tenant_id, raw_text)
     await audit.log(
         auth.tenant_id,
-        auth.user_id,
+        auth.actor_id,
         "admin.user.import_csv",
         "user",
         "bulk",
@@ -1391,7 +1391,7 @@ async def create_team(
     team = await store.create_team(auth.tenant_id, payload)
     await audit.log(
         auth.tenant_id,
-        auth.user_id,
+        auth.actor_id,
         "admin.team.create",
         "team",
         team.id,
@@ -1447,7 +1447,7 @@ async def create_tenant(
     tenant = await store.create_tenant(payload)
     await audit.log(
         auth.tenant_id,
-        auth.user_id,
+        auth.actor_id,
         "admin.tenant.create",
         "tenant",
         tenant.id,
@@ -1473,7 +1473,7 @@ async def update_tenant(
         )
     await audit.log(
         auth.tenant_id,
-        auth.user_id,
+        auth.actor_id,
         "admin.tenant.update",
         "tenant",
         str(tenant_id),
@@ -1498,10 +1498,10 @@ async def update_privacy(
     store: AdminStore = Depends(get_admin_store),  # noqa: B008
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
 ) -> dict[str, Any]:
-    updated = await store.update_privacy_rules(auth.tenant_id, payload, auth.user_id)
+    updated = await store.update_privacy_rules(auth.tenant_id, payload, auth.actor_id)
     await audit.log(
         auth.tenant_id,
-        auth.user_id,
+        auth.actor_id,
         "admin.privacy.update",
         "tenant_settings",
         str(auth.tenant_id),
@@ -1568,7 +1568,7 @@ async def export_privacy_data(
     summary = await store.export_privacy_metadata(auth.tenant_id)
     await audit.log(
         auth.tenant_id,
-        auth.user_id,
+        auth.actor_id,
         "admin.privacy.export",
         "tenant",
         str(auth.tenant_id),
@@ -1592,7 +1592,7 @@ async def delete_privacy_data(
     result = await store.purge_tenant_data(auth.tenant_id)
     await audit.log(
         auth.tenant_id,
-        auth.user_id,
+        auth.actor_id,
         "admin.privacy.delete",
         "tenant",
         str(auth.tenant_id),
@@ -1617,10 +1617,10 @@ async def update_tenant_settings(
     store: AdminStore = Depends(get_admin_store),  # noqa: B008
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
 ) -> dict[str, Any]:
-    updated = await store.update_settings(auth.tenant_id, payload, auth.user_id)
+    updated = await store.update_settings(auth.tenant_id, payload, auth.actor_id)
     await audit.log(
         auth.tenant_id,
-        auth.user_id,
+        auth.actor_id,
         "admin.settings.update",
         "tenant_settings",
         str(auth.tenant_id),
@@ -1652,11 +1652,11 @@ async def upload_license(
 ) -> LicenseStatusResponse:
     sig_valid, warning = _verify_license_hmac(payload, settings)
     result = await store.upload_license(
-        auth.tenant_id, payload, sig_valid, warning, auth.user_id
+        auth.tenant_id, payload, sig_valid, warning, auth.actor_id
     )
     await audit.log(
         auth.tenant_id,
-        auth.user_id,
+        auth.actor_id,
         "admin.license.upload",
         "license",
         payload.license_key_id,
@@ -1776,7 +1776,7 @@ async def create_diagnostics_bundle(
     redacted_bundle = _redact_value(raw_bundle)
     await audit.log(
         auth.tenant_id,
-        auth.user_id,
+        auth.actor_id,
         "admin.diagnostics.bundle",
         "diagnostics",
         str(auth.tenant_id),
