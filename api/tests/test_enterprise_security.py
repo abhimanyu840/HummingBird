@@ -463,10 +463,7 @@ def test_saml_xmldsig_xxe_xsw_and_tamper_rejection() -> None:
 
 
 def test_rbac_matrix_oidc_saml_and_audit_logging(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.config import get_settings
-
     monkeypatch.setenv("HUMMINGBIRD_SAML_ENABLED", "true")
-    get_settings.cache_clear()
     private_key, cert_pem, jwks = _generate_rsa_key_and_cert()
     audit_logger = InMemoryAuditLogger()
     enterprise_store = InMemoryEnterpriseStore(audit_logger)

@@ -198,15 +198,15 @@ func (h *Hub) RegisterHTTP(mux *http.ServeMux, dualAuth *auth.DualAuthenticator)
 			return
 		}
 
+		sub := h.subscribe(tenantID, q.Get("host_id"), q.Get("metric_name"))
+		defer h.unsubscribe(sub)
+
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Connection", "keep-alive")
 		w.WriteHeader(http.StatusOK)
 		_, _ = fmt.Fprint(w, ": connected\n\n")
 		flusher.Flush()
-
-		sub := h.subscribe(tenantID, q.Get("host_id"), q.Get("metric_name"))
-		defer h.unsubscribe(sub)
 
 		ticker := time.NewTicker(keepaliveInterval)
 		defer ticker.Stop()

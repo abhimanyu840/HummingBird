@@ -112,16 +112,14 @@ fn build_sinks(config: &AgentConfig) -> Vec<Box<dyn OutputSink>> {
                 }
             }
             #[cfg(feature = "http")]
-            "http" => {
-                if !config.outputs.http_url.is_empty() {
-                    if let Ok(sink) = HttpSink::new(HttpSinkConfig {
-                        dest_id: "http".to_owned(),
-                        url: config.outputs.http_url.clone(),
-                        bearer_token: config.outputs.http_bearer_token.clone(),
-                        ca_cert_path: config.outputs.http_ca_cert_path.clone(),
-                    }) {
-                        sinks.push(Box::new(sink));
-                    }
+            "http" if !config.outputs.http_url.is_empty() => {
+                if let Ok(sink) = HttpSink::new(HttpSinkConfig {
+                    dest_id: "http".to_owned(),
+                    url: config.outputs.http_url.clone(),
+                    bearer_token: config.outputs.http_bearer_token.clone(),
+                    ca_cert_path: config.outputs.http_ca_cert_path.clone(),
+                }) {
+                    sinks.push(Box::new(sink));
                 }
             }
             #[cfg(feature = "otlp")]

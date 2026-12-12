@@ -34,6 +34,8 @@ def test_no_endpoint_missing_auth_dependency() -> None:
         ("GET", "/metrics"),
         ("POST", "/api/v1/connections/agents/enroll"),
         ("POST", "/api/v1/sso/saml/exchange"),
+        ("POST", "/api/v1/auth/sso/discover"),
+        ("POST", "/api/v1/auth/invites/accept"),
     }
     missing = []
     for path, r in _walk_api_routes(app.routes):
