@@ -1580,7 +1580,7 @@ export function UsersAccessSection() {
                   </td>
                   <td {...stylex.props(adminStyles.td)}>
                     <div {...stylex.props(localStyles.badgeRow)}>
-                      {tok.scopes.map((sc) => (
+                      {(tok.scopes ?? []).map((sc) => (
                         <Badge key={sc} tone="neutral">
                           {sc}
                         </Badge>

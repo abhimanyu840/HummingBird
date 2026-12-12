@@ -184,16 +184,16 @@ describe('AdminView', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Sign-in & Access' }));
     expect(await screen.findByText('Corp ADFS')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Provider Name'), {
+    fireEvent.change(screen.getByLabelText('Admin SSO Name'), {
       target: { value: 'Airgap Keycloak' },
     });
-    fireEvent.change(screen.getByLabelText('Issuer'), {
+    fireEvent.change(screen.getByLabelText('Admin SSO Issuer'), {
       target: { value: 'https://sso.airgap.local/realms/hb' },
     });
-    fireEvent.change(screen.getByLabelText('Audience'), {
+    fireEvent.change(screen.getByLabelText('Admin SSO Audience'), {
       target: { value: 'hummingbird-ui' },
     });
-    fireEvent.change(screen.getByLabelText('Email domains (comma-separated)'), {
+    fireEvent.change(screen.getByLabelText('Admin SSO Email Domains'), {
       target: { value: 'airgap.local, corp.example' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Add SSO Provider' }));
@@ -271,7 +271,7 @@ describe('AdminView', () => {
       '/api/v1/auth/invites',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ email: 'new-ops@corp.local', role: 'operator' }),
+        body: JSON.stringify({ email: 'new-ops@corp.local', role: 'viewer' }),
       }),
     );
 
@@ -346,7 +346,7 @@ describe('AdminView', () => {
   it('creates an API token with copy-once banner and revokes it', async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
-      if (url === '/api/v1/admin/tokens' && init?.method === 'POST') {
+      if (url === '/api/v1/auth/tokens' && init?.method === 'POST') {
         return jsonResponse({
           id: 'tok-1',
           name: 'CI Deploy',
@@ -361,10 +361,10 @@ describe('AdminView', () => {
           token: 'hb_live_secret_copy_once_xyz',
         });
       }
-      if (url === '/api/v1/admin/tokens/tok-1' && init?.method === 'DELETE') {
+      if (url === '/api/v1/auth/tokens/tok-1' && init?.method === 'DELETE') {
         return jsonResponse({ revoked: true });
       }
-      if (url === '/api/v1/admin/tokens') {
+      if (url === '/api/v1/auth/tokens') {
         return jsonResponse([]);
       }
       return jsonResponse({});
@@ -384,7 +384,7 @@ describe('AdminView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/v1/admin/tokens/tok-1',
+        '/api/v1/auth/tokens/tok-1',
         expect.objectContaining({ method: 'DELETE' }),
       );
     });
