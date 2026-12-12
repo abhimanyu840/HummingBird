@@ -13,8 +13,11 @@ GW_OTLP_PORT="${GW_OTLP_PORT:-14317}"
 JWKS_PORT="${JWKS_PORT:-18089}"
 QUICK="${QUICK:-0}"
 
-COMPOSE_CMD="podman compose"
-if ! command -v podman >/dev/null 2>&1 || ! podman info >/dev/null 2>&1; then
+if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  COMPOSE_CMD="docker compose"
+elif command -v podman >/dev/null 2>&1; then
+  COMPOSE_CMD="podman compose"
+else
   COMPOSE_CMD="docker compose"
 fi
 
