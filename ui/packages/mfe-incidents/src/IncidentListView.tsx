@@ -17,12 +17,17 @@ import {
   type ColumnDef,
 } from '@hummingbird/design-system';
 import {
+  createSavedView,
   openHelpDrawer,
+  removeSavedView,
+  selectSavedViewsByScope,
   serializeApiError,
   setDataMode,
+  togglePinSavedView,
   useAppDispatch,
   useAppSelector,
   useI18n,
+  type SavedViewItem,
 } from '@hummingbird/shell';
 import {
   bulkAcknowledgeIncidents,
@@ -36,6 +41,7 @@ import {
 import {
   applySavedView,
   deleteProblemView,
+  loadTenantProblemViews,
   patchIncident,
   saveProblemView,
   setIncidents,
@@ -202,6 +208,7 @@ export function IncidentListView() {
   const ownerFilter = incState?.ownerFilter ?? '';
   const searchQuery = incState?.searchQuery ?? '';
   const savedViews = incState?.savedViews ?? [];
+  const unifiedProblemViews = useAppSelector((s) => selectSavedViewsByScope(s, 'problems'));
   const activeViewId = incState?.activeViewId ?? null;
   const loading = incState?.loading ?? true;
   const error = incState?.error ?? null;
@@ -215,6 +222,56 @@ export function IncidentListView() {
   const prevDataModeRef = useRef(dataMode);
   const epochRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const lastAppliedHashRef = useRef<string | null>(null);
+
+  // Hydrate Problems filters from window.location.hash on mount & hashchange (U13-04, T-34-15)
+  useEffect(() => {
+    const syncFromHash = () => {
+      if (typeof window === 'undefined') {
+        return;
+      }
+      const hash = window.location.hash || '';
+      if (hash === lastAppliedHashRef.current) {
+        return;
+      }
+      const qIdx = hash.indexOf('?');
+      if (qIdx < 0) {
+        return;
+      }
+      const pathPart = hash.slice(0, qIdx);
+      if (!pathPart.includes('/problems') && !pathPart.includes('/incidents')) {
+        return;
+      }
+      lastAppliedHashRef.current = hash;
+      const params = new URLSearchParams(hash.slice(qIdx + 1));
+
+      const status = params.get('status');
+      if (status && STATUS_FILTERS.includes(status as 'all' | IncidentStatus)) {
+        dispatch(setStatusFilter(status as 'all' | IncidentStatus));
+      }
+      const severity = params.get('severity');
+      if (severity && SEVERITY_FILTERS.includes(severity as 'all' | IncidentSeverity)) {
+        dispatch(setSeverityFilter(severity as 'all' | IncidentSeverity));
+      }
+      const owner = params.get('owner');
+      if (owner !== null) {
+        dispatch(setOwnerFilter(owner));
+      }
+      const q = params.get('q') ?? params.get('search');
+      if (q !== null) {
+        dispatch(setSearchQuery(q));
+      }
+    };
+
+    syncFromHash();
+    window.addEventListener('hashchange', syncFromHash);
+    return () => window.removeEventListener('hashchange', syncFromHash);
+  }, [dispatch]);
+
+  // Reload tenant-scoped problem saved views on tenant switch (T-34-14)
+  useEffect(() => {
+    dispatch(loadTenantProblemViews(activeTenantId));
+  }, [dispatch, activeTenantId]);
 
   const loadIncidents = useCallback(async () => {
     if (dataMode === 'demo') {
@@ -510,9 +567,62 @@ export function IncidentListView() {
     [],
   );
 
+  const mergedSavedViews = useMemo(() => {
+    const unifiedNames = new Set(unifiedProblemViews.map((v) => v.name.toLowerCase()));
+    const list: Array<{
+      id: string;
+      name: string;
+      unified?: SavedViewItem;
+      legacyId?: string;
+    }> = unifiedProblemViews.map((v) => ({
+      id: v.id,
+      name: v.name,
+      unified: v,
+      legacyId: savedViews.find((lv) => lv.name.toLowerCase() === v.name.toLowerCase())?.id,
+    }));
+    for (const lv of savedViews) {
+      if (!unifiedNames.has(lv.name.toLowerCase())) {
+        list.push({ id: lv.id, name: lv.name, legacyId: lv.id });
+      }
+    }
+    return list;
+  }, [unifiedProblemViews, savedViews]);
+
+  const handleApplyUnifiedView = (view: SavedViewItem) => {
+    const f = view.filters ?? {};
+    const statusVal =
+      typeof f.status === 'string' && STATUS_FILTERS.includes(f.status as 'all' | IncidentStatus)
+        ? (f.status as 'all' | IncidentStatus)
+        : 'all';
+    const severityVal =
+      typeof f.severity === 'string' &&
+      SEVERITY_FILTERS.includes(f.severity as 'all' | IncidentSeverity)
+        ? (f.severity as 'all' | IncidentSeverity)
+        : 'all';
+    const ownerVal = typeof f.owner === 'string' ? f.owner : '';
+    const qVal = typeof f.q === 'string' ? f.q : typeof f.search === 'string' ? f.search : '';
+    dispatch(setStatusFilter(statusVal));
+    dispatch(setSeverityFilter(severityVal));
+    dispatch(setOwnerFilter(ownerVal));
+    dispatch(setSearchQuery(qVal));
+  };
+
   const handleSaveView = () => {
-    if (!newViewName.trim()) return;
-    dispatch(saveProblemView({ name: newViewName }));
+    const trimmed = newViewName.trim();
+    if (!trimmed) return;
+    dispatch(saveProblemView({ name: trimmed, tenantId: activeTenantId }));
+    void dispatch(
+      createSavedView({
+        scope: 'problems',
+        name: trimmed,
+        filters: {
+          status: statusFilter,
+          severity: severityFilter,
+          owner: ownerFilter,
+          q: searchQuery,
+        },
+      }),
+    );
     setNewViewName('');
   };
 
@@ -628,20 +738,81 @@ export function IncidentListView() {
 
           <div {...stylex.props(incidentsStyles.savedViewsRow)}>
             <span {...stylex.props(incidentsStyles.savedViewsLabel)}>Saved views:</span>
-            {savedViews.map((view) => (
-              <div key={view.id} {...stylex.props(incidentsStyles.savedViewChip)}>
+            {mergedSavedViews.map((entry) => (
+              <div key={entry.id} {...stylex.props(incidentsStyles.savedViewChip)}>
                 <Button
                   type="button"
-                  variant={activeViewId === view.id ? 'primary' : 'secondary'}
-                  onClick={() => dispatch(applySavedView(view.id))}
+                  variant={activeViewId === entry.id || activeViewId === entry.legacyId ? 'primary' : 'secondary'}
+                  onClick={() => {
+                    if (entry.unified) {
+                      handleApplyUnifiedView(entry.unified);
+                    } else if (entry.legacyId) {
+                      dispatch(applySavedView(entry.legacyId));
+                    }
+                  }}
                 >
-                  {view.name}
+                  {entry.name}
                 </Button>
+                {entry.unified ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant={entry.unified.pinned_nav ? 'primary' : 'secondary'}
+                      aria-pressed={entry.unified.pinned_nav}
+                      aria-label={
+                        entry.unified.pinned_nav
+                          ? t('savedViews.unpinFromSidebar')
+                          : t('savedViews.pinToSidebar')
+                      }
+                      onClick={() => {
+                        if (!entry.unified) return;
+                        void dispatch(
+                          togglePinSavedView({
+                            id: entry.unified.id,
+                            target: 'nav',
+                            value: !entry.unified.pinned_nav,
+                          }),
+                        );
+                      }}
+                    >
+                      {entry.unified.pinned_nav ? '★Nav' : '☆Nav'}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant={entry.unified.pinned_home ? 'primary' : 'secondary'}
+                      aria-pressed={entry.unified.pinned_home}
+                      aria-label={
+                        entry.unified.pinned_home
+                          ? t('savedViews.unpinFromHome')
+                          : t('savedViews.pinToHome')
+                      }
+                      onClick={() => {
+                        if (!entry.unified) return;
+                        void dispatch(
+                          togglePinSavedView({
+                            id: entry.unified.id,
+                            target: 'home',
+                            value: !entry.unified.pinned_home,
+                          }),
+                        );
+                      }}
+                    >
+                      {entry.unified.pinned_home ? '★Home' : '☆Home'}
+                    </Button>
+                  </>
+                ) : null}
                 <Button
                   type="button"
                   variant="secondary"
-                  aria-label={`Delete view ${view.name}`}
-                  onClick={() => dispatch(deleteProblemView(view.id))}
+                  aria-label={`Delete view ${entry.name}`}
+                  onClick={() => {
+                    if (entry.unified) {
+                      void dispatch(removeSavedView(entry.unified.id));
+                    }
+                    if (entry.legacyId) {
+                      dispatch(deleteProblemView({ id: entry.legacyId, tenantId: activeTenantId }));
+                    }
+                  }}
                 >
                   ×
                 </Button>

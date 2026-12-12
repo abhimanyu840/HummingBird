@@ -8,14 +8,17 @@ import type {
   SavedProblemView,
 } from './incidentsApi';
 
-const SAVED_VIEWS_STORAGE_KEY = 'hb.problems.savedViews.v1';
+function storageKeyForTenant(tenantId?: string): string {
+  const safeTenant = (tenantId ?? '').trim() || 'default';
+  return `hb.problems.savedViews.${safeTenant}`;
+}
 
-function loadSavedViews(): SavedProblemView[] {
+function loadSavedViews(tenantId?: string): SavedProblemView[] {
   try {
     if (typeof localStorage === 'undefined') {
       return [];
     }
-    const raw = localStorage.getItem(SAVED_VIEWS_STORAGE_KEY);
+    const raw = localStorage.getItem(storageKeyForTenant(tenantId));
     if (!raw) {
       return [];
     }
@@ -35,10 +38,10 @@ function loadSavedViews(): SavedProblemView[] {
   }
 }
 
-function persistSavedViews(views: SavedProblemView[]): void {
+function persistSavedViews(views: SavedProblemView[], tenantId?: string): void {
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(SAVED_VIEWS_STORAGE_KEY, JSON.stringify(views));
+      localStorage.setItem(storageKeyForTenant(tenantId), JSON.stringify(views));
     }
   } catch {
     // Ignore storage quota or private-mode errors
@@ -54,6 +57,7 @@ export interface IncidentsState {
   ownerFilter: string;
   searchQuery: string;
   savedViews: SavedProblemView[];
+  loadedTenantId: string;
   activeViewId: string | null;
   loading: boolean;
   error: SerializedApiError | string | null;
@@ -68,7 +72,8 @@ const initialState: IncidentsState = {
   severityFilter: 'all',
   ownerFilter: '',
   searchQuery: '',
-  savedViews: loadSavedViews(),
+  savedViews: loadSavedViews('default'),
+  loadedTenantId: 'default',
   activeViewId: null,
   loading: true,
   error: null,
@@ -124,11 +129,19 @@ export const incidentsSlice = createSlice({
       state.searchQuery = action.payload;
       state.activeViewId = null;
     },
-    saveProblemView(state, action: PayloadAction<{ name: string }>) {
+    loadTenantProblemViews(state, action: PayloadAction<string>) {
+      const tenantId = (action.payload || '').trim() || 'default';
+      state.loadedTenantId = tenantId;
+      state.savedViews = loadSavedViews(tenantId);
+      state.activeViewId = null;
+    },
+    saveProblemView(state, action: PayloadAction<{ name: string; tenantId?: string }>) {
       const trimmed = action.payload.name.trim();
       if (!trimmed) {
         return;
       }
+      const tenantId = (action.payload.tenantId ?? state.loadedTenantId).trim() || 'default';
+      state.loadedTenantId = tenantId;
       const view: SavedProblemView = {
         id: `view-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         name: trimmed,
@@ -139,14 +152,19 @@ export const incidentsSlice = createSlice({
       };
       state.savedViews.push(view);
       state.activeViewId = view.id;
-      persistSavedViews(state.savedViews);
+      persistSavedViews(state.savedViews, tenantId);
     },
-    deleteProblemView(state, action: PayloadAction<string>) {
-      state.savedViews = state.savedViews.filter((v) => v.id !== action.payload);
-      if (state.activeViewId === action.payload) {
+    deleteProblemView(state, action: PayloadAction<string | { id: string; tenantId?: string }>) {
+      const id = typeof action.payload === 'string' ? action.payload : action.payload.id;
+      const tenantId =
+        (typeof action.payload === 'string' ? state.loadedTenantId : action.payload.tenantId ?? state.loadedTenantId).trim() ||
+        'default';
+      state.loadedTenantId = tenantId;
+      state.savedViews = state.savedViews.filter((v) => v.id !== id);
+      if (state.activeViewId === id) {
         state.activeViewId = null;
       }
-      persistSavedViews(state.savedViews);
+      persistSavedViews(state.savedViews, tenantId);
     },
     applySavedView(state, action: PayloadAction<string>) {
       const view = state.savedViews.find((v) => v.id === action.payload);
@@ -182,6 +200,7 @@ export const {
   setSeverityFilter,
   setOwnerFilter,
   setSearchQuery,
+  loadTenantProblemViews,
   saveProblemView,
   deleteProblemView,
   applySavedView,
