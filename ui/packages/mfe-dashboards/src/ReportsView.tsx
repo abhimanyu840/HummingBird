@@ -18,6 +18,7 @@ import {
 } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import {
+  openHelpDrawer,
   serializeApiError,
   useAppDispatch,
   useAppSelector,
@@ -599,6 +600,7 @@ export function ReportsView() {
         description={t('pages.reports.description')}
         helpLabel={t('header.helpLabel')}
         helpTo="#/help/guides"
+        onInContextHelpClick={() => dispatch(openHelpDrawer('reports'))}
         secondaryControls={
           <div {...stylex.props(dashboardsStyles.offlineBadgeRow)}>
             <DashboardsReportsTabs active="reports" />

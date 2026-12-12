@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router';
 import { Drawer } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import { useI18n } from '../i18n';
+import { HELP_TOPIC_TO_SECTION } from '../data/helpDocs';
 import { useAppDispatch, useAppSelector } from '../store/store';
 import { closeHelpDrawer, type HelpTopicId } from '../store/uiShellSlice';
 
@@ -152,6 +153,63 @@ function renderTopicDiagram(topic: HelpTopicId): ReactNode {
           <rect x="172" y="80" width="90" height="6" rx="2" fill={muted} opacity="0.75" />
         </>
       );
+    case 'metrics':
+      return (
+        <>
+          <rect x="16" y="20" width="288" height="24" rx="5" fill={surface} stroke={border} />
+          <rect x="28" y="28" width="90" height="7" rx="2" fill={accent} />
+          <rect x="130" y="28" width="64" height="7" rx="2" fill={muted} opacity="0.7" />
+          <rect x="16" y="52" width="288" height="68" rx="6" fill={surface} stroke={accent} />
+          <path d="M28 104l42-22 36 12 44-28 42 16 48-24 40 12" stroke={accent} strokeWidth="2.5" fill="none" />
+          <path d="M28 110l42-10 36 4 44-14 42 8 48-12 40 6" stroke={ok} strokeWidth="1.5" strokeDasharray="4 3" fill="none" />
+        </>
+      );
+    case 'dashboards':
+      return (
+        <>
+          <rect x="16" y="20" width="90" height="42" rx="6" fill={surface} stroke={ok} />
+          <rect x="115" y="20" width="90" height="42" rx="6" fill={surface} stroke={accent} />
+          <rect x="214" y="20" width="90" height="42" rx="6" fill={surface} stroke={border} />
+          <rect x="16" y="72" width="140" height="48" rx="6" fill={surface} stroke={border} />
+          <path d="M28 108l26-16 24 8 28-18 32 10" stroke={accent} strokeWidth="2" fill="none" />
+          <rect x="164" y="72" width="140" height="48" rx="6" fill={surface} stroke={border} />
+          <rect x="178" y="96" width="18" height="16" rx="2" fill={accent} opacity="0.7" />
+          <rect x="204" y="88" width="18" height="24" rx="2" fill={ok} opacity="0.8" />
+          <rect x="230" y="92" width="18" height="20" rx="2" fill={warn} opacity="0.8" />
+          <rect x="256" y="84" width="18" height="28" rx="2" fill={accent} />
+        </>
+      );
+    case 'reports':
+      return (
+        <>
+          <rect x="24" y="18" width="128" height="104" rx="6" fill={surface} stroke={accent} />
+          <rect x="40" y="34" width="76" height="8" rx="2" fill={accent} />
+          <rect x="40" y="52" width="96" height="6" rx="2" fill={text} opacity="0.75" />
+          <rect x="40" y="66" width="84" height="6" rx="2" fill={muted} opacity="0.75" />
+          <rect x="40" y="84" width="44" height="18" rx="4" fill={ok} opacity="0.25" stroke={ok} />
+          <path d="M160 70h32" stroke={accent} strokeWidth="2" />
+          <rect x="196" y="34" width="104" height="72" rx="8" fill={surface} stroke={border} />
+          <circle cx="216" cy="56" r="6" fill={ok} />
+          <rect x="230" y="52" width="54" height="6" rx="2" fill={text} opacity="0.8" />
+          <circle cx="216" cy="82" r="6" fill={accent} />
+          <rect x="230" y="78" width="50" height="6" rx="2" fill={muted} opacity="0.8" />
+        </>
+      );
+    case 'slos':
+      return (
+        <>
+          <rect x="16" y="20" width="136" height="100" rx="8" fill={surface} stroke={ok} />
+          <circle cx="84" cy="64" r="24" fill="none" stroke={border} strokeWidth="6" />
+          <circle cx="84" cy="64" r="24" fill="none" stroke={ok} strokeWidth="6" strokeDasharray="126 30" />
+          <rect x="52" y="98" width="64" height="6" rx="2" fill={text} opacity="0.8" />
+          <rect x="164" y="20" width="140" height="44" rx="6" fill={surface} stroke={border} />
+          <rect x="178" y="34" width="88" height="6" rx="2" fill={text} opacity="0.8" />
+          <rect x="178" y="46" width="112" height="6" rx="2" fill={accent} opacity="0.75" />
+          <rect x="164" y="76" width="140" height="44" rx="6" fill={surface} stroke={warn} />
+          <rect x="178" y="90" width="76" height="6" rx="2" fill={warn} />
+          <rect x="178" y="102" width="98" height="6" rx="2" fill={muted} opacity="0.75" />
+        </>
+      );
     case 'home':
     default:
       return (
@@ -178,6 +236,8 @@ export function InContextHelpDrawer() {
   }
 
   const copy = dictionary.inContextHelp.topics[topic];
+  const guideSection = HELP_TOPIC_TO_SECTION[topic] ?? 'getting-started';
+  const guidePath = `/help/guides?section=${guideSection}`;
 
   return (
     <Drawer
@@ -199,11 +259,11 @@ export function InContextHelpDrawer() {
           </svg>
         </div>
         <a
-          href="#/help/guides"
+          href={`#${guidePath}`}
           onClick={(e) => {
             e.preventDefault();
             dispatch(closeHelpDrawer());
-            navigate('/help/guides');
+            navigate(guidePath);
           }}
           {...stylex.props(styles.guideLink)}
         >

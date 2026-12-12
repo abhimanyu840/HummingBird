@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
 import { Badge, PageHeader } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
-import { useI18n } from '@hummingbird/shell';
+import { openHelpDrawer, useAppDispatch, useI18n } from '@hummingbird/shell';
 import { CapacityTab } from './tabs/CapacityTab';
 import { ChangesTab } from './tabs/ChangesTab';
 import { ExecutiveTab } from './tabs/ExecutiveTab';
@@ -100,6 +100,7 @@ const styles = stylex.create({
 
 export function ServiceHealthSlosView() {
   const { t: _t } = useI18n();
+  const dispatch = useAppDispatch();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = useMemo(() => normalizeTab(searchParams.get('tab')), [searchParams]);
 
@@ -115,6 +116,7 @@ export function ServiceHealthSlosView() {
         title="Service Health, SLOs & Capacity"
         description="Monitor business service health, SLO error budgets, capacity forecasts, change correlations, and executive posture."
         secondaryControls={<Badge tone="neutral">Tenant-scoped</Badge>}
+        onInContextHelpClick={() => dispatch(openHelpDrawer('slos'))}
       />
 
       <div role="tablist" aria-label="Service health sections" {...stylex.props(styles.tabList)}>

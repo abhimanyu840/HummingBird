@@ -15,6 +15,7 @@ import {
 import {
   apiFetch,
   createSavedView,
+  openHelpDrawer,
   removeSavedView,
   resolveTheme,
   selectSavedViewsByScope,
@@ -1163,6 +1164,7 @@ export function MetricsView() {
           />
         }
         helpTo="/help/glossary"
+        onInContextHelpClick={() => dispatch(openHelpDrawer('metrics'))}
       />
 
       <Card>

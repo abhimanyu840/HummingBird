@@ -15,6 +15,7 @@ import {
   ViewSkeleton,
 } from '@hummingbird/design-system';
 import {
+  openHelpDrawer,
   resolveTheme,
   serializeApiError,
   useAppDispatch,
@@ -772,6 +773,7 @@ export function DashboardsView() {
           }
           helpLabel={t('header.helpLabel')}
           helpTo="#/help/guides"
+          onInContextHelpClick={() => dispatch(openHelpDrawer('dashboards'))}
           secondaryControls={
             <div {...stylex.props(dashboardsStyles.toolbarGroup)}>
               <Button
@@ -1046,6 +1048,7 @@ export function DashboardsView() {
         description={t('pages.dashboards.description')}
         helpLabel={t('header.helpLabel')}
         helpTo="#/help/guides"
+        onInContextHelpClick={() => dispatch(openHelpDrawer('dashboards'))}
         secondaryControls={<DashboardsReportsTabs active="dashboards" />}
         primaryAction={
           canWrite ? (

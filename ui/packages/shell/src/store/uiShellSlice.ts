@@ -60,7 +60,11 @@ export type HelpTopicId =
   | 'logs'
   | 'topology'
   | 'connections'
-  | 'admin';
+  | 'admin'
+  | 'metrics'
+  | 'dashboards'
+  | 'reports'
+  | 'slos';
 export type TenantOption = { id: string; name: string; tier: string };
 export interface LdapServerConfig {
   id: string;
