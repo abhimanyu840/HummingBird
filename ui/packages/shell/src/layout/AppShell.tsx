@@ -17,8 +17,10 @@ import { shellStyles } from './AppShell.stylex';
 import { AppRouter } from '../router/AppRouter';
 import { BRAND_CONFIG } from '../config/brand';
 import { useI18n } from '../i18n';
+import { apiFetch } from '../api/client';
 import { InContextHelpDrawer } from '../components/InContextHelpDrawer';
 import { GuidedTourOverlay } from '../components/GuidedTourOverlay';
+import { KeyboardShortcutsModal } from '../components/KeyboardShortcutsModal';
 import { IdleTimeoutModal } from './IdleTimeoutModal';
 
 const SignInModal = lazy(() =>
@@ -208,6 +210,103 @@ const NAV_SECTIONS: ReadonlyArray<{ id: NavSectionId; labelKey: string | null }>
   { id: 'admin', labelKey: 'nav.groups.admin' },
 ];
 
+const RECENT_COMMANDS_PREFIX = 'hummingbird.recentCommands';
+const MAX_RECENT_COMMANDS = 5;
+
+const NAV_SHORTCUTS: Readonly<Record<string, string>> = {
+  '/home': 'g h',
+  '/servers': 'g s',
+  '/problems': 'g p',
+  '/alert-rules': 'g a',
+  '/metrics': 'g m',
+  '/logs': 'g l',
+  '/dashboards': 'g d',
+  '/slos': 'g o',
+};
+
+const G_CHORD_ROUTES: Readonly<Record<string, string>> = {
+  h: '/home',
+  s: '/servers',
+  p: '/problems',
+  a: '/alert-rules',
+  m: '/metrics',
+  l: '/logs',
+  d: '/dashboards',
+  o: '/slos',
+  '?': '/help',
+};
+
+interface RecentCommandEntry {
+  id: string;
+  label: string;
+  subtitle?: string;
+  icon?: IconName;
+  shortcut?: string;
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) {
+    return false;
+  }
+  const tag = target.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+    return true;
+  }
+  return target.isContentEditable;
+}
+
+function isAllowedCommandId(id: string): boolean {
+  if (id.startsWith('nav:')) {
+    const path = id.slice(4);
+    return path.startsWith('/') && !path.startsWith('//');
+  }
+  return (
+    id.startsWith('host:') ||
+    id.startsWith('problem:') ||
+    id.startsWith('rule:') ||
+    id.startsWith('action:')
+  );
+}
+
+function loadRecentCommands(tenantId: string): RecentCommandEntry[] {
+  try {
+    const raw = window.localStorage.getItem(`${RECENT_COMMANDS_PREFIX}.${tenantId}`);
+    if (!raw) {
+      return [];
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    return parsed
+      .filter((entry): entry is RecentCommandEntry => {
+        if (!entry || typeof entry !== 'object') {
+          return false;
+        }
+        const candidate = entry as Record<string, unknown>;
+        return (
+          typeof candidate.id === 'string' &&
+          typeof candidate.label === 'string' &&
+          isAllowedCommandId(candidate.id)
+        );
+      })
+      .slice(0, MAX_RECENT_COMMANDS);
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentCommands(tenantId: string, entries: RecentCommandEntry[]): void {
+  try {
+    window.localStorage.setItem(
+      `${RECENT_COMMANDS_PREFIX}.${tenantId}`,
+      JSON.stringify(entries.slice(0, MAX_RECENT_COMMANDS)),
+    );
+  } catch {
+    // Ignore storage quota or private-mode errors
+  }
+}
+
 const WALLBOARD_INTERVALS: ReadonlyArray<WallboardIntervalSec> = [15, 30, 60];
 const WALLBOARD_ROUTE_LABEL_KEYS: Record<WallboardRoute, string> = {
   '/home': 'nav.home',
@@ -358,7 +457,14 @@ export function AppShell() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [idleWarningOpen, setIdleWarningOpen] = useState(false);
   const [idleRemainingSec, setIdleRemainingSec] = useState(60);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
+  const [paletteEntities, setPaletteEntities] = useState<CommandItem[]>([]);
+  const [recentCommands, setRecentCommands] = useState<RecentCommandEntry[]>(() =>
+    loadRecentCommands(activeTenantId),
+  );
   const lastTouchRef = useRef(0);
+  const pendingGRef = useRef(false);
+  const gChordTimerRef = useRef<number | null>(null);
 
   const resolved = resolveTheme(themeMode, systemTheme);
   const effectiveRole = role || 'viewer';
@@ -434,23 +540,198 @@ export function AppShell() {
   }, [dispatch, activeTenantId, dataMode, token, isKioskMode]);
 
   useEffect(() => {
+    setRecentCommands(loadRecentCommands(activeTenantId));
+  }, [activeTenantId]);
+
+  useEffect(() => {
+    if (!commandPaletteOpen || !token || dataMode !== 'live') {
+      if (!token || dataMode !== 'live') {
+        setPaletteEntities([]);
+      }
+      return;
+    }
+    const controller = new AbortController();
+    void (async () => {
+      const [hostsRes, incidentsRes, rulesRes] = await Promise.allSettled([
+        apiFetch<{ hosts?: Array<{ host_id?: string; hostname?: string; status?: string; os?: string }> } | Array<{ host_id?: string; hostname?: string; status?: string; os?: string }>>(
+          '/api/v1/hosts?limit=25',
+          token,
+          { method: 'GET', signal: controller.signal },
+        ),
+        apiFetch<{ incidents?: Array<{ id?: string; title?: string; service?: string; severity?: string; status?: string }> } | Array<{ id?: string; title?: string; service?: string; severity?: string; status?: string }>>(
+          '/api/v1/incidents?limit=25',
+          token,
+          { method: 'GET', signal: controller.signal },
+        ),
+        apiFetch<{ rules?: Array<{ id?: string; name?: string; metric_name?: string; severity?: string }> } | Array<{ id?: string; name?: string; metric_name?: string; severity?: string }>>(
+          '/api/v1/alerts/rules?limit=25',
+          token,
+          { method: 'GET', signal: controller.signal },
+        ),
+      ]);
+
+      if (controller.signal.aborted) {
+        return;
+      }
+
+      const nextEntities: CommandItem[] = [];
+
+      if (hostsRes.status === 'fulfilled') {
+        const rawHosts = Array.isArray(hostsRes.value)
+          ? hostsRes.value
+          : Array.isArray(hostsRes.value.hosts)
+            ? hostsRes.value.hosts
+            : [];
+        for (const host of rawHosts.slice(0, 25)) {
+          const hostId = host.host_id;
+          if (!hostId) {
+            continue;
+          }
+          const label = host.hostname || hostId;
+          const subtitle = [host.status, host.os].filter(Boolean).join(' · ') || hostId;
+          nextEntities.push({
+            id: `host:${hostId}`,
+            label,
+            subtitle,
+            group: 'Servers & Devices',
+            icon: 'hosts',
+            keywords: [hostId, host.hostname ?? '', host.os ?? '', host.status ?? ''].filter(Boolean),
+          });
+        }
+      }
+
+      if (incidentsRes.status === 'fulfilled') {
+        const rawIncidents = Array.isArray(incidentsRes.value)
+          ? incidentsRes.value
+          : Array.isArray(incidentsRes.value.incidents)
+            ? incidentsRes.value.incidents
+            : [];
+        for (const incident of rawIncidents.slice(0, 25)) {
+          const incId = incident.id;
+          if (!incId) {
+            continue;
+          }
+          const label = incident.title || incId;
+          const subtitle = [incident.severity, incident.status, incident.service]
+            .filter(Boolean)
+            .join(' · ');
+          nextEntities.push({
+            id: `problem:${incId}`,
+            label,
+            subtitle: subtitle || undefined,
+            group: 'Problems',
+            icon: 'incidents',
+            keywords: [
+              incId,
+              incident.title ?? '',
+              incident.service ?? '',
+              incident.severity ?? '',
+              incident.status ?? '',
+            ].filter(Boolean),
+          });
+        }
+      }
+
+      if (rulesRes.status === 'fulfilled') {
+        const rawRules = Array.isArray(rulesRes.value)
+          ? rulesRes.value
+          : Array.isArray(rulesRes.value.rules)
+            ? rulesRes.value.rules
+            : [];
+        for (const rule of rawRules.slice(0, 25)) {
+          const ruleId = rule.id;
+          if (!ruleId) {
+            continue;
+          }
+          const label = rule.name || ruleId;
+          const subtitle = [rule.severity, rule.metric_name].filter(Boolean).join(' · ');
+          nextEntities.push({
+            id: `rule:${ruleId}`,
+            label,
+            subtitle: subtitle || undefined,
+            group: 'Alert Rules',
+            icon: 'alerts',
+            keywords: [
+              ruleId,
+              rule.name ?? '',
+              rule.metric_name ?? '',
+              rule.severity ?? '',
+            ].filter(Boolean),
+          });
+        }
+      }
+
+      setPaletteEntities(nextEntities);
+    })();
+
+    return () => {
+      controller.abort();
+    };
+  }, [commandPaletteOpen, token, dataMode]);
+
+  useEffect(() => {
     if (isKioskMode) {
       return;
     }
+    const clearPendingG = () => {
+      pendingGRef.current = false;
+      if (gChordTimerRef.current !== null) {
+        window.clearTimeout(gChordTimerRef.current);
+        gChordTimerRef.current = null;
+      }
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
+        clearPendingG();
         dispatch(setCommandPaletteOpen(!commandPaletteOpen));
         return;
       }
       if (wallboardActive && event.key === 'Escape') {
         event.preventDefault();
+        clearPendingG();
         dispatch(setWallboardActive(false));
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey || isEditableTarget(event.target)) {
+        return;
+      }
+      if (commandPaletteOpen || signInModalOpen) {
+        return;
+      }
+      const key = event.key;
+      const lower = key.toLowerCase();
+      if (pendingGRef.current) {
+        clearPendingG();
+        const targetRoute = G_CHORD_ROUTES[lower] ?? (key === '?' ? '/help' : undefined);
+        if (targetRoute) {
+          event.preventDefault();
+          navigate(targetRoute);
+          return;
+        }
+      }
+      if (key === '?') {
+        event.preventDefault();
+        setShortcutsModalOpen((prev) => !prev);
+        return;
+      }
+      if (lower === 'g' && !shortcutsModalOpen) {
+        pendingGRef.current = true;
+        if (gChordTimerRef.current !== null) {
+          window.clearTimeout(gChordTimerRef.current);
+        }
+        gChordTimerRef.current = window.setTimeout(() => {
+          pendingGRef.current = false;
+          gChordTimerRef.current = null;
+        }, 800);
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [dispatch, commandPaletteOpen, wallboardActive, isKioskMode]);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      clearPendingG();
+    };
+  }, [dispatch, commandPaletteOpen, signInModalOpen, shortcutsModalOpen, wallboardActive, isKioskMode, navigate]);
 
   const advanceWallboardRoute = () => {
     const idx = wallboardRoutes.indexOf(location.pathname as WallboardRoute);
@@ -575,25 +856,79 @@ export function AppShell() {
     return items;
   }, [token, resolved, effectiveRole, language, timezone, t]);
 
-  const commandItems: CommandItem[] = useMemo(
-    () => [
-      ...visibleNavItems.map((item) => {
-        const sectionDef = NAV_SECTIONS.find((s) => s.id === item.section);
-        return {
-          id: `nav:${item.path}`,
-          label: t(item.labelKey),
-          group: sectionDef?.labelKey ? t(sectionDef.labelKey) : t('nav.home'),
-          icon: item.icon,
-          keywords: item.keywords,
-        };
-      }),
+  const commandItems: CommandItem[] = useMemo(() => {
+    const canManageActions = effectiveRole === 'operator' || effectiveRole === 'admin';
+    const recentItems: CommandItem[] = recentCommands.map((entry) => ({
+      id: `recent:${entry.id}`,
+      label: entry.label,
+      subtitle: entry.subtitle,
+      group: 'Recent',
+      icon: entry.icon,
+      shortcut: entry.shortcut,
+      keywords: [entry.label, entry.subtitle ?? ''].filter(Boolean),
+    }));
+
+    const navItems: CommandItem[] = visibleNavItems.map((item) => {
+      const sectionDef = NAV_SECTIONS.find((s) => s.id === item.section);
+      return {
+        id: `nav:${item.path}`,
+        label: t(item.labelKey),
+        group: sectionDef?.labelKey ? t(sectionDef.labelKey) : t('nav.home'),
+        icon: item.icon,
+        shortcut: NAV_SHORTCUTS[item.path],
+        keywords: item.keywords,
+      };
+    });
+
+    const quickActions: CommandItem[] = [
+      ...(canManageActions
+        ? [
+            {
+              id: 'action:create-alert-rule',
+              label: 'Create alert rule',
+              group: 'Quick actions',
+              icon: 'alerts' as IconName,
+              keywords: ['alert', 'rule', 'create', 'threshold'],
+            },
+            {
+              id: 'action:add-server',
+              label: 'Add server',
+              group: 'Quick actions',
+              icon: 'hosts' as IconName,
+              keywords: ['server', 'host', 'agent', 'install', 'integrations'],
+            },
+          ]
+        : []),
+      {
+        id: 'action:keyboard-shortcuts',
+        label: 'Keyboard shortcuts',
+        group: 'Quick actions',
+        icon: 'help',
+        shortcut: '?',
+        keywords: ['keyboard', 'shortcuts', 'hotkeys', 'chords'],
+      },
+      {
+        id: 'action:system-status',
+        label: 'System status',
+        group: 'Quick actions',
+        icon: 'shield',
+        keywords: ['system', 'status', 'health', 'diagnostics'],
+      },
+    ];
+
+    return [
+      ...recentItems,
+      ...navItems,
       {
         id: 'nav:/help',
         label: t('nav.help'),
         group: t('nav.help'),
         icon: 'help',
+        shortcut: 'g ?',
         keywords: ['help', 'glossary', 'scope', 'guides'],
       },
+      ...paletteEntities,
+      ...quickActions,
       {
         id: 'action:toggle-theme',
         label: resolved === 'dark' ? t('header.switchToLight') : t('header.switchToDark'),
@@ -622,28 +957,73 @@ export function AppShell() {
         icon: 'metrics',
         keywords: ['wallboard', 'noc', 'kiosk', 'rotate'],
       },
-    ],
-    [visibleNavItems, resolved, wallboardActive, t],
-  );
+    ];
+  }, [recentCommands, visibleNavItems, effectiveRole, paletteEntities, resolved, wallboardActive, t]);
 
   const handleCommandSelect = (item: CommandItem) => {
-    if (item.id.startsWith('nav:')) {
-      navigate(item.id.slice(4));
+    const rawId = item.id.startsWith('recent:') ? item.id.slice(7) : item.id;
+    if (!isAllowedCommandId(rawId)) {
       return;
     }
-    if (item.id === 'action:toggle-theme') {
+
+    const nextRecent: RecentCommandEntry[] = [
+      {
+        id: rawId,
+        label: item.label,
+        subtitle: item.subtitle,
+        icon: item.icon,
+        shortcut: item.shortcut,
+      },
+      ...recentCommands.filter((entry) => entry.id !== rawId),
+    ].slice(0, MAX_RECENT_COMMANDS);
+    setRecentCommands(nextRecent);
+    saveRecentCommands(activeTenantId, nextRecent);
+
+    if (rawId.startsWith('nav:')) {
+      navigate(rawId.slice(4));
+      return;
+    }
+    if (rawId.startsWith('host:')) {
+      navigate(`/servers/${encodeURIComponent(rawId.slice(5))}`);
+      return;
+    }
+    if (rawId.startsWith('problem:')) {
+      navigate(`/problems/${encodeURIComponent(rawId.slice(8))}`);
+      return;
+    }
+    if (rawId.startsWith('rule:')) {
+      navigate('/alert-rules');
+      return;
+    }
+    if (rawId === 'action:create-alert-rule') {
+      navigate('/alert-rules');
+      return;
+    }
+    if (rawId === 'action:add-server') {
+      navigate('/integrations');
+      return;
+    }
+    if (rawId === 'action:keyboard-shortcuts') {
+      setShortcutsModalOpen(true);
+      return;
+    }
+    if (rawId === 'action:system-status') {
+      navigate('/help/status');
+      return;
+    }
+    if (rawId === 'action:toggle-theme') {
       dispatch(setThemeMode(resolved === 'dark' ? 'light' : 'dark'));
       return;
     }
-    if (item.id === 'action:auth-modal') {
+    if (rawId === 'action:auth-modal') {
       dispatch(setSignInModalOpen(true));
       return;
     }
-    if (item.id === 'action:login-page') {
+    if (rawId === 'action:login-page') {
       navigate('/login');
       return;
     }
-    if (item.id === 'action:toggle-wallboard') {
+    if (rawId === 'action:toggle-wallboard') {
       const nextActive = !wallboardActive;
       dispatch(toggleWallboardActive());
       if (
@@ -1151,6 +1531,10 @@ export function AppShell() {
 
           <InContextHelpDrawer />
           <GuidedTourOverlay />
+          <KeyboardShortcutsModal
+            open={shortcutsModalOpen}
+            onClose={() => setShortcutsModalOpen(false)}
+          />
         </>
       ) : null}
       </div>

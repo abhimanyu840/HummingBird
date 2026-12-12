@@ -6,6 +6,7 @@ import { Icon, type IconName } from './Icon';
 export interface CommandItem {
   id: string;
   label: string;
+  subtitle?: string;
   group?: string;
   shortcut?: string;
   keywords?: string[];
@@ -129,15 +130,31 @@ const styles = stylex.create({
     gap: tokens.spaceSm,
     minWidth: 0,
   },
+  itemText: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '1px',
+    minWidth: 0,
+  },
+  itemSubtitle: {
+    fontSize: '11px',
+    color: tokens.textMuted,
+    fontFamily: tokens.fontSans,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
   itemGroup: {
     fontSize: '11px',
     color: tokens.textMuted,
     fontFamily: tokens.fontSans,
+    flexShrink: 0,
   },
   shortcut: {
     fontSize: '11px',
     color: tokens.textMuted,
     fontFamily: tokens.fontMono,
+    flexShrink: 0,
   },
   empty: {
     paddingBlock: tokens.spaceLg,
@@ -145,6 +162,20 @@ const styles = stylex.create({
     textAlign: 'center',
     color: tokens.textMuted,
     fontSize: '13px',
+    fontFamily: tokens.fontSans,
+  },
+  footer: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingBlock: '8px',
+    paddingInline: tokens.spaceLg,
+    borderTopWidth: '1px',
+    borderTopStyle: 'solid',
+    borderTopColor: tokens.borderSubtle,
+    backgroundColor: tokens.bgSurface,
+    color: tokens.textMuted,
+    fontSize: '11px',
     fontFamily: tokens.fontSans,
   },
 });
@@ -168,7 +199,7 @@ export function CommandPalette({
       return items;
     }
     return items.filter((item) => {
-      const hay = [item.label, item.group ?? '', ...(item.keywords ?? [])]
+      const hay = [item.label, item.subtitle ?? '', item.group ?? '', ...(item.keywords ?? [])]
         .join(' ')
         .toLowerCase();
       return hay.includes(q);
@@ -303,7 +334,12 @@ export function CommandPalette({
                 >
                   <span {...stylex.props(styles.itemLeft)}>
                     {item.icon ? <Icon name={item.icon} size={16} /> : null}
-                    <span>{item.label}</span>
+                    <span {...stylex.props(styles.itemText)}>
+                      <span>{item.label}</span>
+                      {item.subtitle ? (
+                        <span {...stylex.props(styles.itemSubtitle)}>{item.subtitle}</span>
+                      ) : null}
+                    </span>
                     {item.group ? (
                       <span {...stylex.props(styles.itemGroup)}>{item.group}</span>
                     ) : null}
@@ -315,6 +351,10 @@ export function CommandPalette({
               );
             })
           )}
+        </div>
+
+        <div {...stylex.props(styles.footer)}>
+          <span>↑↓ Navigate · ↵ Select · Esc Close</span>
         </div>
       </div>
     </dialog>

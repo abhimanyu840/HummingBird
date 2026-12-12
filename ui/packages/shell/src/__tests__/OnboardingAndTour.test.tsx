@@ -5,6 +5,7 @@ import { MemoryRouter, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { GuidedTourOverlay } from '../components/GuidedTourOverlay';
 import { InContextHelpDrawer } from '../components/InContextHelpDrawer';
+import { KeyboardShortcutsModal } from '../components/KeyboardShortcutsModal';
 import { HelpPage } from '../layout/HelpPage';
 import { createAppStore } from '../store/store';
 import {
@@ -106,6 +107,10 @@ describe('Phase 23 Onboarding, Guided Tour & In-Context Help', () => {
       'topology',
       'connections',
       'admin',
+      'metrics',
+      'dashboards',
+      'reports',
+      'slos',
     ];
     for (const topic of topics) {
       act(() => {
@@ -118,7 +123,7 @@ describe('Phase 23 Onboarding, Guided Tour & In-Context Help', () => {
     }
 
     const guideLink = screen.getByRole('link', { name: 'Open full guide' });
-    expect(guideLink).toHaveAttribute('href', '#/help/guides');
+    expect(guideLink).toHaveAttribute('href', '#/help/guides?section=getting-started');
     fireEvent.click(guideLink);
 
     expect(store.getState().uiShell.helpDrawerTopic).toBeNull();
@@ -174,5 +179,15 @@ describe('Phase 23 Onboarding, Guided Tour & In-Context Help', () => {
 
     store.dispatch(setDataMode('demo'));
     expect(window.localStorage.getItem('hummingbird.dataMode')).toBe('demo');
+  });
+
+  it('KeyboardShortcutsModal renders global shortcuts and g-* navigation chords', () => {
+    render(<KeyboardShortcutsModal open={true} onClose={() => {}} />);
+    const modal = screen.getByTestId('keyboard-shortcuts-modal');
+    expect(modal).toBeInTheDocument();
+    expect(modal).toHaveTextContent('Open command palette');
+    expect(modal).toHaveTextContent('Show keyboard shortcuts');
+    expect(modal).toHaveTextContent('Service Health & SLOs');
+    expect(modal).toHaveTextContent('Help Center');
   });
 });
