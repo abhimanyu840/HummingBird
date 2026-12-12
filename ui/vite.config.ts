@@ -26,6 +26,7 @@ const aliases = {
   '@hummingbird/mfe-connections': fromRoot('./packages/mfe-connections/src/index.ts'),
   '@hummingbird/mfe-overview': fromRoot('./packages/mfe-overview/src/index.ts'),
   '@hummingbird/mfe-dashboards': fromRoot('./packages/mfe-dashboards/src/index.ts'),
+  '@hummingbird/mfe-service-health': fromRoot('./packages/mfe-service-health/src/index.ts'),
 };
 
 export default defineConfig(({ mode }) => {

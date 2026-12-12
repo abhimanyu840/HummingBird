@@ -31,7 +31,8 @@
       "@hummingbird/mfe-admin": ["packages/mfe-admin/src/index.ts"],
       "@hummingbird/mfe-connections": ["packages/mfe-connections/src/index.ts"],
       "@hummingbird/mfe-overview": ["packages/mfe-overview/src/index.ts"],
-      "@hummingbird/mfe-dashboards": ["packages/mfe-dashboards/src/index.ts"]
+      "@hummingbird/mfe-dashboards": ["packages/mfe-dashboards/src/index.ts"],
+      "@hummingbird/mfe-service-health": ["packages/mfe-service-health/src/index.ts"]
     }
   }
 }
