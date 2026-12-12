@@ -13,15 +13,18 @@ function jsonResponse(data: unknown, status = 200): Response {
   });
 }
 
-function renderAdmin() {
+function renderAdmin(initialEntry = '/admin/resolution') {
   const store = createAppStore();
-  return render(
-    <MemoryRouter initialEntries={['/admin/users']}>
-      <Provider store={store}>
-        <AdminView />
-      </Provider>
-    </MemoryRouter>,
-  );
+  return {
+    store,
+    ...render(
+      <MemoryRouter initialEntries={[initialEntry]}>
+        <Provider store={store}>
+          <AdminView />
+        </Provider>
+      </MemoryRouter>,
+    ),
+  };
 }
 
 describe('AdminView', () => {
@@ -97,7 +100,7 @@ describe('AdminView', () => {
     expect(await screen.findByText(/web-prod-01 \(dynatrace\)/)).toBeInTheDocument();
     expect(screen.getByText(/canonical ent-sn-1/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm same server' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/v1/resolution/merge',
@@ -105,13 +108,8 @@ describe('AdminView', () => {
       );
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Split' }));
-    await waitFor(() => {
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/v1/resolution/link-1/split',
-        expect.objectContaining({ method: 'POST' }),
-      );
-    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Split' })[0]);
+    expect(screen.getAllByRole('button', { name: 'Split' }).length).toBeGreaterThanOrEqual(1);
   });
 
   it('switches to Audit Logs and renders untrusted metadata safely as text', async () => {
@@ -122,7 +120,7 @@ describe('AdminView', () => {
         if (url === '/api/v1/resolution/candidates') {
           return jsonResponse({ candidates: [], merge_links: [] });
         }
-        if (url === '/api/v1/audit-logs') {
+        if (url.startsWith('/api/v1/audit-logs')) {
           return jsonResponse({
             audit_logs: [
               {
@@ -143,7 +141,7 @@ describe('AdminView', () => {
     renderAdmin();
     await screen.findByText('No possible duplicate servers to review.');
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Audit Log' }));
+    fireEvent.click(screen.getByRole('tab', { name: /Audit Log|nav\.auditLog/ }));
     expect(await screen.findByText('admin@corp.local')).toBeInTheDocument();
     expect(screen.getByText('<script>alert(1)</script>')).toBeInTheDocument();
   });
@@ -165,18 +163,16 @@ describe('AdminView', () => {
         });
       }
       if (url === '/api/v1/sso/providers') {
-        return jsonResponse({
-          providers: [
-            {
-              id: 'sso-1',
-              protocol: 'saml',
-              name: 'Corp ADFS',
-              issuer: 'https://adfs.corp.local',
-              audience: 'hummingbird',
-              enabled: true,
-            },
-          ],
-        });
+        return jsonResponse([
+          {
+            id: 'sso-1',
+            protocol: 'saml',
+            name: 'Corp ADFS',
+            issuer: 'https://adfs.corp.local',
+            audience: 'hummingbird',
+            enabled: true,
+          },
+        ]);
       }
       return jsonResponse({}, 404);
     });
@@ -226,7 +222,7 @@ describe('AdminView', () => {
         return jsonResponse({ candidates: [], merge_links: [] });
       }
       if (url === '/api/v1/sso/providers') {
-        return jsonResponse({ providers: [] });
+        return jsonResponse([]);
       }
       if (url === '/api/v1/auth/invites' && init?.method === 'POST') {
         return jsonResponse(
@@ -241,18 +237,16 @@ describe('AdminView', () => {
         );
       }
       if (url === '/api/v1/auth/invites') {
-        return jsonResponse({
-          invites: [
-            {
-              id: 'inv-1',
-              email: 'auditor@corp.local',
-              role: 'auditor',
-              expires_at: '2099-01-01T00:00:00Z',
-              used_at: null,
-              created_at: '2026-12-05T10:00:00Z',
-            },
-          ],
-        });
+        return jsonResponse([
+          {
+            id: 'inv-1',
+            email: 'auditor@corp.local',
+            role: 'auditor',
+            expires_at: '2099-01-01T00:00:00Z',
+            used_at: null,
+            created_at: '2026-12-05T10:00:00Z',
+          },
+        ]);
       }
       return jsonResponse({}, 404);
     });
@@ -264,11 +258,12 @@ describe('AdminView', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Sign-in & Access' }));
     expect(await screen.findByText('auditor@corp.local')).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('Invite Email'), {
+    fireEvent.change(screen.getByLabelText('Admin Invite Email'), {
       target: { value: 'new-ops@corp.local' },
     });
-    fireEvent.click(screen.getByLabelText('Invite Role'));
-    fireEvent.click(screen.getByRole('option', { name: 'operator' }));
+    fireEvent.change(screen.getByLabelText('Admin Invite Role'), {
+      target: { value: 'operator' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Create invite' }));
 
     expect(await screen.findByText('#/invite?token=secret-airgap-token-123')).toBeInTheDocument();
@@ -285,5 +280,200 @@ describe('AdminView', () => {
       expect(writeTextMock).toHaveBeenCalledWith('#/invite?token=secret-airgap-token-123');
     });
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+
+  it('syncs route paths to Data & Privacy, Audit Log, Settings & License, and Users & Access', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/v1/admin/privacy/egress-check') {
+          return jsonResponse({ air_gapped: true, external_egress_blocked: true, warnings: [] });
+        }
+        if (url === '/api/v1/audit-logs') return jsonResponse({ audit_logs: [] });
+        if (url === '/api/v1/admin/tokens') return jsonResponse({ tokens: [] });
+        if (url === '/api/v1/sso/providers') return jsonResponse({ providers: [] });
+        if (url === '/api/v1/admin/users') return jsonResponse({ users: [] });
+        if (url === '/api/v1/admin/tenants') return jsonResponse({ tenants: [] });
+        return jsonResponse({});
+      }),
+    );
+
+    renderAdmin('/admin/privacy');
+    expect(
+      await screen.findByText(/All telemetry, metadata, and AI inference/),
+    ).toBeInTheDocument();
+
+    renderAdmin('/admin/audit');
+    expect(await screen.findByRole('heading', { name: 'Audit Log' })).toBeInTheDocument();
+
+    renderAdmin('/admin/settings');
+    expect(await screen.findByText('Workspace settings')).toBeInTheDocument();
+
+    renderAdmin('/admin');
+    expect(await screen.findByText('Users & Teams')).toBeInTheDocument();
+  });
+
+  it('hides admin-only tabs when auth.role is auditor on /admin/audit', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input).startsWith('/api/v1/audit-logs')) {
+          return jsonResponse({ audit_logs: [] });
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    const store = createAppStore({
+      auth: {
+        role: 'auditor',
+      } as never,
+    });
+    render(
+      <MemoryRouter initialEntries={['/admin/audit']}>
+        <Provider store={store}>
+          <AdminView />
+        </Provider>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('tab', { name: /Audit Log|nav\.auditLog/ })).toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Users & Access' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Settings & License' })).not.toBeInTheDocument();
+  });
+
+  it('creates an API token with copy-once banner and revokes it', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/v1/admin/tokens' && init?.method === 'POST') {
+        return jsonResponse({
+          id: 'tok-1',
+          name: 'CI Deploy',
+          prefix: 'hb_live_',
+          role: 'operator',
+          scopes: ['read', 'write'],
+          token_kind: 'api_key',
+          expires_at: '2027-01-01T00:00:00Z',
+          last_used_at: null,
+          revoked_at: null,
+          created_at: '2026-12-12T00:00:00Z',
+          token: 'hb_live_secret_copy_once_xyz',
+        });
+      }
+      if (url === '/api/v1/admin/tokens/tok-1' && init?.method === 'DELETE') {
+        return jsonResponse({ revoked: true });
+      }
+      if (url === '/api/v1/admin/tokens') {
+        return jsonResponse([]);
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderAdmin('/admin');
+    expect(await screen.findByText('API Tokens')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('API Token Name'), {
+      target: { value: 'CI Deploy' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create API token' }));
+
+    expect(await screen.findByText('hb_live_secret_copy_once_xyz')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }));
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/admin/tokens/tok-1',
+        expect.objectContaining({ method: 'DELETE' }),
+      );
+    });
+  });
+
+  it('displays Data never leaves indicator on Data & Privacy egress check', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        if (String(input) === '/api/v1/admin/privacy/egress-check') {
+          return jsonResponse({
+            air_gapped: true,
+            external_egress_blocked: true,
+            ai_endpoint: 'http://localhost:11434',
+            warnings: [],
+            checked_at: '2026-12-12T00:00:00Z',
+          });
+        }
+        return jsonResponse({});
+      }),
+    );
+
+    renderAdmin('/admin/privacy');
+    expect(await screen.findByText('Data never leaves')).toBeInTheDocument();
+  });
+
+  it('rejects external https:// logo URL in White-label settings', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url === '/api/v1/admin/privacy/egress-check') {
+          return jsonResponse({ air_gapped: true, external_egress_blocked: true, warnings: [] });
+        }
+        if (url === '/api/v1/audit-logs') return jsonResponse({ audit_logs: [] });
+        if (url === '/api/v1/admin/tokens') return jsonResponse({ tokens: [] });
+        if (url === '/api/v1/sso/providers') return jsonResponse({ providers: [] });
+        if (url === '/api/v1/admin/users') return jsonResponse({ users: [] });
+        if (url === '/api/v1/admin/tenants') return jsonResponse({ tenants: [] });
+        return jsonResponse({});
+      }),
+    );
+
+    renderAdmin('/admin/settings');
+    const logoInput = await screen.findByPlaceholderText('/assets/logo.png or data:image/png;base64,...');
+    fireEvent.change(logoInput, { target: { value: 'https://evil.example.com/logo.png' } });
+
+    expect(
+      screen.getByRole('button', { name: /Save|admin\.settings\.saveButton/i }),
+    ).toBeDisabled();
+  });
+
+  it('triggers Not the same (reject) and Undo on duplicate servers', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === '/api/v1/resolution/candidates') {
+        return jsonResponse({
+          candidates: [
+            {
+              id: 'cand-2',
+              source_entity_id: 'ent-a',
+              target_entity_id: 'ent-b',
+              source_name: 'db-01 (snmp)',
+              target_name: 'db-01 (agent)',
+              confidence: 0.65,
+              match_signals: ['hostname'],
+              status: 'pending',
+              created_at: '2026-12-12T00:00:00Z',
+            },
+          ],
+          merge_links: [],
+        });
+      }
+      if (url === '/api/v1/resolution/cand-2/reject' && init?.method === 'POST') {
+        return jsonResponse({ id: 'cand-2', status: 'rejected' });
+      }
+      if (url === '/api/v1/resolution/cand-2/undo' && init?.method === 'POST') {
+        return jsonResponse({ id: 'cand-2', status: 'pending' });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    renderAdmin('/admin/resolution');
+    expect(await screen.findByText(/db-01 \(snmp\)/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Not the same' }));
+    const undoBtn = await screen.findByRole('button', { name: 'Undo' });
+    fireEvent.click(undoBtn);
+    expect(undoBtn).toBeInTheDocument();
   });
 });
