@@ -71,11 +71,15 @@ RBAC_CASES: list[tuple[str, str, str, dict | None, tuple[int, ...]]] = [
     ("operator", "GET", "/api/v1/sso/providers", None, (403,)),
     ("auditor", "GET", "/api/v1/sso/providers", None, (403,)),
     ("admin", "GET", "/api/v1/sso/providers", None, (200,)),
-    # Overview (all 4 roles)
+    # Overview & Workspace Status (all 4 roles)
     ("viewer", "GET", "/api/v1/overview", None, (200,)),
     ("operator", "GET", "/api/v1/overview", None, (200,)),
     ("auditor", "GET", "/api/v1/overview", None, (200,)),
     ("admin", "GET", "/api/v1/overview", None, (200,)),
+    ("viewer", "GET", "/api/v1/workspace-status", None, (200,)),
+    ("operator", "GET", "/api/v1/workspace-status", None, (200,)),
+    ("auditor", "GET", "/api/v1/workspace-status", None, (200,)),
+    ("admin", "GET", "/api/v1/workspace-status", None, (200,)),
     # Hosts / Metrics / Logs / PromQL / Topology / Resolution read
     ("viewer", "GET", "/api/v1/hosts", None, (200,)),
     ("viewer", "GET", "/api/v1/metrics/query?metric_name=cpu.usage_pct", None, (200,)),

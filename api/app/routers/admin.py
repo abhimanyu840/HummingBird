@@ -10,7 +10,6 @@ import io
 import ipaddress
 import json
 import re
-import socket
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -19,7 +18,6 @@ from typing import Any, Literal, Protocol, TypeVar
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-import clickhouse_connect
 import psycopg
 from ai.llm.pii import mask_pii
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
@@ -29,6 +27,7 @@ from app.audit import AuditLogger, get_audit_logger
 from app.auth import AuthContext
 from app.config import Settings, get_settings
 from app.rbac import ROLE_PERMISSIONS, VALID_ROLES, require_role
+from app.services.health_probe import probe_system_health
 
 router = APIRouter(prefix="/api/v1/admin", tags=["admin"])
 
@@ -1669,67 +1668,7 @@ async def upload_license(
     return result
 
 
-async def _probe_system_health(
-    tenant_id: UUID, settings: Settings, store: AdminStore
-) -> dict[str, Any]:
-    def _check_pg() -> dict[str, Any]:
-        with psycopg.Connection.connect(settings.pg_app_dsn, connect_timeout=2) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1")
-        return {"status": "healthy"}
-
-    def _check_ch() -> dict[str, Any]:
-        client = clickhouse_connect.get_client(
-            host=settings.ch_host,
-            port=settings.ch_port,
-            username=settings.ch_user,
-            password=settings.ch_password,
-            database=settings.ch_db,
-            connect_timeout=2,
-        )
-        try:
-            client.command("SELECT 1")
-            return {"status": "healthy"}
-        finally:
-            client.close()
-
-    def _check_valkey() -> dict[str, Any]:
-        with socket.create_connection(("127.0.0.1", 6379), timeout=1.5) as sock:
-            sock.sendall(b"*1\r\n$4\r\nPING\r\n")
-            ok = b"PONG" in sock.recv(64)
-        return {"status": "healthy" if ok else "degraded"}
-
-    async def _bounded(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-        try:
-            return await asyncio.wait_for(asyncio.to_thread(fn), timeout=3.0)
-        except Exception as exc:  # noqa: BLE001
-            return {"status": "unhealthy", "error": type(exc).__name__}
-
-    pg_res, ch_res, vk_res = await asyncio.gather(
-        _bounded(_check_pg),
-        _bounded(_check_ch),
-        _bounded(_check_valkey),
-    )
-    try:
-        ingest_stats = await asyncio.wait_for(store.get_ingest_stats(tenant_id), timeout=3.0)
-    except Exception:  # noqa: BLE001
-        ingest_stats = {"data_sources_total": 0, "data_sources_enabled": 0}
-
-    overall = (
-        "healthy"
-        if all(x.get("status") == "healthy" for x in (pg_res, ch_res, vk_res))
-        else "degraded"
-    )
-    return {
-        "status": overall,
-        "checked_at": datetime.now(UTC).isoformat(),
-        "components": {
-            "postgres": pg_res,
-            "clickhouse": ch_res,
-            "valkey": vk_res,
-        },
-        "ingest": ingest_stats,
-    }
+_probe_system_health = probe_system_health
 
 
 @router.get("/system-health")
