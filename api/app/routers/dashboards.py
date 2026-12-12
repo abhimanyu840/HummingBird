@@ -19,8 +19,8 @@ import hashlib
 import json
 import re
 import secrets
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Protocol, TypeVar
 from uuid import UUID, uuid4
@@ -39,6 +39,7 @@ from app.pdf_writer import (
     build_offline_pdf,
 )
 from app.rbac import require_permission
+from app.service_health_math import compute_capacity_forecast, compute_error_budget
 
 router = APIRouter(tags=["dashboards"])
 
@@ -634,6 +635,8 @@ class TenantTelemetrySnapshot:
     incidents: list[dict[str, Any]]
     alert_rules_total: int
     alert_rules_enabled: int
+    slo_evaluations: list[dict[str, Any]] = field(default_factory=list)
+    capacity_forecasts: list[dict[str, Any]] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -741,6 +744,115 @@ def _capacity_status(cpu: Any, mem: Any, disk: Any) -> str:
     return "normal"
 
 
+def _format_slo_row(
+    item: Mapping[str, Any],
+) -> tuple[tuple[str, str, str, str, str, str, str], str]:
+    slo_meta = item.get("slo") if isinstance(item.get("slo"), Mapping) else {}
+    service_name = str(slo_meta.get("service_name") or item.get("service_name") or "n/a")
+    slo_name = str(slo_meta.get("name") or item.get("slo_name") or item.get("name") or "n/a")
+
+    target_raw = (
+        slo_meta.get("target_pct")
+        if slo_meta.get("target_pct") is not None
+        else item.get("target_pct")
+    )
+    observed_raw = item.get("observed_pct")
+
+    target_val: float | None = None
+    if target_raw is not None:
+        try:
+            target_val = float(target_raw)
+        except (TypeError, ValueError):
+            target_val = None
+
+    observed_val: float | None = None
+    if observed_raw is not None:
+        try:
+            observed_val = float(observed_raw)
+        except (TypeError, ValueError):
+            observed_val = None
+
+    budget_rem_raw = item.get("error_budget_remaining_pct")
+    burn_raw = item.get("burn_rate")
+    status_raw = item.get("status")
+
+    if target_val is not None and (
+        budget_rem_raw is None or burn_raw is None or status_raw is None
+    ):
+        computed = compute_error_budget(target_val, observed_val)
+        if budget_rem_raw is None:
+            budget_rem_raw = computed.error_budget_remaining_pct
+        if burn_raw is None:
+            burn_raw = computed.burn_rate
+        if status_raw is None:
+            status_raw = computed.status
+
+    target_str = f"{target_val:.2f}%" if target_val is not None else "n/a"
+    observed_str = f"{observed_val:.2f}%" if observed_val is not None else "n/a"
+    try:
+        budget_str = f"{float(budget_rem_raw):.1f}%" if budget_rem_raw is not None else "n/a"
+    except (TypeError, ValueError):
+        budget_str = "n/a"
+    try:
+        burn_str = f"{float(burn_raw):.2f}x" if burn_raw is not None else "n/a"
+    except (TypeError, ValueError):
+        burn_str = "n/a"
+    status_str = str(status_raw or "no_data")
+
+    row = (
+        service_name,
+        slo_name,
+        target_str,
+        observed_str,
+        budget_str,
+        burn_str,
+        status_str,
+    )
+    return row, status_str
+
+
+def _format_capacity_forecast_row(
+    item: Mapping[str, Any],
+) -> tuple[str, str, str, str, str]:
+    raw_points = item.get("points")
+    if (
+        isinstance(raw_points, (list, tuple))
+        and item.get("status") is None
+        and item.get("days_to_full") is None
+    ):
+        fc = compute_capacity_forecast(raw_points)
+        data: Mapping[str, Any] = fc.model_dump()
+    else:
+        data = item
+
+    host_label = str(item.get("hostname") or data.get("host_id") or item.get("host_id") or "n/a")
+    current_str = _fmt_pct(data.get("current_pct"))
+
+    days_raw = data.get("days_to_full")
+    low_raw = data.get("days_to_full_low")
+    high_raw = data.get("days_to_full_high")
+    status_str = str(data.get("status") or ("insufficient_data" if days_raw is None else "ok"))
+
+    if days_raw is None:
+        days_str = "Not enough data"
+        range_str = "n/a"
+    else:
+        try:
+            days_val = float(days_raw)
+            days_str = "0.0 days" if days_val == 0.0 else f"~{days_val:.1f} days"
+        except (TypeError, ValueError):
+            days_str = "Not enough data"
+        if low_raw is not None and high_raw is not None:
+            try:
+                range_str = f"{float(low_raw):.1f}-{float(high_raw):.1f} days"
+            except (TypeError, ValueError):
+                range_str = "n/a"
+        else:
+            range_str = "n/a"
+
+    return (host_label, current_str, days_str, range_str, status_str)
+
+
 def _build_report_artifact(
     report: ScheduledReportItem,
     snapshot: TenantTelemetrySnapshot,
@@ -767,6 +879,7 @@ def _build_report_artifact(
         "online_hosts": online_hosts,
         "open_problems": len(open_incidents),
     }
+    row_count_total: int | None = None
 
     if report.report_type == "weekly_health":
         title = f"Weekly Health Report - {report.name}"
@@ -815,18 +928,9 @@ def _build_report_artifact(
         else:
             avail_text = "n/a — no hosts reporting"
             summary["observed_availability_pct"] = None
-        slo_note = (
-            "Custom Service SLO error budgets are configured in Service Health (Phase U14)."
-        )
-        summary["slo_note"] = slo_note
-        summary_pairs = [
-            ("Observed Host Availability", avail_text),
-            ("Active Hosts", str(total_hosts)),
-            ("Online Hosts", str(online_hosts)),
-            ("Open Incidents", str(len(open_incidents))),
-        ]
-        headers = ("Hostname", "Status", "Observed Availability", "Last Seen")
-        rows = tuple(
+
+        host_headers = ("Hostname", "Status", "Observed Availability", "Last Seen")
+        host_rows = tuple(
             (
                 str(h.get("hostname", "")),
                 str(h.get("status", "unknown")),
@@ -837,23 +941,95 @@ def _build_report_artifact(
             )
             for h in hosts
         )
-        sections = (
-            PdfTableSection(
-                heading="Host Availability Breakdown",
-                headers=headers,
-                rows=rows,
-                notes=(
-                    f"Observed fleet availability: {avail_text}",
-                    slo_note,
+
+        slo_headers = (
+            "Service",
+            "SLO",
+            "Target %",
+            "Observed %",
+            "Budget Remaining %",
+            "Burn Rate",
+            "Status",
+        )
+        slo_formatted = [_format_slo_row(item) for item in snapshot.slo_evaluations]
+        slo_rows = tuple(row for row, _ in slo_formatted)
+        slo_statuses = [st for _, st in slo_formatted]
+
+        if slo_rows:
+            slo_breached = sum(1 for st in slo_statuses if st == "breached")
+            slo_healthy = sum(1 for st in slo_statuses if st == "healthy")
+            slo_note = f"Evaluated {len(slo_rows)} Service SLO(s) from live telemetry."
+            summary["slo_count"] = len(slo_rows)
+            summary["slos_healthy"] = slo_healthy
+            summary["slos_breached"] = slo_breached
+            summary["slo_note"] = slo_note
+            summary_pairs = [
+                ("Observed Host Availability", avail_text),
+                ("Active Hosts", str(total_hosts)),
+                ("Online Hosts", str(online_hosts)),
+                ("Open Incidents", str(len(open_incidents))),
+                ("Service SLOs Evaluated", str(len(slo_rows))),
+                ("SLOs Breached", str(slo_breached)),
+            ]
+            sections = (
+                PdfTableSection(
+                    heading="Service SLO Compliance",
+                    headers=slo_headers,
+                    rows=slo_rows,
+                    notes=(
+                        slo_note,
+                        "Missing telemetry buckets or unevaluated SLOs appear as n/a.",
+                    ),
                 ),
-            ),
-        )
-        csv_comments = (
-            f"Report: {title}",
-            f"Workspace: {snapshot.workspace_name}",
-            f"Observed Availability: {avail_text}",
-            slo_note,
-        )
+                PdfTableSection(
+                    heading="Host Availability Breakdown",
+                    headers=host_headers,
+                    rows=host_rows,
+                    notes=(f"Observed fleet availability: {avail_text}",),
+                ),
+            )
+            headers = slo_headers
+            rows = slo_rows
+            row_count_total = len(slo_rows) + len(host_rows)
+            csv_comments = (
+                f"Report: {title}",
+                f"Workspace: {snapshot.workspace_name}",
+                f"Observed Availability: {avail_text}",
+                slo_note,
+            )
+        else:
+            slo_note = (
+                "No custom Service SLOs configured yet — "
+                "configure targets in Service Health (SLOs)."
+            )
+            summary["slo_count"] = 0
+            summary["slo_note"] = slo_note
+            summary_pairs = [
+                ("Observed Host Availability", avail_text),
+                ("Active Hosts", str(total_hosts)),
+                ("Online Hosts", str(online_hosts)),
+                ("Open Incidents", str(len(open_incidents))),
+            ]
+            headers = host_headers
+            rows = host_rows
+            row_count_total = len(host_rows)
+            sections = (
+                PdfTableSection(
+                    heading="Host Availability Breakdown",
+                    headers=host_headers,
+                    rows=host_rows,
+                    notes=(
+                        f"Observed fleet availability: {avail_text}",
+                        slo_note,
+                    ),
+                ),
+            )
+            csv_comments = (
+                f"Report: {title}",
+                f"Workspace: {snapshot.workspace_name}",
+                f"Observed Availability: {avail_text}",
+                slo_note,
+            )
 
     elif report.report_type == "top_problems":
         title = f"Top Problems Report - {report.name}"
@@ -933,7 +1109,11 @@ def _build_report_artifact(
             ("Warning (>=80%)", str(warning_count)),
             ("Critical (>=90%)", str(critical_count)),
         ]
-        sections = (
+        fc_headers = ("Host", "Current %", "Days to Full", "95% Range", "Status")
+        fc_rows = tuple(
+            _format_capacity_forecast_row(fc) for fc in snapshot.capacity_forecasts
+        )
+        section_list: list[PdfTableSection] = [
             PdfTableSection(
                 heading="Host Resource Capacity",
                 headers=headers,
@@ -942,8 +1122,44 @@ def _build_report_artifact(
                     "Thresholds: >=80% warning, >=90% critical. "
                     "Metrics not yet reported appear as n/a.",
                 ),
-            ),
-        )
+            )
+        ]
+        if fc_rows:
+            insufficient_count = sum(1 for r in fc_rows if r[2] == "Not enough data")
+            summary["capacity_forecasts_count"] = len(fc_rows)
+            summary["capacity_forecasts_insufficient"] = insufficient_count
+            summary_pairs.append(("Disk Forecasts Evaluated", str(len(fc_rows))))
+            section_list.append(
+                PdfTableSection(
+                    heading="Disk Capacity Forecast",
+                    headers=fc_headers,
+                    rows=fc_rows,
+                    notes=(
+                        "OLS regression with 95% Student-t prediction interval; "
+                        "sparse series report 'Not enough data'.",
+                    ),
+                )
+            )
+            if not rows:
+                headers = fc_headers
+                rows = fc_rows
+            else:
+                csv_forecast_rows = tuple(
+                    (
+                        host_lbl,
+                        "n/a",
+                        "n/a",
+                        cur_lbl,
+                        f"Forecast: {days_lbl} (95% {range_lbl}) [{st_lbl}]",
+                    )
+                    for host_lbl, cur_lbl, days_lbl, range_lbl, st_lbl in fc_rows
+                )
+                rows = rows + csv_forecast_rows
+            row_count_total = len(cap_rows) + len(fc_rows)
+        else:
+            summary["capacity_forecasts_count"] = 0
+            row_count_total = len(cap_rows)
+        sections = tuple(section_list)
         csv_comments = (
             f"Report: {title}",
             f"Workspace: {snapshot.workspace_name}",
@@ -952,6 +1168,7 @@ def _build_report_artifact(
 
     if report.format == "csv":
         artifact = build_csv_bytes(headers=headers, rows=rows, metadata_comments=csv_comments)
+        reported_rows = len(rows)
     else:
         artifact = build_offline_pdf(
             title=title,
@@ -960,13 +1177,14 @@ def _build_report_artifact(
             summary_pairs=summary_pairs,
             sections=sections,
         )
+        reported_rows = row_count_total if row_count_total is not None else len(rows)
 
     if len(artifact) > MAX_REPORT_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
             detail=f"Report artifact exceeds {MAX_REPORT_BYTES} bytes",
         )
-    return artifact, len(rows), summary
+    return artifact, reported_rows, summary
 
 
 # ---------------------------------------------------------------------------
@@ -1816,7 +2034,7 @@ class PostgresDashboardsStore:
         await self._run_sync(_op)
 
     async def gather_telemetry_snapshot(self, tenant_id: UUID) -> TenantTelemetrySnapshot:
-        def _op() -> TenantTelemetrySnapshot:
+        def _op() -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], int, int]:
             workspace_name = "Hummingbird"
             hosts: list[dict[str, Any]] = []
             incidents: list[dict[str, Any]] = []
@@ -1898,15 +2116,63 @@ class PostgresDashboardsStore:
                                 pass
             except Exception:
                 pass
-            return TenantTelemetrySnapshot(
-                workspace_name=workspace_name,
-                hosts=hosts,
-                incidents=incidents,
-                alert_rules_total=rules_total,
-                alert_rules_enabled=rules_enabled,
+            return workspace_name, hosts, incidents, rules_total, rules_enabled
+
+        workspace_name, hosts, incidents, rules_total, rules_enabled = await self._run_sync(_op)
+
+        # [HUMAN REVIEW] Strictly tenant-scoped U14 SLO & capacity population; safely
+        # degrades to empty lists if Postgres migration 00016 or ClickHouse is unavailable.
+        slo_evaluations: list[dict[str, Any]] = []
+        capacity_forecasts: list[dict[str, Any]] = []
+        try:
+            from app.routers.service_health import (
+                MAX_SERVICES_LIMIT,
+                MAX_SLOS_TENANT_LIMIT,
+                PostgresServiceHealthStore,
+                _build_capacity_forecasts,
+                _evaluate_slo_item,
             )
 
-        return await self._run_sync(_op)
+            sh_store = PostgresServiceHealthStore(self._settings)
+            try:
+                services = await sh_store.list_services(tenant_id, limit=MAX_SERVICES_LIMIT)
+                slos = await sh_store.list_slos(tenant_id, limit=MAX_SLOS_TENANT_LIMIT)
+                svc_by_id = {s.id: s for s in services}
+                for slo in slos:
+                    if not slo.enabled:
+                        continue
+                    ev = await _evaluate_slo_item(
+                        sh_store, tenant_id, slo, svc_by_id.get(slo.service_id)
+                    )
+                    slo_evaluations.append(ev.model_dump())
+            except Exception:
+                slo_evaluations = []
+
+            try:
+                forecasts = await _build_capacity_forecasts(
+                    sh_store,
+                    tenant_id,
+                    metric="disk",
+                    window_days=14,
+                    horizon_days=30,
+                    limit=50,
+                )
+                capacity_forecasts = [fc.model_dump() for fc in forecasts]
+            except Exception:
+                capacity_forecasts = []
+        except Exception:
+            slo_evaluations = []
+            capacity_forecasts = []
+
+        return TenantTelemetrySnapshot(
+            workspace_name=workspace_name,
+            hosts=hosts,
+            incidents=incidents,
+            alert_rules_total=rules_total,
+            alert_rules_enabled=rules_enabled,
+            slo_evaluations=slo_evaluations,
+            capacity_forecasts=capacity_forecasts,
+        )
 
     async def list_saved_views(
         self,

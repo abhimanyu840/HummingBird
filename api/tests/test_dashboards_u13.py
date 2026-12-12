@@ -1134,7 +1134,8 @@ def test_offline_reports_pdf_csv_validation_and_honesty(harness: _Harness) -> No
         if report_type == "sla_slo":
             assert b"99.98" not in dl.content
             assert b"66.67%" in dl.content
-            assert b"Phase U14" in dl.content
+            assert b"Service Health \\(SLOs\\)" in dl.content
+            assert b"No custom Service SLOs configured yet" in dl.content
 
     # Empty tenant SLA/SLO report reports honest "n/a" (never 99.98%)
     r = harness.client.post(
@@ -1371,3 +1372,210 @@ def test_migration_00015_rls_and_security_definer_invariants() -> None:
     assert "SECURITY DEFINER" in sql
     assert "SET search_path = public" in sql
     assert "GRANT EXECUTE ON FUNCTION resolve_kiosk_token(TEXT) TO hummingbird_app;" in sql
+
+
+# ---------------------------------------------------------------------------
+# Phase 35 (U14-03 / U14-04 / U14-06) Regression Tests for U13 Reports
+# ---------------------------------------------------------------------------
+
+
+def test_u14_sla_slo_report_real_data_and_honest_empty_state(harness: _Harness) -> None:
+    # 1. Empty SLO evaluations -> honest empty-state note, zero fabricated SLA percentages
+    rep_empty = harness.client.post(
+        "/api/v1/reports",
+        headers=harness.auth("op_a1"),
+        json={"name": "SLO Empty Check", "report_type": "sla_slo", "format": "pdf"},
+    )
+    assert rep_empty.status_code == 201
+    run_empty = harness.client.post(
+        f"/api/v1/reports/{rep_empty.json()['report']['id']}/run",
+        headers=harness.auth("op_a1"),
+    )
+    assert run_empty.status_code == 201
+    assert run_empty.json()["run"]["summary"]["slo_count"] == 0
+    dl_empty = harness.client.get(
+        f"/api/v1/reports/runs/{run_empty.json()['run']['id']}/download",
+        headers=harness.auth("viewer_a"),
+    )
+    assert dl_empty.status_code == 200
+    assert b"No custom Service SLOs configured yet" in dl_empty.content
+    assert b"Service Health \\(SLOs\\)" in dl_empty.content
+    assert b"99.98" not in dl_empty.content
+
+    # 2. Populated U14 SLO evaluations -> renders Service SLO Compliance table & honest n/a
+    base_snap = harness.store.snapshots[TENANT_A]
+    harness.store.snapshots[TENANT_A] = TenantTelemetrySnapshot(
+        workspace_name=base_snap.workspace_name,
+        hosts=base_snap.hosts,
+        incidents=base_snap.incidents,
+        alert_rules_total=base_snap.alert_rules_total,
+        alert_rules_enabled=base_snap.alert_rules_enabled,
+        slo_evaluations=[
+            {
+                "slo": {
+                    "service_name": "Payments API",
+                    "name": "API Availability",
+                    "target_pct": 99.9,
+                },
+                "observed_pct": 99.85,
+                # Omit precomputed budget/burn fields to exercise compute_error_budget path
+            },
+            {
+                "slo": {
+                    "service_name": "=SLO_INJECT",
+                    "name": "Checkout Latency",
+                    "target_pct": 99.5,
+                },
+                "observed_pct": None,
+                "error_budget_remaining_pct": None,
+                "burn_rate": None,
+                "status": "no_data",
+            },
+        ],
+        capacity_forecasts=base_snap.capacity_forecasts,
+    )
+
+    rep_real = harness.client.post(
+        "/api/v1/reports",
+        headers=harness.auth("op_a1"),
+        json={"name": "SLO Real Check", "report_type": "sla_slo", "format": "pdf"},
+    )
+    assert rep_real.status_code == 201
+    run_real = harness.client.post(
+        f"/api/v1/reports/{rep_real.json()['report']['id']}/run",
+        headers=harness.auth("op_a1"),
+    )
+    assert run_real.status_code == 201
+    run_summary = run_real.json()["run"]["summary"]
+    assert run_summary["slo_count"] == 2
+    assert run_summary["slos_breached"] == 1
+    dl_real = harness.client.get(
+        f"/api/v1/reports/runs/{run_real.json()['run']['id']}/download",
+        headers=harness.auth("viewer_a"),
+    )
+    assert dl_real.status_code == 200
+    assert b"Service SLO Compliance" in dl_real.content
+    assert b"Payments" in dl_real.content
+    assert b"99.85%" in dl_real.content
+    assert b"1.50x" in dl_real.content
+    assert b"0.0%" in dl_real.content
+    assert b"no_data" in dl_real.content
+    assert b"n/a" in dl_real.content
+    assert b"99.98" not in dl_real.content
+
+    # 3. CSV export neutralizes formula-prefixed service names
+    rep_csv = harness.client.post(
+        "/api/v1/reports",
+        headers=harness.auth("op_a1"),
+        json={"name": "SLO Real CSV", "report_type": "sla_slo", "format": "csv"},
+    )
+    run_csv = harness.client.post(
+        f"/api/v1/reports/{rep_csv.json()['report']['id']}/run",
+        headers=harness.auth("op_a1"),
+    )
+    dl_csv = harness.client.get(
+        f"/api/v1/reports/runs/{run_csv.json()['run']['id']}/download",
+        headers=harness.auth("viewer_a"),
+    )
+    csv_text = dl_csv.content.decode("utf-8")
+    assert "'=SLO_INJECT" in csv_text
+    assert "Payments API,API Availability,99.90%,99.85%,0.0%,1.50x,breached" in csv_text
+
+
+def test_u14_capacity_report_forecasts_and_not_enough_data(harness: _Harness) -> None:
+    base_snap = harness.store.snapshots[TENANT_A]
+    harness.store.snapshots[TENANT_A] = TenantTelemetrySnapshot(
+        workspace_name=base_snap.workspace_name,
+        hosts=base_snap.hosts,
+        incidents=base_snap.incidents,
+        alert_rules_total=base_snap.alert_rules_total,
+        alert_rules_enabled=base_snap.alert_rules_enabled,
+        slo_evaluations=base_snap.slo_evaluations,
+        capacity_forecasts=[
+            {
+                "host_id": "db-01.acme.local",
+                "current_pct": 82.4,
+                "days_to_full": 14.3,
+                "days_to_full_low": 11.2,
+                "days_to_full_high": 18.6,
+                "status": "warning",
+            },
+            {
+                "host_id": "sparse-01.acme.local",
+                "current_pct": 48.0,
+                "days_to_full": None,
+                "days_to_full_low": None,
+                "days_to_full_high": None,
+                "status": "insufficient_data",
+            },
+            {
+                "host_id": "=CMD('disk')",
+                "points": [(0.0, 40.0), (0.1, 41.0)],  # < 6 pts -> compute_capacity_forecast
+            },
+        ],
+    )
+
+    rep_pdf = harness.client.post(
+        "/api/v1/reports",
+        headers=harness.auth("op_a1"),
+        json={"name": "Capacity Forecast PDF", "report_type": "capacity", "format": "pdf"},
+    )
+    assert rep_pdf.status_code == 201
+    run_pdf = harness.client.post(
+        f"/api/v1/reports/{rep_pdf.json()['report']['id']}/run",
+        headers=harness.auth("op_a1"),
+    )
+    assert run_pdf.status_code == 201
+    run_summary = run_pdf.json()["run"]["summary"]
+    assert run_summary["capacity_forecasts_count"] == 3
+    assert run_summary["capacity_forecasts_insufficient"] == 2
+
+    dl_pdf = harness.client.get(
+        f"/api/v1/reports/runs/{run_pdf.json()['run']['id']}/download",
+        headers=harness.auth("viewer_a"),
+    )
+    assert dl_pdf.status_code == 200
+    assert b"Disk Capacity Forecast" in dl_pdf.content
+    assert b"db-01.acme.local" in dl_pdf.content
+    assert b"~14.3 days" in dl_pdf.content
+    assert b"11.2-18.6 days" in dl_pdf.content
+    assert b"Not enough data" in dl_pdf.content
+
+    # CSV export includes forecast rows with formula-injection neutralization
+    rep_csv = harness.client.post(
+        "/api/v1/reports",
+        headers=harness.auth("op_a1"),
+        json={"name": "Capacity Forecast CSV", "report_type": "capacity", "format": "csv"},
+    )
+    run_csv = harness.client.post(
+        f"/api/v1/reports/{rep_csv.json()['report']['id']}/run",
+        headers=harness.auth("op_a1"),
+    )
+    dl_csv = harness.client.get(
+        f"/api/v1/reports/runs/{run_csv.json()['run']['id']}/download",
+        headers=harness.auth("viewer_a"),
+    )
+    csv_text = dl_csv.content.decode("utf-8")
+    assert "'=CMD('disk')" in csv_text
+    assert "Not enough data" in csv_text
+    assert "11.2-18.6 days" in csv_text
+
+
+def test_postgres_dashboards_snapshot_degrades_safely_without_db() -> None:
+    import asyncio
+
+    from app.routers.dashboards import PostgresDashboardsStore
+
+    settings = Settings(
+        pg_app_dsn="postgresql://unused:unused@127.0.0.1:1/unused",
+        ch_host="127.0.0.1",
+        ch_port=1,
+        ch_user="default",
+        ch_password="",
+        ch_db="default",
+        cors_origins=["http://localhost:5173"],
+    )
+    store = PostgresDashboardsStore(settings)
+    snap = asyncio.run(store.gather_telemetry_snapshot(TENANT_A))
+    assert snap.slo_evaluations == []
+    assert snap.capacity_forecasts == []
