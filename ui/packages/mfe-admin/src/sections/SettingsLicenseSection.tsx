@@ -554,7 +554,7 @@ export function SettingsLicenseSection() {
             <div {...stylex.props(adminStyles.itemTitle)}>
               Host capacity: {license?.current_hosts ?? 0} / {license?.max_hosts ?? 0} ({hostUsagePct}%)
             </div>
-            <div {...stylex.props(adminStyles.progressTrack)} aria-label="Host license usage">
+            <div {...stylex.props(adminStyles.progressTrack)} role="progressbar" aria-label="Host license usage">
               <div
                 {...stylex.props(adminStyles.progressFill)}
                 style={{ width: `${hostUsagePct}%` }}
