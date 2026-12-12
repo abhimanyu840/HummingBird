@@ -17,6 +17,7 @@ from fastapi.responses import JSONResponse
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 
 from app.config import Settings, get_settings
+from app.routers import admin as admin_router
 from app.routers import alerts as alerts_router
 from app.routers import connections as connections_router
 from app.routers import enterprise as enterprise_router
@@ -59,6 +60,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(telemetry_profiles_router.router)
     app.include_router(connections_router.router)
     app.include_router(overview_router.router)
+    app.include_router(admin_router.router)
 
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next):
