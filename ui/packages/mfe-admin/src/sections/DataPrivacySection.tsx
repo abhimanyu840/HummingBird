@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+} from 'react';
 import * as stylex from '@stylexjs/stylex';
 import {
   Button,
@@ -12,9 +18,7 @@ import {
 } from '@hummingbird/design-system';
 import {
   serializeApiError,
-  useAppDispatch,
   useAppSelector,
-  useI18n,
 } from '@hummingbird/shell';
 import {
   deleteTenantData,
@@ -31,37 +35,23 @@ import {
   type PrivacySettings,
   type RetentionPolicy,
 } from '../adminApi';
-import {
-  setAdminError,
-  setAiEngineConfig,
-  setEgressCheck,
-  setPrivacySettings,
-  setRetentionPolicy,
-} from '../adminSlice';
 import { adminStyles } from '../admin.stylex';
 
-const DEFAULT_STORAGE_LOCATIONS: NonNullable<PrivacySettings['storage_locations']> = [
-  {
-    store: 'ClickHouse (local)',
-    purpose: 'Time-series metrics, logs, and traces',
-    location: 'Self-hosted local cluster',
-  },
-  {
-    store: 'PostgreSQL (local)',
-    purpose: 'Configuration, users, RBAC, and immutable audit log',
-    location: 'Self-hosted local cluster',
-  },
-  {
-    store: 'Valkey (local)',
-    purpose: 'Short-lived query cache and rate-limit counters',
-    location: 'Self-hosted local cluster',
-  },
-  {
-    store: 'SeaweedFS (local)',
-    purpose: 'Support bundles, reports, and attachments',
-    location: 'Self-hosted local cluster',
-  },
-];
+const DEFAULT_RETENTION: RetentionPolicy = {
+  metrics_raw_days: 30,
+  metrics_rollup_days: 365,
+  logs_days: 30,
+  traces_days: 14,
+  audit_days: 365,
+};
+
+const DEFAULT_AI_CONFIG: AiEngineConfig = {
+  provider: 'template',
+  endpoint_url: 'http://127.0.0.1:11434',
+  model_name: '',
+  pii_masking_enabled: true,
+  rag_enabled: true,
+};
 
 const DEFAULT_PII_RULES: Record<string, boolean> = {
   mask_emails: true,
@@ -70,558 +60,529 @@ const DEFAULT_PII_RULES: Record<string, boolean> = {
   mask_keys: true,
 };
 
-const PII_RULE_LABELS: ReadonlyArray<{ key: string; label: string }> = [
-  { key: 'mask_emails', label: 'Mask email addresses (user@domain)' },
-  { key: 'mask_ips', label: 'Mask IPv4/IPv6 addresses' },
-  { key: 'mask_tokens', label: 'Mask bearer tokens and JWTs' },
-  { key: 'mask_keys', label: 'Mask API keys and secret values' },
+const DEFAULT_STORAGE_LOCATIONS = [
+  {
+    store: 'ClickHouse (Local)',
+    purpose: 'Time-series metrics, logs, and traces',
+    location: 'Self-hosted local cluster',
+  },
+  {
+    store: 'PostgreSQL (Local)',
+    purpose: 'Tenant metadata, RBAC, and immutable audit logs',
+    location: 'Self-hosted local cluster',
+  },
+  {
+    store: 'Valkey (Local)',
+    purpose: 'Ephemeral session and query cache',
+    location: 'Self-hosted local cluster',
+  },
+  {
+    store: 'SeaweedFS (Local)',
+    purpose: 'Diagnostic bundles and local attachments',
+    location: 'Self-hosted local cluster',
+  },
 ];
 
-const DEMO_RETENTION: RetentionPolicy = {
-  metrics_raw_days: 30,
-  metrics_rollup_days: 365,
-  logs_days: 30,
-  traces_days: 14,
-  audit_days: 365,
-};
-
-const DEMO_PRIVACY: PrivacySettings = {
-  pii_masking_rules: { ...DEFAULT_PII_RULES },
-  storage_locations: DEFAULT_STORAGE_LOCATIONS,
-};
-
-const DEMO_AI_ENGINE: AiEngineConfig = {
-  provider: 'template',
-  endpoint_url: 'http://localhost:11434',
-  model_name: 'llama3.1:8b-instruct',
-  pii_masking_enabled: true,
-  rag_enabled: true,
-};
-
-const DEMO_EGRESS_CHECK: PrivacyEgressCheck = {
-  data_never_leaves: true,
-  ai_provider: 'template',
-  ai_endpoint_url: 'http://localhost:11434',
-  warnings: [],
-  checked_at: '2026-12-07T00:00:00Z',
-};
-
-function triggerJsonDownload(filename: string, data: unknown): void {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  document.body.removeChild(anchor);
-  URL.revokeObjectURL(url);
-}
-
 export function DataPrivacySection() {
-  const { t } = useI18n();
-  const dispatch = useAppDispatch();
-  const token = useAppSelector((s) => s.auth.token);
-  const dataMode = useAppSelector((s) => s.uiShell.dataMode);
-  const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
-  const adminState = useAppSelector((s) => s.admin);
-
-  const retention = adminState?.retention ?? null;
-  const privacy = adminState?.privacy ?? null;
-  const aiEngine = adminState?.aiEngine ?? null;
-  const egressCheck = adminState?.egressCheck ?? null;
+  const token = useAppSelector((s) => s.auth.token) ?? '';
+  const tenantId = useAppSelector((s) => s.uiShell.tenants[0]?.id) ?? 'default';
 
   const [loading, setLoading] = useState(true);
-  const [localError, setLocalError] = useState<string | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const [metricsRawDays, setMetricsRawDays] = useState('30');
-  const [metricsRollupDays, setMetricsRollupDays] = useState('365');
-  const [logsDays, setLogsDays] = useState('30');
-  const [tracesDays, setTracesDays] = useState('14');
-  const [auditDays, setAuditDays] = useState('365');
+  const [retention, setRetention] = useState<RetentionPolicy>(DEFAULT_RETENTION);
   const [savingRetention, setSavingRetention] = useState(false);
 
-  const [piiRules, setPiiRules] = useState<Record<string, boolean>>({ ...DEFAULT_PII_RULES });
-  const [savingPii, setSavingPii] = useState(false);
+  const [privacy, setPrivacy] = useState<PrivacySettings>({
+    pii_masking_rules: DEFAULT_PII_RULES,
+    storage_locations: DEFAULT_STORAGE_LOCATIONS,
+  });
+  const [savingPrivacy, setSavingPrivacy] = useState(false);
 
-  const [aiProvider, setAiProvider] = useState<AiEngineConfig['provider']>('template');
-  const [aiEndpointUrl, setAiEndpointUrl] = useState('');
-  const [aiModelName, setAiModelName] = useState('');
-  const [aiPiiMasking, setAiPiiMasking] = useState(true);
-  const [aiRagEnabled, setAiRagEnabled] = useState(true);
+  const [aiConfig, setAiConfig] = useState<AiEngineConfig>(DEFAULT_AI_CONFIG);
   const [savingAi, setSavingAi] = useState(false);
+
+  const [egressCheck, setEgressCheck] = useState<PrivacyEgressCheck | null>(null);
+  const [checkingEgress, setCheckingEgress] = useState(false);
 
   const [exporting, setExporting] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deleting, setDeleting] = useState(false);
 
-  const syncFormsFromData = useCallback(
-    (
-      nextRetention: RetentionPolicy,
-      nextPrivacy: PrivacySettings,
-      nextAi: AiEngineConfig,
-    ) => {
-      setMetricsRawDays(String(nextRetention.metrics_raw_days));
-      setMetricsRollupDays(String(nextRetention.metrics_rollup_days));
-      setLogsDays(String(nextRetention.logs_days));
-      setTracesDays(String(nextRetention.traces_days));
-      setAuditDays(String(nextRetention.audit_days));
-
-      setPiiRules({
-        ...DEFAULT_PII_RULES,
-        ...(nextPrivacy.pii_masking_rules ?? {}),
-      });
-
-      setAiProvider(nextAi.provider);
-      setAiEndpointUrl(nextAi.endpoint_url ?? '');
-      setAiModelName(nextAi.model_name ?? '');
-      setAiPiiMasking(Boolean(nextAi.pii_masking_enabled));
-      setAiRagEnabled(Boolean(nextAi.rag_enabled));
-    },
-    [],
-  );
-
-  const loadData = useCallback(
+  const loadAll = useCallback(
     async (signal?: AbortSignal) => {
-      setLoading(true);
-      setLocalError(null);
-      if (dataMode === 'demo') {
-        dispatch(setRetentionPolicy(DEMO_RETENTION));
-        dispatch(setPrivacySettings(DEMO_PRIVACY));
-        dispatch(setAiEngineConfig(DEMO_AI_ENGINE));
-        dispatch(setEgressCheck(DEMO_EGRESS_CHECK));
-        syncFormsFromData(DEMO_RETENTION, DEMO_PRIVACY, DEMO_AI_ENGINE);
-        setLoading(false);
-        return;
-      }
       if (!token) {
         setLoading(false);
         return;
       }
+      setLoading(true);
+      setError(null);
       try {
-        const [ret, priv, ai, egress] = await Promise.all([
+        const [retRes, privRes, aiRes, egressRes] = await Promise.allSettled([
           fetchRetentionPolicy(token, signal),
           fetchPrivacySettings(token, signal),
           fetchAiEngineConfig(token, signal),
           fetchPrivacyEgressCheck(token, signal),
         ]);
-        if (signal?.aborted) {
-          return;
+        if (signal?.aborted) return;
+
+        if (retRes.status === 'fulfilled') {
+          setRetention(retRes.value);
         }
-        dispatch(setRetentionPolicy(ret));
-        dispatch(setPrivacySettings(priv));
-        dispatch(setAiEngineConfig(ai));
-        dispatch(setEgressCheck(egress));
-        syncFormsFromData(ret, priv, ai);
+        if (privRes.status === 'fulfilled') {
+          setPrivacy({
+            pii_masking_rules: {
+              ...DEFAULT_PII_RULES,
+              ...(privRes.value.pii_masking_rules ?? {}),
+            },
+            storage_locations:
+              privRes.value.storage_locations && privRes.value.storage_locations.length > 0
+                ? privRes.value.storage_locations
+                : DEFAULT_STORAGE_LOCATIONS,
+          });
+        }
+        if (aiRes.status === 'fulfilled') {
+          setAiConfig(aiRes.value);
+        }
+        if (egressRes.status === 'fulfilled') {
+          setEgressCheck(egressRes.value);
+        }
       } catch (err) {
-        if (signal?.aborted) {
-          return;
+        if (!signal?.aborted) {
+          setError(serializeApiError(err).message);
         }
-        const serialized = serializeApiError(err);
-        setLocalError(serialized.message);
-        dispatch(setAdminError(serialized));
       } finally {
         if (!signal?.aborted) {
           setLoading(false);
         }
       }
     },
-    [dataMode, dispatch, syncFormsFromData, token],
+    [token],
   );
 
   useEffect(() => {
     const controller = new AbortController();
-    void loadData(controller.signal);
+    void loadAll(controller.signal);
     return () => controller.abort();
-  }, [loadData]);
+  }, [loadAll]);
 
-  async function handleSaveRetention(event: FormEvent) {
-    event.preventDefault();
-    setLocalError(null);
-    setStatusMessage(null);
-    const payload: Omit<RetentionPolicy, 'updated_at'> = {
-      metrics_raw_days: Math.max(1, Number.parseInt(metricsRawDays, 10) || 30),
-      metrics_rollup_days: Math.max(1, Number.parseInt(metricsRollupDays, 10) || 365),
-      logs_days: Math.max(1, Number.parseInt(logsDays, 10) || 30),
-      traces_days: Math.max(1, Number.parseInt(tracesDays, 10) || 14),
-      audit_days: Math.max(1, Number.parseInt(auditDays, 10) || 365),
-    };
+  const handleSaveRetention = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
     setSavingRetention(true);
+    setError(null);
+    setNotice(null);
     try {
-      if (dataMode === 'demo' || !token) {
-        dispatch(setRetentionPolicy(payload));
-        setStatusMessage('Retention policy updated (demo).');
-        return;
-      }
-      const updated = await updateRetentionPolicy(payload, token);
-      dispatch(setRetentionPolicy(updated));
-      setStatusMessage('Retention policy saved.');
+      const updated = await updateRetentionPolicy(retention, token);
+      setRetention(updated);
+      setNotice('Retention policy saved.');
     } catch (err) {
-      setLocalError(serializeApiError(err).message);
+      setError(serializeApiError(err).message);
     } finally {
       setSavingRetention(false);
     }
-  }
+  };
 
-  async function handleSavePii(event: FormEvent) {
-    event.preventDefault();
-    setLocalError(null);
-    setStatusMessage(null);
-    setSavingPii(true);
-    try {
-      if (dataMode === 'demo' || !token) {
-        dispatch(
-          setPrivacySettings({
-            ...(privacy ?? DEMO_PRIVACY),
-            pii_masking_rules: { ...piiRules },
-          }),
-        );
-        setStatusMessage('PII masking rules updated (demo).');
-        return;
-      }
-      const updated = await updatePrivacySettings({ pii_masking_rules: piiRules }, token);
-      dispatch(setPrivacySettings(updated));
-      setStatusMessage('PII masking rules saved.');
-    } catch (err) {
-      setLocalError(serializeApiError(err).message);
-    } finally {
-      setSavingPii(false);
-    }
-  }
-
-  async function handleSaveAi(event: FormEvent) {
-    event.preventDefault();
-    setLocalError(null);
-    setStatusMessage(null);
-    const payload: AiEngineConfig = {
-      ...(aiEngine ?? {}),
-      provider: aiProvider,
-      endpoint_url: aiEndpointUrl.trim(),
-      model_name: aiModelName.trim(),
-      pii_masking_enabled: aiPiiMasking,
-      rag_enabled: aiRagEnabled,
+  const handleToggleRule = async (ruleKey: string) => {
+    if (!token) return;
+    const nextRules = {
+      ...privacy.pii_masking_rules,
+      [ruleKey]: !privacy.pii_masking_rules[ruleKey],
     };
-    setSavingAi(true);
+    setSavingPrivacy(true);
+    setError(null);
+    setNotice(null);
     try {
-      if (dataMode === 'demo' || !token) {
-        dispatch(setAiEngineConfig(payload));
-        const isLocal =
-          payload.provider === 'template' ||
-          payload.provider === 'disabled' ||
-          /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|ollama|vllm)(:|\/|$)/i.test(
-            payload.endpoint_url,
-          );
-        dispatch(
-          setEgressCheck({
-            data_never_leaves: isLocal,
-            ai_provider: payload.provider,
-            ai_endpoint_url: payload.endpoint_url,
-            warnings: isLocal
-              ? []
-              : ['AI endpoint points outside localhost or cluster-local services.'],
-            checked_at: new Date().toISOString(),
-          }),
-        );
-        setStatusMessage('Local AI engine settings updated (demo).');
-        return;
-      }
-      const updated = await updateAiEngineConfig(payload, token);
-      dispatch(setAiEngineConfig(updated));
-      const refreshedEgress = await fetchPrivacyEgressCheck(token);
-      dispatch(setEgressCheck(refreshedEgress));
-      setStatusMessage('Local AI engine settings saved and egress verified.');
+      const updated = await updatePrivacySettings({ pii_masking_rules: nextRules }, token);
+      setPrivacy((prev) => ({
+        ...prev,
+        pii_masking_rules: {
+          ...DEFAULT_PII_RULES,
+          ...(updated.pii_masking_rules ?? nextRules),
+        },
+      }));
+      setNotice('PII masking rules updated.');
     } catch (err) {
-      setLocalError(serializeApiError(err).message);
+      setError(serializeApiError(err).message);
+    } finally {
+      setSavingPrivacy(false);
+    }
+  };
+
+  const handleSaveAiConfig = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token) return;
+    setSavingAi(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const updated = await updateAiEngineConfig(aiConfig, token);
+      setAiConfig(updated);
+      const egress = await fetchPrivacyEgressCheck(token);
+      setEgressCheck(egress);
+      setNotice('AI engine configuration saved and egress verified.');
+    } catch (err) {
+      setError(serializeApiError(err).message);
     } finally {
       setSavingAi(false);
     }
-  }
+  };
 
-  async function handleExportWorkspace() {
-    setLocalError(null);
-    setStatusMessage(null);
-    setExporting(true);
+  const handleRunEgressCheck = async () => {
+    if (!token) return;
+    setCheckingEgress(true);
+    setError(null);
     try {
-      if (dataMode === 'demo' || !token) {
-        triggerJsonDownload(`hummingbird-workspace-${activeTenantId}-export.json`, {
-          tenant_id: activeTenantId,
-          exported_at: new Date().toISOString(),
-          retention: retention ?? DEMO_RETENTION,
-          privacy: privacy ?? DEMO_PRIVACY,
-        });
-        setStatusMessage('Workspace export downloaded.');
-        return;
-      }
-      const payload = await exportTenantData(token);
-      triggerJsonDownload(`hummingbird-workspace-${activeTenantId}-export.json`, payload);
-      setStatusMessage('Workspace export downloaded.');
+      const res = await fetchPrivacyEgressCheck(token);
+      setEgressCheck(res);
     } catch (err) {
-      setLocalError(serializeApiError(err).message);
+      setError(serializeApiError(err).message);
+    } finally {
+      setCheckingEgress(false);
+    }
+  };
+
+  const handleExportData = async () => {
+    if (!token) return;
+    setExporting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const data = await exportTenantData(token);
+      const blob = new Blob([JSON.stringify(data, null, 2)], {
+        type: 'application/json',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `hummingbird-tenant-${tenantId}-export.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setNotice('Workspace data exported.');
+    } catch (err) {
+      setError(serializeApiError(err).message);
     } finally {
       setExporting(false);
     }
-  }
+  };
 
-  async function handleConfirmDeleteWorkspace() {
-    if (deleteConfirmText.trim() !== activeTenantId) {
-      return;
-    }
-    setLocalError(null);
-    setStatusMessage(null);
+  const handleDeleteData = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!token || deleteConfirmText.trim() !== tenantId) return;
     setDeleting(true);
+    setError(null);
+    setNotice(null);
     try {
-      if (dataMode === 'demo' || !token) {
-        setDeleteModalOpen(false);
-        setDeleteConfirmText('');
-        setStatusMessage(`Workspace ${activeTenantId} data deletion simulated (demo).`);
-        return;
-      }
-      const result = await deleteTenantData(deleteConfirmText.trim(), token);
+      await deleteTenantData(token, deleteConfirmText.trim());
       setDeleteModalOpen(false);
       setDeleteConfirmText('');
-      setStatusMessage(
-        `Deleted ${result.deleted_records} workspace records (${result.status}).`,
-      );
+      setNotice('Workspace data deletion scheduled.');
     } catch (err) {
-      setLocalError(serializeApiError(err).message);
+      setError(serializeApiError(err).message);
     } finally {
       setDeleting(false);
     }
-  }
+  };
 
   if (loading) {
-    return <CardListSkeleton cards={4} label="Loading data and privacy settings" />;
+    return <CardListSkeleton cards={4} />;
   }
 
-  const storageLocations = privacy?.storage_locations?.length
-    ? privacy.storage_locations
-    : DEFAULT_STORAGE_LOCATIONS;
-  const dataNeverLeaves = egressCheck?.data_never_leaves !== false;
+  const locations = privacy.storage_locations ?? DEFAULT_STORAGE_LOCATIONS;
 
   return (
     <div {...stylex.props(adminStyles.stack)}>
-      {localError ? (
-        <ErrorPanel
-          title="Data & Privacy action failed"
-          error={{ message: localError }}
-          onRetry={() => void loadData()}
-        />
-      ) : null}
-
-      {statusMessage ? (
-        <div role="status" {...stylex.props(adminStyles.secretBanner)}>
-          {statusMessage}
+      {error && <ErrorPanel title="Data & Privacy Error" error={error} />}
+      {notice && (
+        <div {...stylex.props(adminStyles.secretBanner)} role="status">
+          {notice}
         </div>
-      ) : null}
+      )}
 
+      {/* 1. Where data is stored */}
       <Card>
         <div {...stylex.props(adminStyles.toolbar)}>
-          <div>
-            <h2 {...stylex.props(adminStyles.title)}>Where your data is stored</h2>
-            <p {...stylex.props(adminStyles.itemMeta)}>
-              {t('admin.dataPrivacy.description')}
-            </p>
+          <div {...stylex.props(adminStyles.titleGroup)}>
+            <h2 {...stylex.props(adminStyles.sectionTitle)}>Where Data Is Stored</h2>
+            <StatusPill tone="ok" label="Self-Hosted On-Prem" />
           </div>
-          <StatusPill
-            tone={dataNeverLeaves ? 'ok' : 'warn'}
-            label={
-              dataNeverLeaves
-                ? t('admin.dataPrivacy.dataNeverLeaves')
-                : 'External AI egress detected'
-            }
-            icon="shield"
-          />
         </div>
-        <div {...stylex.props(adminStyles.sectionGrid)}>
-          {storageLocations.map((loc) => (
-            <div key={loc.store} {...stylex.props(adminStyles.twoColCompare)}>
-              <div>
-                <div {...stylex.props(adminStyles.itemTitle)}>{loc.store}</div>
-                <div {...stylex.props(adminStyles.itemMeta)}>{loc.purpose}</div>
-              </div>
-              <div>
-                <StatusPill tone="ok" label={loc.location} />
-              </div>
-            </div>
+        <p {...stylex.props(adminStyles.itemMeta)}>
+          All telemetry, metadata, and AI inference remain inside your local network.
+        </p>
+        <div {...stylex.props(adminStyles.kpiStrip)}>
+          {locations.map((loc) => (
+            <Card key={loc.store}>
+              <div {...stylex.props(adminStyles.itemTitle)}>{loc.store}</div>
+              <div {...stylex.props(adminStyles.itemMeta)}>{loc.purpose}</div>
+              <div {...stylex.props(adminStyles.itemMeta)}>{loc.location}</div>
+            </Card>
           ))}
         </div>
       </Card>
 
+      {/* 2. Retention per data type */}
       <Card>
-        <h2 {...stylex.props(adminStyles.title)}>{t('admin.dataPrivacy.retentionTitle')}</h2>
-        <p {...stylex.props(adminStyles.itemMeta)}>
-          Configure local retention windows in days for raw metrics, rollups, logs, traces, and audit history.
-        </p>
-        <form onSubmit={handleSaveRetention}>
-          <div {...stylex.props(adminStyles.formGrid)}>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>Raw metrics (days)</span>
-              <Input
-                type="number"
-                min={1}
-                value={metricsRawDays}
-                onChange={(e) => setMetricsRawDays(e.target.value)}
-              />
-            </label>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>Metric rollups (days)</span>
-              <Input
-                type="number"
-                min={1}
-                value={metricsRollupDays}
-                onChange={(e) => setMetricsRollupDays(e.target.value)}
-              />
-            </label>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>Logs (days)</span>
-              <Input
-                type="number"
-                min={1}
-                value={logsDays}
-                onChange={(e) => setLogsDays(e.target.value)}
-              />
-            </label>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>Traces (days)</span>
-              <Input
-                type="number"
-                min={1}
-                value={tracesDays}
-                onChange={(e) => setTracesDays(e.target.value)}
-              />
-            </label>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>Audit log (days)</span>
-              <Input
-                type="number"
-                min={1}
-                value={auditDays}
-                onChange={(e) => setAuditDays(e.target.value)}
-              />
-            </label>
-          </div>
-          <div {...stylex.props(adminStyles.actions)}>
+        <form onSubmit={handleSaveRetention} {...stylex.props(adminStyles.stack)}>
+          <div {...stylex.props(adminStyles.toolbar)}>
+            <h2 {...stylex.props(adminStyles.sectionTitle)}>
+              Data Retention Policy (Days)
+            </h2>
             <Button type="submit" variant="primary" disabled={savingRetention}>
-              {savingRetention ? 'Saving…' : 'Save retention policy'}
+              {savingRetention ? 'Saving…' : 'Save Retention'}
             </Button>
+          </div>
+          <div {...stylex.props(adminStyles.formGrid)}>
+            <div>
+              <label htmlFor="ret-raw" {...stylex.props(adminStyles.fieldLabel)}>
+                Raw Metrics (days)
+              </label>
+              <Input
+                id="ret-raw"
+                type="number"
+                min={1}
+                max={3650}
+                value={String(retention.metrics_raw_days)}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  setRetention((prev) => ({
+                    ...prev,
+                    metrics_raw_days: Number(e.target.value) || 1,
+                  }))
+                }
+              />
+            </div>
+            <div>
+              <label htmlFor="ret-rollup" {...stylex.props(adminStyles.fieldLabel)}>
+                Rollup Metrics (days)
+              </label>
+              <Input
+                id="ret-rollup"
+                type="number"
+                min={1}
+                max={3650}
+                value={String(retention.metrics_rollup_days)}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  setRetention((prev) => ({
+                    ...prev,
+                    metrics_rollup_days: Number(e.target.value) || 1,
+                  }))
+                }
+              />
+            </div>
+            <div>
+              <label htmlFor="ret-logs" {...stylex.props(adminStyles.fieldLabel)}>
+                Logs (days)
+              </label>
+              <Input
+                id="ret-logs"
+                type="number"
+                min={1}
+                max={3650}
+                value={String(retention.logs_days)}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  setRetention((prev) => ({
+                    ...prev,
+                    logs_days: Number(e.target.value) || 1,
+                  }))
+                }
+              />
+            </div>
+            <div>
+              <label htmlFor="ret-traces" {...stylex.props(adminStyles.fieldLabel)}>
+                Traces (days)
+              </label>
+              <Input
+                id="ret-traces"
+                type="number"
+                min={1}
+                max={3650}
+                value={String(retention.traces_days)}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  setRetention((prev) => ({
+                    ...prev,
+                    traces_days: Number(e.target.value) || 1,
+                  }))
+                }
+              />
+            </div>
+            <div>
+              <label htmlFor="ret-audit" {...stylex.props(adminStyles.fieldLabel)}>
+                Audit Logs (days)
+              </label>
+              <Input
+                id="ret-audit"
+                type="number"
+                min={1}
+                max={3650}
+                value={String(retention.audit_days)}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  setRetention((prev) => ({
+                    ...prev,
+                    audit_days: Number(e.target.value) || 1,
+                  }))
+                }
+              />
+            </div>
           </div>
         </form>
       </Card>
 
+      {/* 3. PII Masking Rules */}
       <Card>
-        <h2 {...stylex.props(adminStyles.title)}>{t('admin.dataPrivacy.piiMaskingTitle')}</h2>
-        <p {...stylex.props(adminStyles.itemMeta)}>
-          Automatically redact sensitive identifiers before logs or incident summaries are stored or sent to the local AI engine.
-        </p>
-        <form onSubmit={handleSavePii}>
+        <div {...stylex.props(adminStyles.toolbar)}>
+          <h2 {...stylex.props(adminStyles.sectionTitle)}>PII Masking Rules</h2>
+        </div>
+        <div {...stylex.props(adminStyles.formGrid)}>
+          {(
+            [
+              ['mask_emails', 'Mask Email Addresses'],
+              ['mask_ips', 'Mask IP Addresses'],
+              ['mask_tokens', 'Mask Bearer / API Tokens'],
+              ['mask_keys', 'Mask Private Keys & Secrets'],
+            ] as const
+          ).map(([key, label]) => {
+            const enabled = Boolean(privacy.pii_masking_rules[key]);
+            return (
+              <Card key={key}>
+                <div {...stylex.props(adminStyles.cardRow)}>
+                  <span {...stylex.props(adminStyles.itemTitle)}>{label}</span>
+                  <Button
+                    type="button"
+                    variant={enabled ? 'primary' : 'secondary'}
+                    disabled={savingPrivacy}
+                    onClick={() => void handleToggleRule(key)}
+                  >
+                    {enabled ? 'Enabled' : 'Disabled'}
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      </Card>
+
+      {/* 4. AI Settings & Egress Check */}
+      <Card>
+        <form onSubmit={handleSaveAiConfig} {...stylex.props(adminStyles.stack)}>
+          <div {...stylex.props(adminStyles.toolbar)}>
+            <div {...stylex.props(adminStyles.titleGroup)}>
+              <h2 {...stylex.props(adminStyles.sectionTitle)}>
+                Air-Gapped AI Engine & Egress Check
+              </h2>
+              <StatusPill
+                tone={egressCheck?.data_never_leaves !== false ? 'ok' : 'warn'}
+                label={
+                  egressCheck?.data_never_leaves !== false
+                    ? 'Data never leaves'
+                    : 'External egress detected'
+                }
+              />
+            </div>
+            <div {...stylex.props(adminStyles.actions)}>
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={checkingEgress}
+                onClick={() => void handleRunEgressCheck()}
+              >
+                {checkingEgress ? 'Checking…' : 'Verify Egress'}
+              </Button>
+              <Button type="submit" variant="primary" disabled={savingAi}>
+                {savingAi ? 'Saving…' : 'Save AI Settings'}
+              </Button>
+            </div>
+          </div>
+
+          {egressCheck && egressCheck.warnings.length > 0 && (
+            <div {...stylex.props(adminStyles.warningBanner)}>
+              {egressCheck.warnings.join(' ')}
+            </div>
+          )}
+
           <div {...stylex.props(adminStyles.formGrid)}>
-            {PII_RULE_LABELS.map((rule) => (
-              <label key={rule.key} {...stylex.props(adminStyles.fieldLabel)}>
-                <span>{rule.label}</span>
-                <input
-                  type="checkbox"
-                  checked={Boolean(piiRules[rule.key])}
-                  onChange={(e) =>
-                    setPiiRules((prev) => ({
+            <div>
+              <label htmlFor="ai-provider" {...stylex.props(adminStyles.fieldLabel)}>
+                AI Provider
+              </label>
+              <Select
+                id="ai-provider"
+                value={aiConfig.provider}
+                onChange={(e) =>
+                  setAiConfig((prev) => ({
+                    ...prev,
+                    provider: String(e.currentTarget.value ?? prev.provider) as AiEngineConfig['provider'],
+                  }))
+                }
+                options={[
+                  { value: 'template', label: 'Deterministic Template (No LLM)' },
+                  { value: 'ollama', label: 'Local Ollama' },
+                  { value: 'vllm', label: 'Local vLLM' },
+                  { value: 'disabled', label: 'Disabled' },
+                ]}
+              />
+            </div>
+            <div>
+              <label htmlFor="ai-endpoint" {...stylex.props(adminStyles.fieldLabel)}>
+                Endpoint URL
+              </label>
+              <Input
+                id="ai-endpoint"
+                value={aiConfig.endpoint_url}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  setAiConfig((prev) => ({ ...prev, endpoint_url: e.target.value }))
+                }
+                placeholder="http://127.0.0.1:11434"
+              />
+            </div>
+            <div>
+              <label htmlFor="ai-model" {...stylex.props(adminStyles.fieldLabel)}>
+                Model Name
+              </label>
+              <Input
+                id="ai-model"
+                value={aiConfig.model_name}
+                onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                  setAiConfig((prev) => ({ ...prev, model_name: e.target.value }))
+                }
+                placeholder="llama3.1:8b"
+              />
+            </div>
+            <Card>
+              <div {...stylex.props(adminStyles.cardRow)}>
+                <span {...stylex.props(adminStyles.itemTitle)}>
+                  Mask PII Before AI Prompt
+                </span>
+                <Button
+                  type="button"
+                  variant={aiConfig.pii_masking_enabled ? 'primary' : 'secondary'}
+                  onClick={() =>
+                    setAiConfig((prev) => ({
                       ...prev,
-                      [rule.key]: e.target.checked,
+                      pii_masking_enabled: !prev.pii_masking_enabled,
                     }))
                   }
-                />
-              </label>
-            ))}
-          </div>
-          <div {...stylex.props(adminStyles.actions)}>
-            <Button type="submit" variant="primary" disabled={savingPii}>
-              {savingPii ? 'Saving…' : 'Save PII rules'}
-            </Button>
+                >
+                  {aiConfig.pii_masking_enabled ? 'Enabled' : 'Disabled'}
+                </Button>
+              </div>
+            </Card>
           </div>
         </form>
       </Card>
 
+      {/* 5. Data Export & Delete */}
       <Card>
         <div {...stylex.props(adminStyles.toolbar)}>
           <div>
-            <h2 {...stylex.props(adminStyles.title)}>{t('admin.dataPrivacy.aiSettingsTitle')}</h2>
+            <h2 {...stylex.props(adminStyles.sectionTitle)}>
+              Workspace Data Export & Deletion
+            </h2>
             <p {...stylex.props(adminStyles.itemMeta)}>
-              Configure the on-prem AI provider and verify zero external network egress.
-            </p>
-          </div>
-          <StatusPill
-            tone={dataNeverLeaves ? 'ok' : 'warn'}
-            label={dataNeverLeaves ? 'Data never leaves' : 'Review egress endpoint'}
-            icon="shield"
-          />
-        </div>
-        {egressCheck?.warnings && egressCheck.warnings.length > 0 ? (
-          <div role="alert" {...stylex.props(adminStyles.warningBanner)}>
-            {egressCheck.warnings.join(' ')}
-          </div>
-        ) : null}
-        <form onSubmit={handleSaveAi}>
-          <div {...stylex.props(adminStyles.formGrid)}>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>AI provider</span>
-              <Select
-                value={aiProvider}
-                onChange={(e) => setAiProvider(e.target.value as AiEngineConfig['provider'])}
-              >
-                <option value="template">Deterministic template (no LLM)</option>
-                <option value="ollama">Local Ollama</option>
-                <option value="vllm">Local vLLM</option>
-                <option value="disabled">Disabled</option>
-              </Select>
-            </label>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>Model name</span>
-              <Input
-                value={aiModelName}
-                onChange={(e) => setAiModelName(e.target.value)}
-                placeholder="llama3.1:8b-instruct"
-              />
-            </label>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>Local endpoint URL</span>
-              <Input
-                value={aiEndpointUrl}
-                onChange={(e) => setAiEndpointUrl(e.target.value)}
-                placeholder="http://localhost:11434"
-              />
-            </label>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>Mask PII before AI inference</span>
-              <input
-                type="checkbox"
-                checked={aiPiiMasking}
-                onChange={(e) => setAiPiiMasking(e.target.checked)}
-              />
-            </label>
-            <label {...stylex.props(adminStyles.fieldLabel)}>
-              <span>Enable local RAG runbook retrieval</span>
-              <input
-                type="checkbox"
-                checked={aiRagEnabled}
-                onChange={(e) => setAiRagEnabled(e.target.checked)}
-              />
-            </label>
-          </div>
-          <div {...stylex.props(adminStyles.actions)}>
-            <Button type="submit" variant="primary" disabled={savingAi}>
-              {savingAi ? 'Saving…' : 'Save AI settings'}
-            </Button>
-          </div>
-        </form>
-      </Card>
-
-      <Card>
-        <div {...stylex.props(adminStyles.cardRow)}>
-          <div>
-            <h2 {...stylex.props(adminStyles.title)}>Workspace data export & deletion</h2>
-            <p {...stylex.props(adminStyles.itemMeta)}>
-              Export a JSON snapshot of workspace data or permanently delete all data for tenant{' '}
-              <code>{activeTenantId}</code>.
+              Export a JSON snapshot of your workspace or permanently delete tenant data.
             </p>
           </div>
           <div {...stylex.props(adminStyles.actions)}>
@@ -629,9 +590,9 @@ export function DataPrivacySection() {
               type="button"
               variant="secondary"
               disabled={exporting}
-              onClick={() => void handleExportWorkspace()}
+              onClick={() => void handleExportData()}
             >
-              {exporting ? 'Exporting…' : t('admin.dataPrivacy.exportData')}
+              {exporting ? 'Exporting…' : 'Export workspace data'}
             </Button>
             <Button
               type="button"
@@ -641,7 +602,7 @@ export function DataPrivacySection() {
                 setDeleteModalOpen(true);
               }}
             >
-              {t('admin.dataPrivacy.deleteData')}
+              Delete workspace data
             </Button>
           </div>
         </div>
@@ -650,10 +611,26 @@ export function DataPrivacySection() {
       <Modal
         open={deleteModalOpen}
         onClose={() => setDeleteModalOpen(false)}
-        title="Confirm workspace data deletion"
-        description={`This permanently removes telemetry and configuration records for workspace "${activeTenantId}".`}
-        size="sm"
-        footer={
+        title="Confirm Workspace Data Deletion"
+      >
+        <form onSubmit={handleDeleteData} {...stylex.props(adminStyles.stack)}>
+          <p {...stylex.props(adminStyles.warningBanner)}>
+            This action permanently deletes telemetry and configuration for tenant{' '}
+            <strong>{tenantId}</strong>. Type <strong>{tenantId}</strong> below to confirm.
+          </p>
+          <div>
+            <label htmlFor="delete-confirm" {...stylex.props(adminStyles.fieldLabel)}>
+              {`Type "${tenantId}" to confirm`}
+            </label>
+            <Input
+              id="delete-confirm"
+              value={deleteConfirmText}
+              onChange={(e: ChangeEvent<HTMLInputElement>) =>
+                setDeleteConfirmText(e.target.value)
+              }
+              placeholder={tenantId}
+            />
+          </div>
           <div {...stylex.props(adminStyles.actions)}>
             <Button
               type="button"
@@ -663,29 +640,14 @@ export function DataPrivacySection() {
               Cancel
             </Button>
             <Button
-              type="button"
+              type="submit"
               variant="danger"
-              disabled={deleting || deleteConfirmText.trim() !== activeTenantId}
-              onClick={() => void handleConfirmDeleteWorkspace()}
+              disabled={deleting || deleteConfirmText.trim() !== tenantId}
             >
-              {deleting ? 'Deleting…' : 'Permanently delete'}
+              {deleting ? 'Deleting…' : 'Permanently Delete Data'}
             </Button>
           </div>
-        }
-      >
-        <div {...stylex.props(adminStyles.stack)}>
-          <div {...stylex.props(adminStyles.warningBanner)}>
-            Type the workspace ID <strong>{activeTenantId}</strong> below to confirm deletion.
-          </div>
-          <label {...stylex.props(adminStyles.fieldLabel)}>
-            <span>Workspace ID confirmation</span>
-            <Input
-              value={deleteConfirmText}
-              onChange={(e) => setDeleteConfirmText(e.target.value)}
-              placeholder={activeTenantId}
-            />
-          </label>
-        </div>
+        </form>
       </Modal>
     </div>
   );
