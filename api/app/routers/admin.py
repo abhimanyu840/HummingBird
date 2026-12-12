@@ -4,15 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import hashlib
+import hmac
 import io
+import ipaddress
 import json
 import re
+import socket
+import sys
 from collections.abc import Callable
-from datetime import datetime
+from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal, Protocol, TypeVar
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
+import clickhouse_connect
 import psycopg
+from ai.llm.pii import mask_pii
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
 
@@ -161,6 +170,168 @@ class TenantUpdateRequest(BaseModel):
     quotas: TenantQuotas | None = None
 
 
+_HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_DATA_IMAGE_URI_RE = re.compile(r"^data:image/(?:png|webp|jpeg);base64,[A-Za-z0-9+/=]+$")
+_MAX_LOGO_BYTES = 128 * 1024  # 128 KiB
+
+
+class PiiMaskingRules(BaseModel):
+    mask_emails: bool = True
+    mask_ips: bool = True
+    mask_tokens: bool = True
+    mask_keys: bool = True
+
+
+class PrivacyDeleteRequest(BaseModel):
+    confirm_tenant_id: str = Field(min_length=1, max_length=64)
+
+
+class TenantSettingsPayload(BaseModel):
+    workspace_name: str = Field(default="Hummingbird", min_length=1, max_length=128)
+    logo_data_uri: str = Field(default="")
+    primary_color: str = Field(default="#14B8A6")
+    accent_color: str = Field(default="#0F766E")
+    timezone: str = Field(default="UTC", min_length=1, max_length=64)
+    language: str = Field(default="en", min_length=2, max_length=16)
+    default_landing_page: str = Field(default="/home", min_length=1, max_length=128)
+    notification_defaults: dict[str, Any] = Field(default_factory=dict)
+    require_sso: bool = False
+
+    @field_validator("logo_data_uri")
+    @classmethod
+    def _validate_logo(cls, v: str) -> str:
+        val = v.strip()
+        if not val:
+            return ""
+        if len(val.encode("utf-8")) > _MAX_LOGO_BYTES:
+            raise ValueError(f"logo_data_uri exceeds {_MAX_LOGO_BYTES} bytes")
+        lowered = val.lower()
+        if lowered.startswith(("http://", "https://")):
+            raise ValueError("External http(s) logo URLs are forbidden in air-gapped mode")
+        if val.startswith("/assets/"):
+            return val
+        if _DATA_IMAGE_URI_RE.fullmatch(val):
+            return val
+        raise ValueError(
+            "logo_data_uri must be empty, a local /assets/... path, "
+            "or a base64 data:image/(png|webp|jpeg) URI"
+        )
+
+    @field_validator("primary_color", "accent_color")
+    @classmethod
+    def _validate_hex_color(cls, v: str) -> str:
+        val = v.strip()
+        if not _HEX_COLOR_RE.fullmatch(val):
+            raise ValueError("Color must be a #RRGGBB hex string")
+        return val
+
+
+class LicenseUploadRequest(BaseModel):
+    license_key_id: str = Field(min_length=1, max_length=128)
+    customer_name: str = Field(default="", max_length=256)
+    tier: str = Field(default="enterprise", min_length=1, max_length=64)
+    max_hosts: int = Field(default=1000, ge=1, le=10_000_000)
+    features: list[str] = Field(default_factory=list)
+    issued_at: datetime | None = None
+    expires_at: datetime
+    signature: str = Field(default="")
+
+
+class LicenseStatusResponse(BaseModel):
+    license_key_id: str | None = None
+    customer_name: str = ""
+    tier: str = "unlicensed"
+    max_hosts: int = 0
+    active_hosts: int = 0
+    features: list[str] = Field(default_factory=list)
+    issued_at: str | None = None
+    expires_at: str | None = None
+    days_remaining: int | None = None
+    warning_level: Literal["ok", "warning_30d", "critical_7d", "expired"] = "ok"
+    signature_valid: bool = False
+    warning: str | None = None
+
+
+def _compute_expiry_level(
+    days_remaining: int | None,
+) -> Literal["ok", "warning_30d", "critical_7d", "expired"]:
+    if days_remaining is None:
+        return "ok"
+    if days_remaining < 0:
+        return "expired"
+    if days_remaining <= 7:
+        return "critical_7d"
+    if days_remaining <= 30:
+        return "warning_30d"
+    return "ok"
+
+
+def _is_airgap_endpoint(provider: str, endpoint_url: str) -> bool:
+    prov = (provider or "").strip().lower()
+    if prov in {"disabled", "template", ""}:
+        return True
+    url = (endpoint_url or "").strip()
+    if not url:
+        return True
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        return True
+    if host in {"localhost", "127.0.0.1", "::1"} or host.endswith((".local", ".internal")):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_private or ip.is_loopback or ip.is_link_local
+    except ValueError:
+        return False
+
+
+def _redact_value(value: Any) -> Any:
+    """[HUMAN REVIEW] SUP-01: Recursively mask PII/secrets from diagnostics bundle."""
+    if isinstance(value, str):
+        return mask_pii(value).masked_text
+    if isinstance(value, list):
+        return [_redact_value(item) for item in value]
+    if isinstance(value, dict):
+        redacted: dict[str, Any] = {}
+        for k, v in value.items():
+            key_lower = str(k).lower()
+            if any(
+                tok in key_lower
+                for tok in ("password", "secret", "token", "dsn", "api_key", "private_key")
+            ):
+                redacted[k] = "[REDACTED]"
+            else:
+                redacted[k] = _redact_value(v)
+        return redacted
+    return value
+
+
+def _verify_license_hmac(
+    payload: LicenseUploadRequest, settings: Settings
+) -> tuple[bool, str | None]:
+    """[HUMAN REVIEW] LIC-01: Verify offline HMAC-SHA256 license signature."""
+    secret = (settings.license_hmac_secret or "").strip()
+    if not secret:
+        return False, "license_hmac_secret is not configured; signature unverified"
+    canonical = {
+        "license_key_id": payload.license_key_id,
+        "customer_name": payload.customer_name,
+        "tier": payload.tier,
+        "max_hosts": payload.max_hosts,
+        "features": payload.features,
+        "issued_at": payload.issued_at.isoformat() if payload.issued_at else "",
+        "expires_at": payload.expires_at.isoformat(),
+    }
+    raw = json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    expected = hmac.new(secret.encode("utf-8"), raw, hashlib.sha256).hexdigest()
+    if not payload.signature or not hmac.compare_digest(
+        expected.lower(), payload.signature.strip().lower()
+    ):
+        return False, "Invalid license HMAC-SHA256 signature"
+    return True, None
+
+
 class AdminStore(Protocol):
     async def list_users(self, tenant_id: UUID) -> list[UserSummary]: ...
 
@@ -191,6 +362,39 @@ class AdminStore(Protocol):
     async def update_tenant(
         self, tenant_id: UUID, payload: TenantUpdateRequest
     ) -> TenantSummary | None: ...
+
+    async def get_privacy_rules(self, tenant_id: UUID) -> PiiMaskingRules: ...
+
+    async def update_privacy_rules(
+        self, tenant_id: UUID, rules: PiiMaskingRules, updated_by: UUID | None
+    ) -> PiiMaskingRules: ...
+
+    async def get_ai_endpoints(self, tenant_id: UUID) -> list[dict[str, str]]: ...
+
+    async def export_privacy_metadata(self, tenant_id: UUID) -> dict[str, Any]: ...
+
+    async def purge_tenant_data(self, tenant_id: UUID) -> dict[str, Any]: ...
+
+    async def get_settings(self, tenant_id: UUID) -> TenantSettingsPayload: ...
+
+    async def update_settings(
+        self, tenant_id: UUID, payload: TenantSettingsPayload, updated_by: UUID | None
+    ) -> TenantSettingsPayload: ...
+
+    async def get_license_status(self, tenant_id: UUID) -> LicenseStatusResponse: ...
+
+    async def upload_license(
+        self,
+        tenant_id: UUID,
+        payload: LicenseUploadRequest,
+        signature_valid: bool,
+        warning: str | None,
+        uploaded_by: UUID | None,
+    ) -> LicenseStatusResponse: ...
+
+    async def get_backup_status(self, tenant_id: UUID) -> dict[str, Any]: ...
+
+    async def get_ingest_stats(self, tenant_id: UUID) -> dict[str, Any]: ...
 
 
 class PostgresAdminStore:
@@ -649,6 +853,431 @@ class PostgresAdminStore:
 
         return await self._run_sync(_op)
 
+    async def get_privacy_rules(self, tenant_id: UUID) -> PiiMaskingRules:
+        def _op() -> PiiMaskingRules:
+            with psycopg.Connection.connect(self._dsn) as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (str(tenant_id),),
+                        )
+                        cur.execute(
+                            "SELECT pii_masking_rules FROM tenant_settings WHERE tenant_id = %s",
+                            (str(tenant_id),),
+                        )
+                        row = cur.fetchone()
+            if row and isinstance(row[0], dict):
+                return PiiMaskingRules(**row[0])
+            return PiiMaskingRules()
+
+        return await self._run_sync(_op)
+
+    async def update_privacy_rules(
+        self, tenant_id: UUID, rules: PiiMaskingRules, updated_by: UUID | None
+    ) -> PiiMaskingRules:
+        def _op() -> PiiMaskingRules:
+            rules_json = json.dumps(rules.model_dump())
+            with psycopg.Connection.connect(self._dsn) as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (str(tenant_id),),
+                        )
+                        cur.execute(
+                            """
+                            INSERT INTO tenant_settings (
+                                tenant_id, pii_masking_rules, updated_by, updated_at
+                            )
+                            VALUES (%s, %s::jsonb, %s, now())
+                            ON CONFLICT (tenant_id) DO UPDATE
+                                SET pii_masking_rules = EXCLUDED.pii_masking_rules,
+                                    updated_by = EXCLUDED.updated_by,
+                                    updated_at = now()
+                            RETURNING pii_masking_rules
+                            """,
+                            (
+                                str(tenant_id),
+                                rules_json,
+                                str(updated_by) if updated_by else None,
+                            ),
+                        )
+                        row = cur.fetchone()
+            if row and isinstance(row[0], dict):
+                return PiiMaskingRules(**row[0])
+            return rules
+
+        return await self._run_sync(_op)
+
+    async def get_ai_endpoints(self, tenant_id: UUID) -> list[dict[str, str]]:
+        def _op() -> list[dict[str, str]]:
+            with psycopg.Connection.connect(self._dsn) as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (str(tenant_id),),
+                        )
+                        cur.execute(
+                            """
+                            SELECT provider, endpoint_url, model_name
+                            FROM ai_engine_configs
+                            WHERE tenant_id = %s
+                            """,
+                            (str(tenant_id),),
+                        )
+                        rows = cur.fetchall()
+            return [
+                {"provider": r[0] or "", "endpoint_url": r[1] or "", "model_name": r[2] or ""}
+                for r in rows
+            ]
+
+        return await self._run_sync(_op)
+
+    async def export_privacy_metadata(self, tenant_id: UUID) -> dict[str, Any]:
+        def _op() -> dict[str, Any]:
+            with psycopg.Connection.connect(self._dsn) as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (str(tenant_id),),
+                        )
+                        cur.execute(
+                            """
+                            SELECT
+                                (SELECT count(*) FROM users WHERE tenant_id = %s),
+                                (SELECT count(*) FROM teams WHERE tenant_id = %s),
+                                (
+                                    SELECT count(*) FROM entities
+                                    WHERE tenant_id = %s AND entity_type = 'host'
+                                ),
+                                (SELECT count(*) FROM api_tokens WHERE tenant_id = %s),
+                                (SELECT count(*) FROM audit_logs WHERE tenant_id = %s)
+                            """,
+                            (str(tenant_id),) * 5,
+                        )
+                        counts = cur.fetchone() or (0, 0, 0, 0, 0)
+                        cur.execute(
+                            """
+                            SELECT workspace_name, pii_masking_rules, require_sso, updated_at
+                            FROM tenant_settings
+                            WHERE tenant_id = %s
+                            """,
+                            (str(tenant_id),),
+                        )
+                        ts_row = cur.fetchone()
+            return {
+                "tenant_id": str(tenant_id),
+                "exported_at": datetime.now(UTC).isoformat(),
+                "counts": {
+                    "users": int(counts[0] or 0),
+                    "teams": int(counts[1] or 0),
+                    "hosts": int(counts[2] or 0),
+                    "api_tokens": int(counts[3] or 0),
+                    "audit_logs": int(counts[4] or 0),
+                },
+                "settings_summary": {
+                    "workspace_name": ts_row[0] if ts_row else "Hummingbird",
+                    "pii_masking_rules": ts_row[1] if ts_row else {},
+                    "require_sso": bool(ts_row[2]) if ts_row else False,
+                    "updated_at": _iso(ts_row[3]) if ts_row else None,
+                },
+            }
+
+        return await self._run_sync(_op)
+
+    async def purge_tenant_data(self, tenant_id: UUID) -> dict[str, Any]:
+        def _op() -> dict[str, Any]:
+            with psycopg.Connection.connect(self._dsn) as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (str(tenant_id),),
+                        )
+                        cur.execute("DELETE FROM teams WHERE tenant_id = %s", (str(tenant_id),))
+                        teams_deleted = cur.rowcount or 0
+                        cur.execute(
+                            "DELETE FROM licenses WHERE tenant_id = %s", (str(tenant_id),)
+                        )
+                        licenses_deleted = cur.rowcount or 0
+                        cur.execute(
+                            "DELETE FROM tenant_settings WHERE tenant_id = %s",
+                            (str(tenant_id),),
+                        )
+                        settings_deleted = cur.rowcount or 0
+            return {
+                "status": "purged",
+                "tenant_id": str(tenant_id),
+                "deleted": {
+                    "teams": teams_deleted,
+                    "licenses": licenses_deleted,
+                    "tenant_settings": settings_deleted,
+                },
+            }
+
+        return await self._run_sync(_op)
+
+    async def get_settings(self, tenant_id: UUID) -> TenantSettingsPayload:
+        def _op() -> TenantSettingsPayload:
+            with psycopg.Connection.connect(self._dsn) as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (str(tenant_id),),
+                        )
+                        cur.execute(
+                            """
+                            SELECT workspace_name, logo_data_uri, primary_color, accent_color,
+                                   timezone, language, default_landing_page,
+                                   notification_defaults, require_sso
+                            FROM tenant_settings
+                            WHERE tenant_id = %s
+                            """,
+                            (str(tenant_id),),
+                        )
+                        r = cur.fetchone()
+            if r is None:
+                return TenantSettingsPayload()
+            return TenantSettingsPayload(
+                workspace_name=r[0],
+                logo_data_uri=r[1] or "",
+                primary_color=r[2],
+                accent_color=r[3],
+                timezone=r[4],
+                language=r[5],
+                default_landing_page=r[6],
+                notification_defaults=r[7] if isinstance(r[7], dict) else {},
+                require_sso=bool(r[8]),
+            )
+
+        return await self._run_sync(_op)
+
+    async def update_settings(
+        self, tenant_id: UUID, payload: TenantSettingsPayload, updated_by: UUID | None
+    ) -> TenantSettingsPayload:
+        def _op() -> TenantSettingsPayload:
+            notif_json = json.dumps(payload.notification_defaults)
+            with psycopg.Connection.connect(self._dsn) as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (str(tenant_id),),
+                        )
+                        cur.execute(
+                            """
+                            INSERT INTO tenant_settings (
+                                tenant_id, workspace_name, logo_data_uri, primary_color,
+                                accent_color, timezone, language, default_landing_page,
+                                notification_defaults, require_sso, updated_by, updated_at
+                            )
+                            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, %s, now())
+                            ON CONFLICT (tenant_id) DO UPDATE
+                                SET workspace_name = EXCLUDED.workspace_name,
+                                    logo_data_uri = EXCLUDED.logo_data_uri,
+                                    primary_color = EXCLUDED.primary_color,
+                                    accent_color = EXCLUDED.accent_color,
+                                    timezone = EXCLUDED.timezone,
+                                    language = EXCLUDED.language,
+                                    default_landing_page = EXCLUDED.default_landing_page,
+                                    notification_defaults = EXCLUDED.notification_defaults,
+                                    require_sso = EXCLUDED.require_sso,
+                                    updated_by = EXCLUDED.updated_by,
+                                    updated_at = now()
+                            """,
+                            (
+                                str(tenant_id),
+                                payload.workspace_name,
+                                payload.logo_data_uri,
+                                payload.primary_color,
+                                payload.accent_color,
+                                payload.timezone,
+                                payload.language,
+                                payload.default_landing_page,
+                                notif_json,
+                                payload.require_sso,
+                                str(updated_by) if updated_by else None,
+                            ),
+                        )
+            return payload
+
+        return await self._run_sync(_op)
+
+    async def get_license_status(self, tenant_id: UUID) -> LicenseStatusResponse:
+        def _op() -> LicenseStatusResponse:
+            with psycopg.Connection.connect(self._dsn) as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (str(tenant_id),),
+                        )
+                        cur.execute(
+                            """
+                            SELECT count(*) FROM entities
+                            WHERE tenant_id = %s AND entity_type = 'host'
+                            """,
+                            (str(tenant_id),),
+                        )
+                        active_hosts = int((cur.fetchone() or (0,))[0] or 0)
+                        cur.execute(
+                            """
+                            SELECT license_key_id, customer_name, tier, max_hosts, features,
+                                   issued_at, expires_at, signature_valid
+                            FROM licenses
+                            WHERE tenant_id = %s
+                            ORDER BY uploaded_at DESC
+                            LIMIT 1
+                            """,
+                            (str(tenant_id),),
+                        )
+                        r = cur.fetchone()
+            if r is None:
+                return LicenseStatusResponse(
+                    active_hosts=active_hosts,
+                    warning="No license uploaded",
+                )
+            expires_dt = r[6]
+            if isinstance(expires_dt, datetime):
+                if expires_dt.tzinfo is None:
+                    expires_dt = expires_dt.replace(tzinfo=UTC)
+                days_rem = (expires_dt - datetime.now(UTC)).days
+            else:
+                days_rem = None
+            return LicenseStatusResponse(
+                license_key_id=r[0],
+                customer_name=r[1] or "",
+                tier=r[2],
+                max_hosts=int(r[3] or 0),
+                active_hosts=active_hosts,
+                features=list(r[4] or []),
+                issued_at=_iso(r[5]),
+                expires_at=_iso(r[6]),
+                days_remaining=days_rem,
+                warning_level=_compute_expiry_level(days_rem),
+                signature_valid=bool(r[7]),
+                warning=None if r[7] else "License signature unverified",
+            )
+
+        return await self._run_sync(_op)
+
+    async def upload_license(
+        self,
+        tenant_id: UUID,
+        payload: LicenseUploadRequest,
+        signature_valid: bool,
+        warning: str | None,
+        uploaded_by: UUID | None,
+    ) -> LicenseStatusResponse:
+        def _op() -> LicenseStatusResponse:
+            issued = payload.issued_at or datetime.now(UTC)
+            expires = payload.expires_at
+            if expires.tzinfo is None:
+                expires = expires.replace(tzinfo=UTC)
+            features_json = json.dumps(payload.features)
+            with psycopg.Connection.connect(self._dsn) as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (str(tenant_id),),
+                        )
+                        cur.execute(
+                            """
+                            INSERT INTO licenses (
+                                tenant_id, license_key_id, customer_name, tier, max_hosts,
+                                features, issued_at, expires_at, signature_valid, uploaded_by
+                            )
+                            VALUES (%s, %s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s)
+                            """,
+                            (
+                                str(tenant_id),
+                                payload.license_key_id,
+                                payload.customer_name,
+                                payload.tier,
+                                payload.max_hosts,
+                                features_json,
+                                issued,
+                                expires,
+                                signature_valid,
+                                str(uploaded_by) if uploaded_by else None,
+                            ),
+                        )
+                        cur.execute(
+                            """
+                            SELECT count(*) FROM entities
+                            WHERE tenant_id = %s AND entity_type = 'host'
+                            """,
+                            (str(tenant_id),),
+                        )
+                        active_hosts = int((cur.fetchone() or (0,))[0] or 0)
+            days_rem = (expires - datetime.now(UTC)).days
+            return LicenseStatusResponse(
+                license_key_id=payload.license_key_id,
+                customer_name=payload.customer_name,
+                tier=payload.tier,
+                max_hosts=payload.max_hosts,
+                active_hosts=active_hosts,
+                features=payload.features,
+                issued_at=_iso(issued),
+                expires_at=_iso(expires),
+                days_remaining=days_rem,
+                warning_level=_compute_expiry_level(days_rem),
+                signature_valid=signature_valid,
+                warning=warning,
+            )
+
+        return await self._run_sync(_op)
+
+    async def get_backup_status(self, tenant_id: UUID) -> dict[str, Any]:
+        def _op() -> dict[str, Any]:
+            with psycopg.Connection.connect(self._dsn) as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (str(tenant_id),),
+                        )
+                        cur.execute(
+                            "SELECT backup_status FROM tenant_settings WHERE tenant_id = %s",
+                            (str(tenant_id),),
+                        )
+                        row = cur.fetchone()
+            if row and isinstance(row[0], dict):
+                return row[0]
+            return {}
+
+        return await self._run_sync(_op)
+
+    async def get_ingest_stats(self, tenant_id: UUID) -> dict[str, Any]:
+        def _op() -> dict[str, Any]:
+            with psycopg.Connection.connect(self._dsn) as conn:
+                with conn.transaction():
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT set_config('app.tenant_id', %s, true)",
+                            (str(tenant_id),),
+                        )
+                        cur.execute(
+                            """
+                            SELECT count(*), count(*) FILTER (WHERE enabled = true)
+                            FROM data_source_connections
+                            WHERE tenant_id = %s
+                            """,
+                            (str(tenant_id),),
+                        )
+                        row = cur.fetchone() or (0, 0)
+            return {
+                "data_sources_total": int(row[0] or 0),
+                "data_sources_enabled": int(row[1] or 0),
+            }
+
+        return await self._run_sync(_op)
+
 
 def get_admin_store(settings: Settings = Depends(get_settings)) -> AdminStore:  # noqa: B008
     return PostgresAdminStore(settings.pg_app_dsn)
@@ -851,3 +1480,337 @@ async def update_tenant(
         payload.model_dump(exclude_none=True),
     )
     return {"tenant": updated.model_dump()}
+
+
+@router.get("/privacy")
+async def get_privacy(
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    store: AdminStore = Depends(get_admin_store),  # noqa: B008
+) -> dict[str, Any]:
+    rules = await store.get_privacy_rules(auth.tenant_id)
+    return {"pii_masking_rules": rules.model_dump()}
+
+
+@router.put("/privacy")
+async def update_privacy(
+    payload: PiiMaskingRules,
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    store: AdminStore = Depends(get_admin_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    updated = await store.update_privacy_rules(auth.tenant_id, payload, auth.user_id)
+    await audit.log(
+        auth.tenant_id,
+        auth.user_id,
+        "admin.privacy.update",
+        "tenant_settings",
+        str(auth.tenant_id),
+        updated.model_dump(),
+    )
+    return {"pii_masking_rules": updated.model_dump()}
+
+
+@router.get("/privacy/egress-check")
+async def privacy_egress_check(
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+    store: AdminStore = Depends(get_admin_store),  # noqa: B008
+) -> dict[str, Any]:
+    endpoints = await store.get_ai_endpoints(auth.tenant_id)
+    checked: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    all_local = True
+
+    env_local = _is_airgap_endpoint(settings.ai_provider, settings.ai_base_url)
+    checked.append(
+        {
+            "source": "env",
+            "provider": settings.ai_provider,
+            "endpoint_url": settings.ai_base_url,
+            "airgap_safe": env_local,
+        }
+    )
+    if not env_local:
+        all_local = False
+        warnings.append(
+            f"Global AI base URL '{settings.ai_base_url}' points to a non-local host"
+        )
+
+    for item in endpoints:
+        safe = _is_airgap_endpoint(item["provider"], item["endpoint_url"])
+        checked.append(
+            {
+                "source": "tenant_ai_config",
+                "provider": item["provider"],
+                "endpoint_url": item["endpoint_url"],
+                "airgap_safe": safe,
+            }
+        )
+        if not safe:
+            all_local = False
+            warnings.append(
+                f"Tenant AI endpoint '{item['endpoint_url']}' points to a non-local host"
+            )
+
+    return {
+        "data_never_leaves": all_local,
+        "warnings": warnings,
+        "checked_endpoints": checked,
+    }
+
+
+@router.post("/privacy/export")
+async def export_privacy_data(
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    store: AdminStore = Depends(get_admin_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    summary = await store.export_privacy_metadata(auth.tenant_id)
+    await audit.log(
+        auth.tenant_id,
+        auth.user_id,
+        "admin.privacy.export",
+        "tenant",
+        str(auth.tenant_id),
+        {"counts": summary.get("counts", {})},
+    )
+    return summary
+
+
+@router.post("/privacy/delete")
+async def delete_privacy_data(
+    payload: PrivacyDeleteRequest,
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    store: AdminStore = Depends(get_admin_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    if payload.confirm_tenant_id.strip() != str(auth.tenant_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="confirm_tenant_id does not match current tenant",
+        )
+    result = await store.purge_tenant_data(auth.tenant_id)
+    await audit.log(
+        auth.tenant_id,
+        auth.user_id,
+        "admin.privacy.delete",
+        "tenant",
+        str(auth.tenant_id),
+        result.get("deleted", {}),
+    )
+    return result
+
+
+@router.get("/settings")
+async def get_tenant_settings(
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    store: AdminStore = Depends(get_admin_store),  # noqa: B008
+) -> dict[str, Any]:
+    cfg = await store.get_settings(auth.tenant_id)
+    return {"settings": cfg.model_dump()}
+
+
+@router.put("/settings")
+async def update_tenant_settings(
+    payload: TenantSettingsPayload,
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    store: AdminStore = Depends(get_admin_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    updated = await store.update_settings(auth.tenant_id, payload, auth.user_id)
+    await audit.log(
+        auth.tenant_id,
+        auth.user_id,
+        "admin.settings.update",
+        "tenant_settings",
+        str(auth.tenant_id),
+        {
+            "workspace_name": updated.workspace_name,
+            "require_sso": updated.require_sso,
+            "timezone": updated.timezone,
+            "language": updated.language,
+        },
+    )
+    return {"settings": updated.model_dump()}
+
+
+@router.get("/license")
+async def get_license(
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    store: AdminStore = Depends(get_admin_store),  # noqa: B008
+) -> LicenseStatusResponse:
+    return await store.get_license_status(auth.tenant_id)
+
+
+@router.post("/license/upload")
+async def upload_license(
+    payload: LicenseUploadRequest,
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+    store: AdminStore = Depends(get_admin_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> LicenseStatusResponse:
+    sig_valid, warning = _verify_license_hmac(payload, settings)
+    result = await store.upload_license(
+        auth.tenant_id, payload, sig_valid, warning, auth.user_id
+    )
+    await audit.log(
+        auth.tenant_id,
+        auth.user_id,
+        "admin.license.upload",
+        "license",
+        payload.license_key_id,
+        {
+            "tier": payload.tier,
+            "max_hosts": payload.max_hosts,
+            "signature_valid": sig_valid,
+        },
+    )
+    return result
+
+
+async def _probe_system_health(
+    tenant_id: UUID, settings: Settings, store: AdminStore
+) -> dict[str, Any]:
+    def _check_pg() -> dict[str, Any]:
+        with psycopg.Connection.connect(settings.pg_app_dsn, connect_timeout=2) as conn:
+            with conn.cursor() as cur:
+                cur.execute("SELECT 1")
+        return {"status": "healthy"}
+
+    def _check_ch() -> dict[str, Any]:
+        client = clickhouse_connect.get_client(
+            host=settings.ch_host,
+            port=settings.ch_port,
+            username=settings.ch_user,
+            password=settings.ch_password,
+            database=settings.ch_db,
+            connect_timeout=2,
+        )
+        try:
+            client.command("SELECT 1")
+            return {"status": "healthy"}
+        finally:
+            client.close()
+
+    def _check_valkey() -> dict[str, Any]:
+        with socket.create_connection(("127.0.0.1", 6379), timeout=1.5) as sock:
+            sock.sendall(b"*1\r\n$4\r\nPING\r\n")
+            ok = b"PONG" in sock.recv(64)
+        return {"status": "healthy" if ok else "degraded"}
+
+    async def _bounded(fn: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(fn), timeout=3.0)
+        except Exception as exc:  # noqa: BLE001
+            return {"status": "unhealthy", "error": type(exc).__name__}
+
+    pg_res, ch_res, vk_res = await asyncio.gather(
+        _bounded(_check_pg),
+        _bounded(_check_ch),
+        _bounded(_check_valkey),
+    )
+    try:
+        ingest_stats = await asyncio.wait_for(store.get_ingest_stats(tenant_id), timeout=3.0)
+    except Exception:  # noqa: BLE001
+        ingest_stats = {"data_sources_total": 0, "data_sources_enabled": 0}
+
+    overall = (
+        "healthy"
+        if all(x.get("status") == "healthy" for x in (pg_res, ch_res, vk_res))
+        else "degraded"
+    )
+    return {
+        "status": overall,
+        "checked_at": datetime.now(UTC).isoformat(),
+        "components": {
+            "postgres": pg_res,
+            "clickhouse": ch_res,
+            "valkey": vk_res,
+        },
+        "ingest": ingest_stats,
+    }
+
+
+@router.get("/system-health")
+async def get_system_health(
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+    store: AdminStore = Depends(get_admin_store),  # noqa: B008
+) -> dict[str, Any]:
+    return await _probe_system_health(auth.tenant_id, settings, store)
+
+
+@router.post("/diagnostics/bundle")
+async def create_diagnostics_bundle(
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+    store: AdminStore = Depends(get_admin_store),  # noqa: B008
+    audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
+) -> dict[str, Any]:
+    health = await _probe_system_health(auth.tenant_id, settings, store)
+    try:
+        tenant_cfg = (await store.get_settings(auth.tenant_id)).model_dump()
+    except Exception:  # noqa: BLE001
+        tenant_cfg = {}
+
+    raw_bundle: dict[str, Any] = {
+        "generated_at": datetime.now(UTC).isoformat(),
+        "tenant_id": str(auth.tenant_id),
+        "versions": {
+            "control_plane": "0.1.0",
+            "python": sys.version.split()[0],
+        },
+        "runtime_config": {
+            "ch_host": settings.ch_host,
+            "ch_port": settings.ch_port,
+            "ch_db": settings.ch_db,
+            "ai_provider": settings.ai_provider,
+            "ai_base_url": settings.ai_base_url,
+            "saml_enabled": settings.saml_enabled,
+            "sandbox_mode": settings.sandbox_mode,
+        },
+        "tenant_settings": tenant_cfg,
+        "system_health": health,
+    }
+    redacted_bundle = _redact_value(raw_bundle)
+    await audit.log(
+        auth.tenant_id,
+        auth.user_id,
+        "admin.diagnostics.bundle",
+        "diagnostics",
+        str(auth.tenant_id),
+        {"redacted": True},
+    )
+    return {"bundle": redacted_bundle}
+
+
+@router.get("/system-info")
+async def get_system_info(
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    settings: Settings = Depends(get_settings),  # noqa: B008
+    store: AdminStore = Depends(get_admin_store),  # noqa: B008
+) -> dict[str, Any]:
+    manifest_info: dict[str, Any] = {"available": False, "path": ""}
+    manifest_path = (settings.offline_update_manifest_path or "").strip()
+    if manifest_path:
+        p = Path(manifest_path)
+        manifest_info["path"] = manifest_path
+        if p.is_file() and p.stat().st_size <= 256 * 1024:
+            try:
+                parsed = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(parsed, dict):
+                    manifest_info["available"] = True
+                    manifest_info["manifest"] = parsed
+            except (OSError, json.JSONDecodeError):
+                manifest_info["error"] = "Unreadable offline update manifest"
+    try:
+        backup_status = await store.get_backup_status(auth.tenant_id)
+    except Exception:  # noqa: BLE001
+        backup_status = {}
+    return {
+        "control_plane_version": "0.1.0",
+        "python_version": sys.version.split()[0],
+        "offline_update": manifest_info,
+        "backup_status": backup_status,
+    }
