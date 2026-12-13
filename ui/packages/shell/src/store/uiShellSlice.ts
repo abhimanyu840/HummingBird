@@ -50,6 +50,8 @@ export type ReducedMotionPreference = 'system' | 'reduce';
 export type ColorBlindMode = 'standard' | 'high-differentiation';
 export type DirectionOverride = 'auto' | 'ltr' | 'rtl';
 export type DataMode = 'live' | 'demo';
+export type ScenarioStep = 0 | 1 | 2 | 3 | 4 | 5;
+export type PresenterAudience = 'noc' | 'sre' | 'executive' | 'security';
 export type HostsDensity = 'comfortable' | 'compact';
 export type UiDensity = HostsDensity;
 export interface HostsSavedView {
@@ -673,6 +675,12 @@ export interface UiShellState {
   tenants: TenantOption[];
   ldapServers: LdapServerConfig[];
   dataMode: DataMode;
+  scenarioPlaying: boolean;
+  scenarioStep: ScenarioStep;
+  scenarioElapsedSec: number;
+  evalWorkspaceActive: boolean;
+  presenterMode: boolean;
+  presenterAudience: PresenterAudience;
   commandPaletteOpen: boolean;
   wallboardActive: boolean;
   wallboardPaused: boolean;
@@ -716,6 +724,12 @@ const initialState: UiShellState = {
   tenants: DEFAULT_TENANTS,
   ldapServers: loadStoredLdapServers(),
   dataMode: loadStoredDataMode(),
+  scenarioPlaying: false,
+  scenarioStep: 0,
+  scenarioElapsedSec: 0,
+  evalWorkspaceActive: false,
+  presenterMode: false,
+  presenterAudience: 'sre',
   commandPaletteOpen: false,
   wallboardActive: false,
   wallboardPaused: false,
@@ -798,6 +812,45 @@ export const uiShellSlice = createSlice({
       }
       state.dataMode = action.payload;
       persistStorageItem(DATA_MODE_STORAGE_KEY, action.payload);
+      if (action.payload === 'live') {
+        state.scenarioPlaying = false;
+        state.presenterMode = false;
+        state.evalWorkspaceActive = false;
+      }
+    },
+    setScenarioPlaying(state, action: PayloadAction<boolean>) {
+      state.scenarioPlaying = action.payload;
+    },
+    stepScenario(state, action: PayloadAction<number | undefined>) {
+      const rawNext =
+        typeof action.payload === 'number' && Number.isFinite(action.payload)
+          ? Math.trunc(action.payload)
+          : state.scenarioStep + 1;
+      const clamped = Math.max(0, Math.min(5, rawNext)) as ScenarioStep;
+      state.scenarioStep = clamped;
+      state.scenarioElapsedSec = clamped * 120;
+      if (clamped >= 5) {
+        state.scenarioPlaying = false;
+      }
+    },
+    resetDemoWorkspace(state) {
+      state.scenarioPlaying = false;
+      state.scenarioStep = 0;
+      state.scenarioElapsedSec = 0;
+    },
+    enterEvaluationWorkspace(state) {
+      state.dataMode = 'demo';
+      persistStorageItem(DATA_MODE_STORAGE_KEY, 'demo');
+      state.evalWorkspaceActive = true;
+      state.scenarioStep = 0;
+      state.scenarioElapsedSec = 0;
+      state.scenarioPlaying = false;
+    },
+    setPresenterMode(state, action: PayloadAction<boolean>) {
+      state.presenterMode = action.payload;
+    },
+    setPresenterAudience(state, action: PayloadAction<PresenterAudience>) {
+      state.presenterAudience = action.payload;
     },
     setCommandPaletteOpen(state, action: PayloadAction<boolean>) {
       state.commandPaletteOpen = action.payload;
@@ -1092,6 +1145,12 @@ export const {
   setRailCollapsed,
   setActiveTenantId,
   setDataMode,
+  setScenarioPlaying,
+  stepScenario,
+  resetDemoWorkspace,
+  enterEvaluationWorkspace,
+  setPresenterMode,
+  setPresenterAudience,
   setCommandPaletteOpen,
   setWallboardActive,
   toggleWallboardActive,
