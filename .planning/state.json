@@ -166,12 +166,12 @@
     {
       "number": "37",
       "name": "(U16): Design System and Visual Polish",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "38",
       "name": "(U17): Accessibility, Internationalization, Responsive",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "39",
@@ -192,7 +192,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 37 of 1 · 100% · executing"
+    "reason": "Phase 38 of 1 · 100% · executing"
   },
-  "updated_at": "2026-12-13T06:39:16.015Z"
+  "updated_at": "2026-12-13T07:51:32.843Z"
 }

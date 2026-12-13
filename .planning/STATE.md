@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Validation, Hardening & Gap Closure
-current_phase: 37
-current_phase_name: Design System and Visual Polish
+current_phase: 38
+current_phase_name: Accessibility, Internationalization, Responsive
 status: executing
 stopped_at: Step 1 stabilization in progress
-last_updated: "2026-12-13T06:39:15.923Z"
+last_updated: "2026-12-13T07:51:32.763Z"
 last_activity: 2026-12-13
-last_activity_desc: Phase 37 execution started
-state_head: b053ca23d7c730708a2f649d25532f1d9fa111c3
+last_activity_desc: Phase 38 execution started
+state_head: 283b7a4b6846cfc9336a93af69ef03be9cacbab5
 progress:
   total_phases: 1
   completed_phases: 2
@@ -25,14 +25,14 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 **Core value:** Deliver accurate, deterministic-first topology correlation and root-cause analysis across hybrid agent, agentless, and CMDB/monitoring sources inside the customer's own network — starting from a sub-10 MB Rust host agent and high-throughput Go/ClickHouse ingestion pipeline.
-**Current focus:** Phase 37 (U16: Design System and Visual Polish) — COMPLETE (next: Phase 38 / U17)
+**Current focus:** Phase 38 (U17: Accessibility, Internationalization, Responsive) — COMPLETE (next: Phase 39 / U18)
 
 ## Current Position
 
-Phase: 37 (U16: Design System and Visual Polish) — COMPLETE (`passed` 11/11 requirements, 5/5 plans; next: Phase 38 / U17)
-Plan: 5 of 5 complete (`37-01` through `37-05` + `37-VERIFICATION.md`)
-Status: Phase 37 (U16) shipped; ready for `/gsd-plan-phase 38` (U17: Accessibility, Internationalization, Responsive)
-Last activity: 2026-12-13 — Completed Phase 37 (U16) Design System and Visual Polish across WCAG AA tokens, primitives, chartTheme, uiDensity, brandName, LoginPage parity/F-31, and Playwright visual/a11y/theme E2E
+Phase: 38 (U17: Accessibility, Internationalization, Responsive) — COMPLETE (`passed` 6/6 requirements, 4/4 plans; next: Phase 39 / U18)
+Plan: 4 of 4 complete (`38-01` through `38-04` + `38-VERIFICATION.md`)
+Status: Phase 38 (U17) shipped; ready for `/gsd-plan-phase 39` (U18: Quality, Testing and Measurement)
+Last activity: 2026-12-13 — Completed Phase 38 (U17) Accessibility, Internationalization, Responsive across WCAG 2.2 AA focus/keyboard, es.json + Intl + RTL, mobile on-call Problems, NOC Kiosk + High Contrast, and Playwright CI axe gate
 
 ## Performance Metrics
 
