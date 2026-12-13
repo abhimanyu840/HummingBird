@@ -147,7 +147,17 @@
     "hideTechnicalDetails": "Hide technical details",
     "wallboard": "Wallboard",
     "dataStaysHere": "Your data stays here",
-    "demoData": "DEMO DATA"
+    "demoData": "DEMO DATA",
+    "items_one": "{{count}} item",
+    "items_other": "{{count}} items",
+    "hosts_one": "{{count}} host",
+    "hosts_other": "{{count}} hosts",
+    "problems_one": "{{count}} problem",
+    "problems_other": "{{count}} problems",
+    "alerts_one": "{{count}} alert",
+    "alerts_other": "{{count}} alerts",
+    "minutesAgo_one": "{{count}} minute ago",
+    "minutesAgo_other": "{{count}} minutes ago"
   },
   "scope": {
     "title": "What {{product}} does — and does not do",

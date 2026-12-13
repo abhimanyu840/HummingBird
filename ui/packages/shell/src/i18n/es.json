@@ -1,0 +1,1215 @@
+{
+  "title": {
+    "format": "{{page}} · {{product}}"
+  },
+  "nav": {
+    "groups": {
+      "monitor": "Monitor",
+      "respond": "Respond",
+      "report": "Report",
+      "connect": "Connect",
+      "admin": "Admin"
+    },
+    "home": "Inicio",
+    "servers": "Servidores y Dispositivos",
+    "serviceMap": "Mapa de Servicios",
+    "metrics": "Métricas",
+    "logs": "Registros",
+    "problems": "Problemas",
+    "alertRules": "Reglas de Alerta",
+    "dashboardsAndReports": "Dashboards & Reports",
+    "dashboards": "Paneles",
+    "reports": "Informes",
+    "slos": "Salud del Servicio (SLOs)",
+    "integrations": "Agregar Datos / Integraciones",
+    "usersAccess": "Usuarios y Acceso",
+    "dataPrivacy": "Datos y Privacidad",
+    "auditLog": "Registro de Auditoría",
+    "settingsLicense": "Configuración y Licencia",
+    "help": "Ayuda"
+  },
+  "pages": {
+    "home": {
+      "title": "Inicio",
+      "description": "See overall health, active problems, and data sources across your workspace."
+    },
+    "servers": {
+      "title": "Servidores y Dispositivos",
+      "description": "Check CPU, memory, disk, and online status for every monitored machine."
+    },
+    "serviceMap": {
+      "title": "Mapa de Servicios",
+      "description": "Explore how services depend on each other and spot possible duplicate servers.",
+      "layouts": {
+        "tree": "Tree",
+        "layers": "Layers",
+        "spread": "Spread"
+      },
+      "legend": {
+        "healthy": "Healthy",
+        "warning": "Warning",
+        "critical": "Critical",
+        "unknown": "Unknown"
+      },
+      "possibleDuplicate": "Possible duplicate",
+      "openServerPage": "Open server page",
+      "showBlastRadius": "Show blast radius",
+      "showProblemPath": "Show path from cause to impact",
+      "inventoryCheck": {
+        "monitoredMissingFromCmdb": "Servers monitored but missing from your CMDB",
+        "cmdbUnmonitored": "CMDB items not seen in monitoring",
+        "createCmdbRecord": "Create CMDB record"
+      }
+    },
+    "metrics": {
+      "title": "Métricas",
+      "description": "Inspect live and historical performance trends across your infrastructure."
+    },
+    "logs": {
+      "title": "Registros",
+      "description": "Search and filter recent log messages from your servers and applications."
+    },
+    "problems": {
+      "title": "Problemas",
+      "description": "Review active incidents, their likely cause, and supporting evidence."
+    },
+    "alertRules": {
+      "title": "Reglas de Alerta",
+      "description": "Manage threshold rules and notification targets for your workspace."
+    },
+    "dashboards": {
+      "title": "Paneles",
+      "description": "View curated performance and capacity boards for your teams."
+    },
+    "reports": {
+      "title": "Informes",
+      "description": "Generate and review scheduled availability and summary reports."
+    },
+    "slos": {
+      "title": "Salud del Servicio (SLOs)",
+      "description": "Track uptime and latency targets against your error budgets."
+    },
+    "integrations": {
+      "title": "Agregar Datos / Integraciones",
+      "description": "Connect agents, remote monitoring, and external tools into your workspace."
+    },
+    "admin": {
+      "usersAccess": {
+        "title": "Usuarios y Acceso",
+        "description": "Manage user roles, workspace permissions, and sign-in methods."
+      },
+      "dataPrivacy": {
+        "title": "Datos y Privacidad",
+        "description": "Review local-only data retention, PII masking, and storage boundaries."
+      },
+      "auditLog": {
+        "title": "Registro de Auditoría",
+        "description": "Inspect configuration changes and administrative actions."
+      },
+      "settingsLicense": {
+        "title": "Configuración y Licencia",
+        "description": "View system diagnostics, technical details, and workspace settings."
+      }
+    },
+    "help": {
+      "title": "Ayuda",
+      "description": "Plain-language glossary, honest product scope, and quick-start guides."
+    }
+  },
+  "header": {
+    "searchPlaceholder": "Buscar servidores, problemas o páginas...",
+    "searchLabel": "Search",
+    "notificationsLabel": "Notifications",
+    "notificationsEmpty": "No new notifications",
+    "helpLabel": "Ayuda",
+    "workspaceSwitcherLabel": "Switch workspace",
+    "switchToLight": "Switch to light theme",
+    "switchToDark": "Switch to dark theme",
+    "signIn": "Sign in",
+    "signOut": "Sign out"
+  },
+  "common": {
+    "live": "En vivo",
+    "history": "Historial",
+    "showAggregation": "Show: Each reading / Average / Max / 95th percentile",
+    "aggregationEach": "Each reading",
+    "aggregationAvg": "Average",
+    "aggregationMax": "Max",
+    "aggregationP95": "95th percentile",
+    "forFiveMinutes": "For: 5 minutes",
+    "workspace": "Espacio de trabajo",
+    "likelyCause": "Causa probable",
+    "howWeKnow": "Cómo lo sabemos",
+    "possibleDuplicateServers": "Posibles servidores duplicados",
+    "inventoryCheck": "Verificación de inventario",
+    "remoteMonitoring": "Monitoreo remoto (sin software en el servidor)",
+    "showTechnicalDetails": "Mostrar detalles técnicos",
+    "hideTechnicalDetails": "Ocultar detalles técnicos",
+    "wallboard": "Pantalla mural",
+    "dataStaysHere": "Tus datos permanecen aquí",
+    "demoData": "DATOS DE DEMOSTRACIÓN",
+    "items_one": "{{count}} elemento",
+    "items_other": "{{count}} elementos",
+    "hosts_one": "{{count}} host",
+    "hosts_other": "{{count}} hosts",
+    "problems_one": "{{count}} problema",
+    "problems_other": "{{count}} problemas",
+    "alerts_one": "{{count}} alerta",
+    "alerts_other": "{{count}} alertas",
+    "minutesAgo_one": "hace {{count}} minuto",
+    "minutesAgo_other": "hace {{count}} minutos"
+  },
+  "scope": {
+    "title": "What {{product}} does — and does not do",
+    "oneLiner": "See what's wrong across all your servers, network and apps in one place, find the cause fast, and keep your data inside your own walls.",
+    "promisesTitle": "Three promises",
+    "promises": [
+      {
+        "title": "One place to see everything",
+        "description": "Bring servers, network devices, logs, and alerts together in a single console."
+      },
+      {
+        "title": "Know what is wrong and why",
+        "description": "Surface the likely cause and supporting evidence quickly when something breaks."
+      },
+      {
+        "title": "Your data stays with you",
+        "description": "Runs inside your own network with zero external cloud dependencies or data sharing."
+      }
+    ],
+    "nonGoalsTitle": "What this app does NOT do",
+    "nonGoals": [
+      {
+        "title": "Does not replace deep code-level APM",
+        "description": "Use dedicated profiling or tracing tools for line-by-line method timing inside application code."
+      },
+      {
+        "title": "Does not do browser/mobile user monitoring or session replay",
+        "description": "Does not track end-user clicks, page loads, or mobile app sessions."
+      },
+      {
+        "title": "Does not do security scanning or SIEM",
+        "description": "Does not perform vulnerability scanning, intrusion detection, or security event correlation."
+      },
+      {
+        "title": "Does not manage end-user devices",
+        "description": "Designed for servers, infrastructure, and services—not laptops, phones, or MDM."
+      }
+    ]
+  },
+  "glossary": {
+    "searchPlaceholder": "Filter glossary terms...",
+    "emptyState": "No glossary terms match your search.",
+    "terms": [
+      {
+        "term": "Agent",
+        "plainName": "Lightweight host monitor",
+        "definition": "A small, self-contained program installed on a server to collect CPU, memory, disk, network, and log data.",
+        "technicalNote": "Sub-10 MB static Rust binary communicating exclusively over mTLS (:9443)."
+      },
+      {
+        "term": "Remote monitoring",
+        "plainName": "Monitoreo remoto (sin software en el servidor)",
+        "definition": "Collecting health and metrics over the network using protocols like SNMP, WinRM, SSH, or cloud APIs without installing an agent.",
+        "technicalNote": "Executed by sharded Go agentless collectors."
+      },
+      {
+        "term": "Espacio de trabajo",
+        "plainName": "Isolated environment (Tenant)",
+        "definition": "A dedicated boundary that keeps one team, customer, or environment's servers, alerts, and data separate from others.",
+        "technicalNote": "Enforced via tenant_id across Kafka topics, ClickHouse, Valkey, and PostgreSQL RLS."
+      },
+      {
+        "term": "Causa probable",
+        "plainName": "Probable root cause",
+        "definition": "The upstream failure or metric spike most likely responsible for a problem, paired with 'How we know' evidence.",
+        "technicalNote": "Computed by deterministic topology BFS and z-score anomaly correlation before optional local LLM summary."
+      },
+      {
+        "term": "Verificación de inventario",
+        "plainName": "CMDB accuracy diff",
+        "definition": "A comparison between servers seen reporting telemetry and records in your CMDB or asset inventory.",
+        "technicalNote": "Highlights unmonitored CMDB assets and shadow hosts missing from CMDB."
+      },
+      {
+        "term": "Posibles servidores duplicados",
+        "plainName": "Entity resolution / merge candidates",
+        "definition": "Hosts or services discovered from multiple sources that may represent the same machine.",
+        "technicalNote": "Scored via weighted entity resolution across hostname, IP, and serial/cloud IDs."
+      },
+      {
+        "term": "Live vs History",
+        "plainName": "Real-time stream vs stored time series",
+        "definition": "Live shows incoming readings as they arrive; History queries stored metrics over a selected time window.",
+        "technicalNote": "Live uses gateway SSE/live.Hub; History queries ClickHouse rollups."
+      },
+      {
+        "term": "PromQL",
+        "plainName": "Metric query language",
+        "definition": "A standard expression language used in Metrics and Alert Rules to filter, aggregate, and calculate rates over time.",
+        "technicalNote": "Compiled server-side to ClickHouse SQL with tenant isolation."
+      },
+      {
+        "term": "SLO",
+        "plainName": "Service Health target",
+        "definition": "A measurable reliability goal (such as 99.9% uptime) paired with an error budget showing how much downtime remains.",
+        "technicalNote": "Service Level Objective tracked in Service Health (SLOs)."
+      },
+      {
+        "term": "mTLS",
+        "plainName": "Mutual TLS encryption",
+        "definition": "Two-way certificate verification ensuring both the server agent and the gateway prove their identity before exchanging data.",
+        "technicalNote": "SPIFFE SAN certificate verification on gateway port :9443."
+      }
+    ]
+  },
+  "help": {
+    "tabs": {
+      "glossary": "Glossary",
+      "scope": "Scope",
+      "guides": "Guides",
+      "changelog": "What's New",
+      "support": "Feedback & Support",
+      "status": "System Status"
+    },
+    "guides": {
+      "title": "Quick-start guides",
+      "description": "Jump straight to the key workflows in your workspace.",
+      "items": [
+        {
+          "title": "Check workspace health",
+          "description": "Review overall status, active problems, and data freshness on Home.",
+          "href": "#/home",
+          "cta": "Go to Home"
+        },
+        {
+          "title": "Inspect servers & devices",
+          "description": "See CPU, memory, disk, and online state for every monitored host.",
+          "href": "#/servers",
+          "cta": "Open Servers & Devices"
+        },
+        {
+          "title": "Connect a new data source",
+          "description": "Set up a host agent, remote monitoring, or external integration.",
+          "href": "#/integrations",
+          "cta": "Open Add Data / Integrations"
+        },
+        {
+          "title": "Understand product scope",
+          "description": "Read the three promises and explicit non-goals for this console.",
+          "href": "#/help/scope",
+          "cta": "View Scope"
+        }
+      ]
+    }
+  },
+  "login": {
+    "title": "Sign in to Hummingbird",
+    "subtitle": "Monitor your servers, network devices, and services from one local console.",
+    "unifiedTelemetrySub": "Servers & remote devices",
+    "rcaTitle": "Likely cause with evidence",
+    "rcaSub": "Clear impact & evidence",
+    "promises": [
+      {
+        "title": "One place to see everything",
+        "description": "Monitor servers, network devices, logs, and alerts together in a single workspace."
+      },
+      {
+        "title": "Know what is wrong and why",
+        "description": "Pinpoint the likely cause and supporting evidence in seconds when something breaks."
+      },
+      {
+        "title": "Your data stays with you",
+        "description": "Everything runs inside your own network with zero external cloud dependencies."
+      }
+    ],
+    "ssoCta": "Continuar con SSO de la empresa",
+    "emailCta": "Sign in with email",
+    "advancedLabel": "Advanced",
+    "apiTokenCta": "Use API token",
+    "samlCta": "Sign in with SAML",
+    "emailLabel": "Work email",
+    "emailPlaceholder": "you@company.com",
+    "ssoFound": "Company SSO is configured for {{domain}}. Continue with your identity provider.",
+    "ssoNotConfigured": "No company SSO provider is configured for this email domain. Sign in with email or an API token.",
+    "rememberDeviceLabel": "Remember this device",
+    "rememberDeviceTooltip": "Remembers your work email on this browser. Your access token is never saved to browser storage.",
+    "errors": {
+      "wrongCredentials": {
+        "title": "Incorrect email, username, or token",
+        "message": "The credentials you entered were not accepted.",
+        "nextStep": "Check your email, password, or API token and try again."
+      },
+      "lockedAccount": {
+        "title": "Account temporarily locked",
+        "message": "Too many unsuccessful sign-in attempts were detected.",
+        "nextStep": "Wait a few minutes before retrying, or ask your workspace administrator to unlock your account."
+      },
+      "ssoFailed": {
+        "title": "Single sign-on could not complete",
+        "message": "Your identity provider did not return a valid sign-in response.",
+        "nextStep": "Try single sign-on again, or sign in with email or an API token under Advanced."
+      },
+      "expiredSession": {
+        "title": "Session expired",
+        "message": "Your session ended due to inactivity or an expired token.",
+        "nextStep": "Sign in again to continue."
+      },
+      "noPermission": {
+        "title": "Access denied",
+        "message": "You do not have permission to access this workspace or action.",
+        "nextStep": "Switch workspaces or contact an administrator to update your role."
+      }
+    }
+  },
+  "session": {
+    "idleTitle": "Are you still there?",
+    "idleBody": "For your security, your session will expire in {{seconds}} seconds due to inactivity.",
+    "staySignedIn": "Mantener sesión iniciada",
+    "signOut": "Sign out",
+    "reauthTitle": "Confirm your identity",
+    "reauthBody": "Please re-verify your credentials before continuing with this sensitive action.",
+    "reauthConfirm": "Verify and continue",
+    "reauthCancel": "Cancel"
+  },
+  "invite": {
+    "title": "Accept workspace invitation",
+    "subtitle": "Set up your profile to join this Hummingbird workspace.",
+    "assignedRoleLabel": "Assigned role",
+    "displayNameLabel": "Full name",
+    "displayNamePlaceholder": "Alex Morgan",
+    "acceptCta": "Aceptar invitación e iniciar sesión",
+    "expiredTitle": "Invitation expired",
+    "expiredMessage": "This invitation link has expired. Ask your workspace administrator to send a new invitation.",
+    "usedTitle": "Invitation already used",
+    "usedMessage": "This invitation link has already been accepted. Sign in on the login page instead.",
+    "invalidTitle": "Invalid invitation link",
+    "invalidMessage": "This invitation link is missing or invalid. Check the URL or request a new invite from your administrator."
+  },
+  "profile": {
+    "workspaceLabel": "Espacio de trabajo",
+    "languageLabel": "Language",
+    "timezoneLabel": "Time zone",
+    "personalApiTokens": "Tokens personales de API",
+    "signOut": "Sign out",
+    "themeLabel": "Theme"
+  },
+  "onboarding": {
+    "welcome": {
+      "title": "Welcome to Hummingbird",
+      "subtitle": "See what is happening across your infrastructure in one place, find the likely cause fast, and keep every byte inside your own network.",
+      "promises": [
+        {
+          "title": "One place to see everything",
+          "description": "Monitor servers, network devices, logs, and alerts together in a single workspace."
+        },
+        {
+          "title": "Know what is wrong and why",
+          "description": "Pinpoint the likely cause and supporting evidence in seconds when something breaks."
+        },
+        {
+          "title": "Your data stays with you",
+          "description": "Everything runs inside your own network with zero external cloud dependencies."
+        }
+      ],
+      "tourCta": "Take a 60-second tour",
+      "sampleDataCta": "Explore with sample data",
+      "dismissCta": "Start setting up"
+    },
+    "checklist": {
+      "title": "Workspace setup checklist",
+      "subtitle": "Complete these steps to bring your workspace online.",
+      "progressLabel": "{{done}} of {{total}} complete",
+      "dismissLabel": "Dismiss checklist",
+      "steps": [
+        {
+          "id": "first-server",
+          "title": "Add your first server",
+          "description": "Install a lightweight monitor or connect a remote device.",
+          "href": "#/integrations",
+          "cta": "Add server"
+        },
+        {
+          "id": "first-alert",
+          "title": "Create your first alert rule",
+          "description": "Get notified when CPU, memory, or availability crosses a threshold.",
+          "href": "#/alert-rules",
+          "cta": "Create rule"
+        },
+        {
+          "id": "notification-channel",
+          "title": "Add a notification channel",
+          "description": "Route alerts to email, webhook, or your incident desk.",
+          "href": "#/alert-rules",
+          "cta": "Configure channel"
+        },
+        {
+          "id": "invite-teammate",
+          "title": "Invite a teammate",
+          "description": "Grant operator or viewer access for your team.",
+          "href": "#/admin/users",
+          "cta": "Manage access"
+        },
+        {
+          "id": "connect-tool",
+          "title": "Connect an existing tool (optional)",
+          "description": "Sync inventory or incidents from ServiceNow, Dynatrace, or ManageEngine.",
+          "href": "#/integrations",
+          "cta": "Connect tool"
+        },
+        {
+          "id": "ai-explanations",
+          "title": "Turn on AI explanations (optional)",
+          "description": "Enable local plain-language incident summaries inside your network.",
+          "href": "#/admin/settings",
+          "cta": "Review settings"
+        }
+      ]
+    },
+    "roles": {
+      "adminHeading": "Workspace setup & fleet overview",
+      "operatorHeading": "Needs attention & active issues",
+      "viewerHeading": "Workspace health summary"
+    },
+    "demoBanner": {
+      "text": "DEMO DATA — Sample workspace, not your live environment",
+      "exitCta": "Switch to Live mode"
+    }
+  },
+  "tour": {
+    "title": "60-Second Guided Tour",
+    "stepCounter": "Step {{current}} of {{total}}",
+    "back": "Back",
+    "next": "Next",
+    "finish": "Finish",
+    "skip": "Skip tour",
+    "steps": [
+      {
+        "id": "home",
+        "title": "Inicio",
+        "route": "/home",
+        "description": "Your starting point for overall workspace health, active problems, data freshness, and setup progress."
+      },
+      {
+        "id": "servers",
+        "title": "Servidores y Dispositivos",
+        "route": "/servers",
+        "description": "View CPU, memory, disk, and online status across every monitored server and network device."
+      },
+      {
+        "id": "problems",
+        "title": "Problemas",
+        "route": "/problems",
+        "description": "Review active incidents along with their likely cause and supporting evidence."
+      },
+      {
+        "id": "alerts",
+        "title": "Reglas de Alerta",
+        "route": "/alert-rules",
+        "description": "Set thresholds and choose where notifications are sent when a metric or service degrades."
+      },
+      {
+        "id": "integrations",
+        "title": "Agregar Datos / Integraciones",
+        "route": "/integrations",
+        "description": "Add a server monitor, set up remote monitoring without installing software, or connect existing tools."
+      },
+      {
+        "id": "help",
+        "title": "Ayuda",
+        "route": "/help/guides",
+        "description": "Re-open this tour, launch sample data, or browse plain-language definitions and scope anytime."
+      }
+    ]
+  },
+  "inContextHelp": {
+    "openFullGuide": "Open full guide",
+    "quickHelpLabel": "Quick help",
+    "topics": {
+      "home": {
+        "title": "About Home",
+        "explanation": "Home brings together your fleet health, active problems, and data source status in one view. Use it to spot what needs attention first or track your initial workspace setup."
+      },
+      "hosts": {
+        "title": "About Servers & Devices",
+        "explanation": "Servers & Devices lists every machine and network device reporting into this workspace. Click any row to inspect live readings, recent logs, or connected services."
+      },
+      "problems": {
+        "title": "About Problems",
+        "explanation": "Problems groups related symptoms into actionable incidents and highlights the likely cause with supporting evidence. Open any problem to inspect the timeline and affected services."
+      },
+      "alerts": {
+        "title": "About Alert Rules",
+        "explanation": "Alert Rules watch your metrics and trigger notifications when thresholds are breached for a sustained window. Pair rules with notification channels so the right team hears about issues first."
+      },
+      "logs": {
+        "title": "About Logs",
+        "explanation": "Logs lets you search and filter recent event messages from your servers and applications. Filter by server or severity level to zero in on errors around an incident."
+      },
+      "topology": {
+        "title": "About Service Map",
+        "explanation": "Service Map shows how servers, databases, and applications depend on one another. It also highlights possible duplicate servers discovered across multiple tools."
+      },
+      "connections": {
+        "title": "About Add Data / Integrations",
+        "explanation": "Add Data / Integrations is where you install a lightweight server monitor, configure remote monitoring with no software on the server, or connect existing tools."
+      },
+      "admin": {
+        "title": "About Administration",
+        "explanation": "Administration controls user roles, workspace boundaries, data privacy rules, and audit history. Only workspace administrators can modify access or system settings."
+      },
+      "metrics": {
+        "title": "About Metrics",
+        "explanation": "Metrics lets you chart live and historical performance counters across servers and devices, compare baselines, and create alert rules directly from a query."
+      },
+      "dashboards": {
+        "title": "About Dashboards",
+        "explanation": "Dashboards combine pinned charts, KPI cards, and markdown notes into shareable views or read-only wallboards for operations teams."
+      },
+      "reports": {
+        "title": "About Reports",
+        "explanation": "Reports package scheduled availability, problem summary, and capacity snapshots for operational and executive review."
+      },
+      "slos": {
+        "title": "About Service Health (SLOs)",
+        "explanation": "Service Health tracks uptime and latency targets against remaining error budgets, capacity forecasts, and recent change correlations."
+      }
+    }
+  },
+  "emptyStates": {
+    "servers": {
+      "title": "No servers or devices reporting yet",
+      "description": "Once you add a server monitor or configure remote monitoring, CPU, memory, disk, and online status will appear here.",
+      "primaryAction": "Add a server",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    },
+    "problems": {
+      "title": "No problems right now. Everything monitored looks healthy.",
+      "description": "When an alert rule triggers or an unusual drop in health is detected, the incident and its likely cause will appear here.",
+      "primaryAction": "View alert rules",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    },
+    "alerts": {
+      "title": "No alert rules configured yet",
+      "description": "Alert rules monitor your key metrics and notify your team before small spikes turn into outages.",
+      "primaryAction": "Create alert rule",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    },
+    "logs": {
+      "title": "No log messages match this view",
+      "description": "Recent logs from your monitored servers and applications appear here as they arrive. Try widening your filter or adding a server.",
+      "primaryAction": "Add a server",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    },
+    "topology": {
+      "title": "No relationships discovered yet",
+      "description": "Hummingbird automatically maps dependencies as host agents, remote collectors, and CMDB connectors report telemetry and topology.",
+      "primaryAction": "Connect your CMDB",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    },
+    "integrations": {
+      "title": "No data sources connected yet",
+      "description": "Start by adding a server monitor, setting up remote monitoring without installing software, or connecting an existing tool.",
+      "primaryAction": "Add a server",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    },
+    "admin": {
+      "title": "No entries recorded yet",
+      "description": "Team members, workspace rules, and administrative audit events will appear here as your workspace is configured.",
+      "primaryAction": "Invite teammate",
+      "secondaryAction": "Learn more",
+      "sampleAction": "Explore with sample data"
+    }
+  },
+  "home": {
+    "customizeLabel": "Customize Home",
+    "resetLayout": "Reset layout",
+    "sections": {
+      "needsAttention": "Needs attention",
+      "recentChanges": "What changed recently",
+      "fleetSummary": "Fleet summary",
+      "dataFreshness": "Data freshness",
+      "setupChecklist": "Setup checklist"
+    },
+    "healthStrip": {
+      "serversTitle": "Servers & devices",
+      "problemsTitle": "Open problems",
+      "alertsTitle": "Alerts firing",
+      "dataFlowingTitle": "Data flowing",
+      "flowYes": "Yes",
+      "flowDelayed": "Delayed",
+      "flowStopped": "Stopped",
+      "flowNone": "No data"
+    },
+    "needsAttention": {
+      "title": "Needs attention",
+      "subtitle": "Highest-priority items requiring action",
+      "empty": "Nothing needs attention right now.",
+      "viewAction": "View",
+      "ackAction": "Acknowledge",
+      "acknowledging": "Acknowledging...",
+      "ackDone": "Acknowledged"
+    },
+    "recentChanges": {
+      "title": "What changed recently",
+      "subtitle": "Recent workspace configuration and operational activity",
+      "empty": "No recent changes recorded.",
+      "restricted": "Audit activity is visible to auditors and administrators."
+    },
+    "dataFreshness": {
+      "title": "Data freshness",
+      "expandLabel": "Show source breakdown",
+      "collapseLabel": "Hide source breakdown",
+      "lastIngest": "Last ingest",
+      "metricsRate": "Ingest rate",
+      "sourcesHeading": "Data sources & connectors",
+      "viewIntegrations": "Manage integrations"
+    },
+    "fleetSummary": {
+      "title": "Fleet summary",
+      "subtitle": "Live host health and collection coverage",
+      "viewServers": "Open Servers & Devices"
+    },
+    "checklist": {
+      "chipLabel": "Setup {{done}}/{{total}}",
+      "expandLabel": "Expand checklist",
+      "collapseLabel": "Collapse checklist"
+    },
+    "emptyWorkspace": {
+      "title": "Your workspace is ready for its first data",
+      "description": "Connect a server monitor, network device, or existing tool to see live health, problems, and root-cause evidence here.",
+      "primaryCta": "Add your first server",
+      "sampleCta": "Explore with sample data"
+    },
+    "wallboard": {
+      "viewsLabel": "Views",
+      "intervalLabel": "Rotation"
+    }
+  },
+  "servers": {
+    "kpis": {
+      "total": "Total",
+      "healthy": "Healthy",
+      "warning": "Warning",
+      "notReporting": "Not reporting",
+      "addServer": "Add server"
+    },
+    "columns": {
+      "name": "Name",
+      "status": "Status",
+      "type": "Type",
+      "os": "OS",
+      "cpu": "CPU %",
+      "memory": "Memory %",
+      "disk": "Disk %",
+      "lastSeen": "Last seen",
+      "agentVersion": "Agent version",
+      "tagsGroup": "Tags / Group",
+      "owner": "Owner",
+      "notReportedYet": "n/a"
+    },
+    "density": {
+      "comfortable": "Comfortable",
+      "compact": "Compact"
+    },
+    "views": {
+      "savedViews": "Saved views",
+      "saveView": "Save view",
+      "deleteView": "Delete view",
+      "viewNamePlaceholder": "View name..."
+    },
+    "filters": {
+      "searchPlaceholder": "Search by name or IP...",
+      "filterStatus": "Status",
+      "filterType": "Type",
+      "filterOs": "OS",
+      "filterSource": "Source",
+      "hasOpenProblem": "Has open problem",
+      "outdatedAgents": "Outdated agents",
+      "groupBy": "Group by",
+      "groupNone": "None",
+      "groupTag": "Tag",
+      "groupSite": "Site",
+      "groupEnvironment": "Environment"
+    },
+    "actions": {
+      "view": "View",
+      "openMetrics": "Open metrics",
+      "openLogs": "Open logs",
+      "addTag": "Add tag",
+      "muteMaintenance": "Mute / Maintenance window",
+      "remove": "Remove",
+      "copyId": "Copy ID",
+      "selectedCount": "{{count}} selected"
+    },
+    "notReporting": {
+      "notReportingTitle": "No data for {{minutes}} min.",
+      "notReportingCauses": "Possible causes: agent stopped, network blocked, or host down.",
+      "troubleshootLink": "Troubleshoot connection"
+    },
+    "maintenance": {
+      "title": "Schedule maintenance window",
+      "reasonLabel": "Reason",
+      "reasonPlaceholder": "OS patching or planned reboot",
+      "durationLabel": "Duration",
+      "submit": "Start maintenance",
+      "cancel": "Cancel",
+      "activeBadge": "In maintenance"
+    },
+    "csv": {
+      "exportCsv": "Export CSV",
+      "importTags": "Import tags",
+      "cmdbSynced": "CMDB synced",
+      "cmdbNotConnected": "CMDB not connected"
+    },
+    "agent": {
+      "agentPanelTitle": "Agent management",
+      "updateAgent": "Update agent",
+      "adminRequired": "Administrator role required to update agents"
+    },
+    "detail": {
+      "tabs": {
+        "overview": "Overview",
+        "metrics": "Métricas",
+        "logs": "Registros",
+        "processes": "Processes / Services",
+        "connections": "Connections",
+        "properties": "Properties / Tags",
+        "history": "Historial"
+      }
+    }
+  },
+  "metrics": {
+    "metricLabel": "Metric",
+    "targetLabel": "Servers & devices",
+    "allTargets": "All servers & devices",
+    "compareServers": "Compare servers",
+    "timeWindowLabel": "Time range",
+    "customRange": "Custom",
+    "comparePrevious": "Compare to previous period",
+    "autoRefresh": "Auto-refresh",
+    "aggregationLabel": "Show",
+    "groupByLabel": "Group by",
+    "viewLabel": "View",
+    "rangeChart": "Chart",
+    "tableView": "Table",
+    "advancedQuery": "Advanced query",
+    "starterViews": "Starter views",
+    "aggEach": "Each reading",
+    "aggAvg": "Average",
+    "aggMax": "Max",
+    "aggMin": "Min",
+    "aggP95": "95th percentile",
+    "groupNone": "None",
+    "groupHost": "Host",
+    "groupTag": "Tag",
+    "createAlert": "Create alert from this",
+    "addToDashboard": "Add to dashboard",
+    "copyLink": "Copy link",
+    "exportCsv": "Export CSV",
+    "exportPng": "Export PNG",
+    "openLogs": "Open related logs",
+    "pinnedToast": "Pinned chart to Dashboards",
+    "linkCopiedToast": "Link copied to clipboard",
+    "colSeriesHost": "Series / Host",
+    "colLatest": "Latest",
+    "colMin": "Min",
+    "colMax": "Max",
+    "colAvg": "Avg"
+  },
+  "logs": {
+    "live": "En vivo",
+    "liveOn": "Live tailing on",
+    "liveOff": "Live tailing off",
+    "pause": "Pause",
+    "resume": "Resume",
+    "pausedBuffered": "{{count}} buffered while paused",
+    "jumpToLatest": "Jump to latest",
+    "searchPlaceholder": "Search log messages...",
+    "hostFilter": "Host",
+    "allHosts": "All hosts",
+    "serviceFilter": "Service",
+    "allServices": "All services",
+    "sourceFilter": "Source",
+    "allSources": "All sources",
+    "timeRange": "Time range",
+    "savedSearches": "Saved searches",
+    "saveSearch": "Save search",
+    "savedSearchNamePrompt": "Name this search",
+    "deleteSavedSearch": "Delete saved search",
+    "refresh": "Refresh",
+    "clearFilters": "Clear filters",
+    "kpiTotal": "Total logs",
+    "kpiErrors": "Errors",
+    "kpiWarns": "Warnings",
+    "kpiSources": "Sources",
+    "kpiHosts": "Hosts",
+    "histogramTitle": "Log volume by severity",
+    "histogramFilterActive": "Filtered to bucket {{range}}",
+    "clearBucketFilter": "Clear bucket filter",
+    "noLogsCollectedTitle": "Logs aren't being collected from any server yet",
+    "noLogsCollectedDesc": "Configure the Hummingbird agent or send OTLP logs to start streaming log events into this workspace.",
+    "enableLogCollection": "Enable log collection",
+    "agentConfigLabel": "Hummingbird Agent (file tail & syslog)",
+    "otlpConfigLabel": "OTLP HTTP push",
+    "copySnippet": "Copy snippet",
+    "noMatchingLogsTitle": "No logs match the current filters",
+    "noMatchingLogsDesc": "Try widening your time range, clearing severity chips, or adjusting your search query.",
+    "drawerTitle": "Log entry details",
+    "attributes": "Attributes",
+    "surroundingContext": "Surrounding context",
+    "contextBefore": "Before",
+    "contextAfter": "After",
+    "noContextLogs": "No surrounding log entries found for this host and window.",
+    "copyMessage": "Copy message",
+    "copyJson": "Copy JSON",
+    "copied": "Copied",
+    "viewMetricsAtTime": "View metrics at this time",
+    "openHost": "Open host details",
+    "exportCsv": "Export CSV",
+    "exportJsonl": "Export JSONL",
+    "copyLink": "Copy link to query",
+    "linkCopied": "Query link copied to clipboard",
+    "exportLimitNotice": "Exported {{exported}} of {{total}} matched logs (capped at {{limit}}).",
+    "maskedBadge": "Masked for privacy",
+    "maskedTooltip": "Sensitive values were redacted by server-side PII policy.",
+    "revealPii": "Reveal PII",
+    "revealReasonLabel": "Audit reason",
+    "revealReasonPlaceholder": "Enter incident or audit ticket reference (min 5 chars)...",
+    "revealConfirm": "Confirm & reveal",
+    "revealAuditNotice": "This reveal will be recorded in the immutable audit log.",
+    "revealedBanner": "Showing unmasked PII for this session only (audit recorded).",
+    "revealDenied": "Permission denied: auditor or admin role required to reveal PII."
+  },
+  "alertRules": {
+    "tabs": {
+      "rules": "Rules",
+      "firing": "Firing Alerts",
+      "channels": "Notification Channels",
+      "silences": "Silences"
+    },
+    "kpis": {
+      "firingNow": "Firing now",
+      "rulesEnabled": "Rules enabled",
+      "muted": "Muted"
+    },
+    "builder": {
+      "title": "Create Alert Rule",
+      "editTitle": "Edit Alert Rule",
+      "sentenceNotify": "Notify",
+      "sentenceWhen": "when",
+      "sentenceOn": "on",
+      "sentenceIs": "is",
+      "sentenceFor": "for",
+      "severityLabel": "Severity",
+      "descriptionLabel": "Description",
+      "descriptionPlaceholder": "Explain what this alert means and what to check first...",
+      "runbookLabel": "Runbook link",
+      "runbookPlaceholder": "https://runbooks.internal/alerts/...",
+      "criticalNoChannelWarning": "Critical rules should have at least one notification channel selected so on-call responders are notified immediately.",
+      "saveRule": "Save rule",
+      "updateRule": "Update rule",
+      "cancelEdit": "Cancel"
+    },
+    "templates": {
+      "heading": "Start from a template",
+      "highCpu": {
+        "name": "High CPU",
+        "description": "Triggers when average CPU usage exceeds 85% for 5 minutes."
+      },
+      "lowDisk": {
+        "name": "Low disk space",
+        "description": "Triggers when filesystem usage reaches 85% or higher for 10 minutes."
+      },
+      "hostNotReporting": {
+        "name": "Host not reporting",
+        "description": "Triggers when a host stops sending heartbeat metrics for 5 minutes."
+      },
+      "serviceDown": {
+        "name": "Service down",
+        "description": "Triggers when a monitored service reports zero availability for 3 minutes."
+      },
+      "highMemory": {
+        "name": "High memory",
+        "description": "Triggers when average memory usage exceeds 90% for 5 minutes."
+      },
+      "networkErrors": {
+        "name": "Network interface errors",
+        "description": "Triggers when network throughput or interface error rate spikes above threshold for 5 minutes."
+      }
+    },
+    "preview": {
+      "title": "7-day backtest preview",
+      "wouldFireCount": "This rule would have fired {{count}} times in the last 7 days",
+      "noData": "No metric data found in the last 7 days for this rule."
+    },
+    "statuses": {
+      "ok": "OK",
+      "firing": "Firing",
+      "muted": "Muted",
+      "error": "Error"
+    },
+    "errors": {
+      "metricNotFoundTitle": "Metric not found",
+      "metricNotFoundGuidance": "Check the metric name in Metrics Explorer or verify the host agent is collecting this metric.",
+      "noDataTitle": "No data",
+      "noDataGuidance": "No samples were received in the evaluation window. Confirm the target hosts are online and reporting.",
+      "queryErrorTitle": "Evaluation error",
+      "queryErrorGuidance": "Review the rule condition and target scope, then run a 7-day preview to verify."
+    },
+    "deferred": {
+      "escalationNotice": "Escalation policies & on-call schedules (PagerDuty) are deferred until core alert rules and channels stabilize."
+    }
+  },
+  "admin": {
+    "users": {
+      "title": "Users",
+      "description": "Manage workspace members, roles, team assignments, and active access.",
+      "inviteButton": "Invite teammate",
+      "importCsvButton": "Import CSV",
+      "resetAccess": "Reset access",
+      "deactivate": "Deactivate",
+      "activate": "Activate",
+      "lastActive": "Last active"
+    },
+    "teams": {
+      "title": "Teams",
+      "description": "Group members into operational teams for ownership and routing.",
+      "createButton": "Create team",
+      "nameLabel": "Team name",
+      "descriptionLabel": "Description"
+    },
+    "roleMatrix": {
+      "title": "Roles & permissions",
+      "description": "Plain-language summary of what each built-in role can view and change.",
+      "customRolesNote": "Custom roles are planned for a future release."
+    },
+    "signIn": {
+      "title": "Sign-in methods",
+      "description": "Configure company SSO (OIDC/SAML), directory notices, and require-SSO policy.",
+      "testSignIn": "Test sign-in",
+      "requireSso": "Require company SSO for all members",
+      "samlDisabledNote": "SAML sign-in is disabled by server configuration."
+    },
+    "apiTokens": {
+      "title": "API tokens",
+      "description": "Create scoped personal or service tokens for automation and CLI access.",
+      "createButton": "Create API token",
+      "revokeButton": "Revoke",
+      "copyOnceNotice": "Copy this token now. It will not be shown again.",
+      "lastUsed": "Last used"
+    },
+    "workspaces": {
+      "title": "Workspaces",
+      "description": "Create isolated workspaces, manage host/user quotas, and suspend or activate tenants.",
+      "createButton": "Create workspace",
+      "suspend": "Suspend",
+      "activate": "Activate"
+    },
+    "dataPrivacy": {
+      "title": "Datos y Privacidad",
+      "description": "Control local storage retention, PII masking rules, AI engine boundaries, and data export or deletion.",
+      "dataNeverLeaves": "Your data stays inside your own network",
+      "retentionTitle": "Data retention",
+      "piiMaskingTitle": "PII masking rules",
+      "aiSettingsTitle": "Local AI engine",
+      "exportData": "Export workspace data",
+      "deleteData": "Delete workspace data"
+    },
+    "audit": {
+      "title": "Registro de Auditoría",
+      "description": "Searchable, tamper-evident history of administrative and configuration changes.",
+      "immutableBadge": "Immutable (append-only)",
+      "exportCsv": "Export CSV",
+      "exportJson": "Export JSON",
+      "searchPlaceholder": "Filter by actor, action, or object..."
+    },
+    "settings": {
+      "title": "Workspace settings",
+      "description": "Customize workspace name, air-gapped brand logo and accent color, time zone, language, and defaults.",
+      "saveButton": "Save settings",
+      "logoAirgapNote": "Use a local asset path or embedded image data URI. External http(s) URLs are blocked."
+    },
+    "license": {
+      "title": "License & usage",
+      "description": "Check license status, host capacity, enabled features, and upload offline license files.",
+      "uploadButton": "Upload offline license",
+      "expiryWarning": "License expires soon"
+    },
+    "systemHealth": {
+      "title": "System health",
+      "description": "Inspect ingestion rate, queue lag, storage health, and collector status."
+    },
+    "diagnostics": {
+      "title": "Support diagnostics",
+      "description": "Download a redacted diagnostics bundle for offline support.",
+      "downloadButton": "Download diagnostics",
+      "redactionNotice": "All secrets, tokens, passwords, and personal data are automatically redacted."
+    },
+    "backupUpgrade": {
+      "title": "Backup & upgrade",
+      "description": "View current platform version, offline update bundles, and last backup status."
+    },
+    "duplicates": {
+      "title": "Posibles servidores duplicados",
+      "description": "Compare servers discovered from multiple tools side by side and confirm or reject merges.",
+      "confirmMerge": "Confirm same server",
+      "notTheSame": "Not the same",
+      "undo": "Undo"
+    }
+  },
+  "dashboards": {
+    "title": "Paneles",
+    "subtitle": "Build custom operational views from scratch or built-in templates.",
+    "createButton": "Create dashboard",
+    "createFromTemplate": "Create from template",
+    "templateGallery": "Templates",
+    "templates": {
+      "serverOverview": "Server overview",
+      "networkOverview": "Network overview",
+      "executiveHealth": "Executive health",
+      "nocWall": "NOC wall"
+    },
+    "widgetTypes": {
+      "chart": "Chart",
+      "table": "Table",
+      "number": "Number",
+      "healthList": "Health list",
+      "problemList": "Problem list",
+      "text": "Text"
+    },
+    "editLayout": "Edit layout",
+    "doneEditing": "Done editing",
+    "addWidget": "Add widget",
+    "saveChanges": "Save changes",
+    "timeRangeLabel": "Time range",
+    "timeRanges": {
+      "15m": "15m",
+      "1h": "1h",
+      "6h": "6h",
+      "24h": "24h",
+      "7d": "7d"
+    },
+    "variables": {
+      "host": "Host",
+      "group": "Group",
+      "allHosts": "All hosts",
+      "allGroups": "All groups"
+    },
+    "visibilityLabel": "Visibility",
+    "visibility": {
+      "private": "Private",
+      "team": "Team",
+      "workspace": "Espacio de trabajo"
+    },
+    "shareLink": "Share link",
+    "shareLinkCopied": "Share link copied",
+    "duplicate": "Duplicate",
+    "delete": "Delete dashboard",
+    "versions": {
+      "title": "Version history",
+      "preview": "Preview",
+      "restore": "Restore",
+      "exitPreview": "Exit preview",
+      "current": "Current"
+    },
+    "export": {
+      "label": "Export",
+      "png": "PNG",
+      "csv": "CSV",
+      "json": "JSON",
+      "rowLimitWarning": "Export capped at {{limit}} of {{total}} rows."
+    },
+    "emptyTitle": "No dashboards yet",
+    "emptyDescription": "Create a custom dashboard from scratch or start with a built-in template."
+  },
+  "reports": {
+    "title": "Scheduled reports",
+    "subtitle": "Generate offline PDF and CSV operational summaries on a schedule or on demand.",
+    "createButton": "Create scheduled report",
+    "offlineNotice": "Generated completely offline",
+    "types": {
+      "weeklyHealth": "Weekly health",
+      "slaSlo": "SLA / SLO",
+      "topProblems": "Top problems",
+      "capacity": "Capacity"
+    },
+    "formats": {
+      "pdf": "PDF",
+      "csv": "CSV"
+    },
+    "cadences": {
+      "daily": "Daily",
+      "weekly": "Weekly",
+      "monthly": "Monthly"
+    },
+    "recipientsLabel": "Recipients",
+    "recipientsPlaceholder": "ops@example.com, noc@example.com",
+    "runNow": "Run now",
+    "runHistory": "Run history",
+    "download": "Download",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "emptyTitle": "No scheduled reports yet",
+    "emptyDescription": "Create a scheduled PDF or CSV report to capture health, capacity, and top problems offline."
+  },
+  "savedViews": {
+    "title": "Saved views",
+    "pinnedViews": "Pinned views",
+    "saveCurrent": "Save view",
+    "namePlaceholder": "Name this view...",
+    "pinToSidebar": "Pin to sidebar",
+    "unpinFromSidebar": "Unpin from sidebar",
+    "pinToHome": "Pin to Home",
+    "unpinFromHome": "Unpin from Home",
+    "delete": "Delete view",
+    "scopes": {
+      "servers": "Servers",
+      "logs": "Registros",
+      "problems": "Problemas",
+      "metrics": "Métricas"
+    },
+    "emptyPinned": "No pinned views yet."
+  },
+  "kiosk": {
+    "linkTitle": "Kiosk / NOC link",
+    "generateToken": "Generate kiosk token",
+    "copyOnce": "Copy once",
+    "copyOnceNotice": "Copy this kiosk link now. The token will not be shown again.",
+    "revoke": "Revoke",
+    "revoked": "Revoked",
+    "fullscreenMode": "Fullscreen kiosk mode",
+    "exitKiosk": "Exit kiosk",
+    "readOnlyBadge": "Read-only NOC display",
+    "invalidTokenTitle": "Kiosk access unavailable",
+    "invalidTokenDescription": "This kiosk token is invalid, expired, or has been revoked."
+  },
+  "slos": {
+    "tabs": {
+      "services": "Services",
+      "slos": "SLOs & Budgets",
+      "capacity": "Capacity Forecasts",
+      "changes": "Change Events",
+      "executive": "Executive Summary"
+    },
+    "emptyStates": {
+      "noServices": "No business services defined yet",
+      "noSlos": "No SLOs defined yet",
+      "noSloData": "No data yet",
+      "noCapacityData": "Not enough historical data",
+      "noChanges": "No change events recorded yet",
+      "noCorrelations": "No correlated problems"
+    },
+    "provenance": {
+      "capacity": "Deterministic OLS linear regression over real ClickHouse host telemetry with 95% confidence intervals.",
+      "changes": "Correlations use recorded change events matched by service, host, or workspace scope.",
+      "executive": "Computed directly from live services, SLO evaluations, and recorded incidents."
+    }
+  }
+}

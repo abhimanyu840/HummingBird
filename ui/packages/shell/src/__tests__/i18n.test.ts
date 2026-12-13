@@ -1,6 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BRAND_CONFIG } from '../config/brand';
-import { enDictionary, t, useI18n } from '../i18n';
+import {
+  enDictionary,
+  esDictionary,
+  getActiveLocale,
+  getLocaleDirection,
+  setActiveLocale,
+  t,
+  tp,
+  useI18n,
+} from '../i18n';
+import {
+  formatDate,
+  formatDateTime,
+  formatNumber,
+  formatRelativeTime,
+  formatTime,
+} from '../i18n/format';
 import { ApiError } from '../api/client';
 import { acceptInvite, classifyAuthError, discoverSsoByEmail } from '../api/authApi';
 import {
@@ -208,5 +224,86 @@ describe('@hummingbird/shell i18n, brand config, and authSlice role', () => {
     expect(enDictionary.session.staySignedIn).toBe('Stay signed in');
     expect(enDictionary.invite.acceptCta).toBe('Accept invitation & sign in');
     expect(enDictionary.profile.personalApiTokens).toBe('Personal API tokens');
+  });
+
+  it('es.json has 100% recursive leaf-key parity and {{var}} placeholder parity with en.json', () => {
+    const collectLeaves = (obj: unknown, prefix = ''): Record<string, string> => {
+      if (typeof obj === 'string') {
+        return { [prefix]: obj };
+      }
+      if (Array.isArray(obj)) {
+        return obj.reduce<Record<string, string>>((acc, item, idx) => {
+          return { ...acc, ...collectLeaves(item, `${prefix}[${idx}]`) };
+        }, {});
+      }
+      if (obj && typeof obj === 'object') {
+        return Object.entries(obj as Record<string, unknown>).reduce<Record<string, string>>(
+          (acc, [k, v]) => {
+            const nextKey = prefix ? `${prefix}.${k}` : k;
+            return { ...acc, ...collectLeaves(v, nextKey) };
+          },
+          {},
+        );
+      }
+      return {};
+    };
+
+    const extractPlaceholders = (text: string): string[] => {
+      const matches = text.match(/\{\{(\w+)\}\}/g) ?? [];
+      return [...new Set(matches)].sort();
+    };
+
+    const enLeaves = collectLeaves(enDictionary);
+    const esLeaves = collectLeaves(esDictionary);
+
+    const enKeys = Object.keys(enLeaves).sort();
+    const esKeys = Object.keys(esLeaves).sort();
+    expect(esKeys).toEqual(enKeys);
+
+    for (const key of enKeys) {
+      expect(extractPlaceholders(esLeaves[key])).toEqual(extractPlaceholders(enLeaves[key]));
+    }
+  });
+
+  it('supports locale switching to es, English fallback, tp() pluralization, and RTL direction', () => {
+    try {
+      setActiveLocale('es');
+      expect(getActiveLocale()).toBe('es');
+      expect(t('nav.home')).toBe('Inicio');
+      expect(t('nav.servers')).toBe('Servidores y Dispositivos');
+      expect(t('nonexistent.key')).toBe('nonexistent.key');
+
+      expect(tp('common.items', 1)).toBe('1 elemento');
+      expect(tp('common.items', 0)).toBe('0 elementos');
+      expect(tp('common.items', 5)).toBe('5 elementos');
+
+      expect(tp('common.items', 1, undefined, 'en')).toBe('1 item');
+      expect(tp('common.items', 0, undefined, 'en')).toBe('0 items');
+      expect(tp('common.items', 5, undefined, 'en')).toBe('5 items');
+
+      expect(getLocaleDirection('ar')).toBe('rtl');
+      expect(getLocaleDirection('he-IL')).toBe('rtl');
+      expect(getLocaleDirection('en')).toBe('ltr');
+      expect(getLocaleDirection('es')).toBe('ltr');
+    } finally {
+      setActiveLocale('en');
+    }
+  });
+
+  it('formats dates, times, numbers, and relative times with Intl and timezone awareness', () => {
+    const sampleIso = '2026-06-15T15:30:00Z';
+    const utcTime = formatTime(sampleIso, 'en', 'UTC');
+    const nyTime = formatTime(sampleIso, 'en', 'America/New_York');
+    expect(utcTime).not.toBe(nyTime);
+    expect(formatDateTime(null)).toBe('—');
+    expect(formatDate('invalid-date')).toBe('—');
+    expect(formatDateTime(sampleIso, 'en', 'Invalid/Zone')).not.toBe('—');
+
+    expect(formatNumber(1234.5, 'en')).toBe('1,234.5');
+    expect(formatNumber(Number.NaN, 'en')).toBe('—');
+
+    const nowMs = Date.UTC(2026, 5, 15, 12, 0, 0);
+    const fiveMinAgo = nowMs - 5 * 60 * 1000;
+    expect(formatRelativeTime(fiveMinAgo, 'en', nowMs)).toContain('5 minutes ago');
   });
 });

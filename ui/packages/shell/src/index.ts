@@ -158,4 +158,24 @@ export { HelpPage, type HelpPageProps, type HelpSection } from './layout/HelpPag
 export { InContextHelpDrawer } from './components/InContextHelpDrawer';
 export { GuidedTourOverlay } from './components/GuidedTourOverlay';
 export { BRAND_CONFIG, type BrandConfig } from './config/brand';
-export { t, useI18n, enDictionary, type EnDictionary } from './i18n';
+export {
+  t,
+  tp,
+  useI18n,
+  enDictionary,
+  esDictionary,
+  SUPPORTED_LOCALES,
+  setActiveLocale,
+  getActiveLocale,
+  getLocaleDirection,
+  type EnDictionary,
+  type SupportedLocale,
+} from './i18n';
+export {
+  formatDateTime,
+  formatDate,
+  formatTime,
+  formatNumber,
+  formatRelativeTime,
+  useFormatters,
+} from './i18n/format';
