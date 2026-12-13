@@ -201,7 +201,12 @@ describe('Phase 23 Onboarding, Guided Tour & In-Context Help', () => {
   });
 
   it('KeyboardShortcutsModal renders global shortcuts and g-* navigation chords', () => {
-    render(<KeyboardShortcutsModal open={true} onClose={() => {}} />);
+    const store = createAppStore();
+    render(
+      <Provider store={store}>
+        <KeyboardShortcutsModal open={true} onClose={() => {}} />
+      </Provider>,
+    );
     const modal = screen.getByTestId('keyboard-shortcuts-modal');
     expect(modal).toBeInTheDocument();
     expect(modal).toHaveTextContent('Open command palette');
