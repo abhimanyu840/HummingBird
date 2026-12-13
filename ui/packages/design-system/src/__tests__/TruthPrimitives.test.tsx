@@ -20,7 +20,7 @@ describe('ErrorPanel truth primitive', () => {
         error: { message: 'Failed to fetch', status: 0, requestId: 'req-net-01', causeClass: 'network' },
         expectedCause: 'network',
         expectedTag: 'Network',
-        expectedHeadline: 'Unable to reach the Hummingbird service',
+        expectedHeadline: 'Unable to reach the platform service',
       },
       {
         error: { message: 'HTTP 403: Forbidden', status: 403, requestId: 'req-perm-02', causeClass: 'permission' },

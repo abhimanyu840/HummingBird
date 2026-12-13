@@ -111,6 +111,7 @@ export function AgentOnboardingTab({ onNotify, onOpenAddServer }: AgentOnboardin
   const role = useAppSelector((s) => s.auth.role);
   const isAdmin = role === 'admin';
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
+  const brandName = useAppSelector((s) => s.uiShell.brandName || 'Hummingbird');
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
   const enrollmentTokens = useAppSelector(
     (s) => s.connections?.enrollmentTokens ?? EMPTY_TOKENS,
@@ -636,7 +637,7 @@ export function AgentOnboardingTab({ onNotify, onOpenAddServer }: AgentOnboardin
             <EmptyState
               icon="hosts"
               title="No servers connected yet"
-              description="Install the lightweight Hummingbird agent on a Linux or Windows server to start streaming metrics and logs in under a minute."
+              description={`Install the lightweight ${brandName} agent on a Linux or Windows server to start streaming metrics and logs in under a minute.`}
               primaryAction={
                 onOpenAddServer ? (
                   <Button type="button" variant="primary" onClick={onOpenAddServer}>

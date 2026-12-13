@@ -144,6 +144,7 @@ export function SettingsLicenseSection() {
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
+  const brandName = useAppSelector((s) => s.uiShell.brandName || 'Hummingbird');
   const adminState = useAppSelector((s) => s.admin);
 
   const license = adminState?.license ?? null;
@@ -154,7 +155,7 @@ export function SettingsLicenseSection() {
   const [localError, setLocalError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
-  const [workspaceName, setWorkspaceName] = useState('Hummingbird');
+  const [workspaceName, setWorkspaceName] = useState(brandName);
   const [logoDataUri, setLogoDataUri] = useState('');
   const [logoValidationError, setLogoValidationError] = useState<string | null>(null);
   const [primaryColor, setPrimaryColor] = useState('#14B8A6');
@@ -171,7 +172,7 @@ export function SettingsLicenseSection() {
   const [downloadingDiagnostics, setDownloadingDiagnostics] = useState(false);
 
   const syncSettingsForm = useCallback((settings: WorkspaceSettings) => {
-    setWorkspaceName(settings.workspace_name || 'Hummingbird');
+    setWorkspaceName(settings.workspace_name || brandName);
     setLogoDataUri(settings.logo_data_uri || '');
     setPrimaryColor(settings.primary_color || '#14B8A6');
     setAccentColor(settings.accent_color || '#14B8A6');
@@ -180,7 +181,7 @@ export function SettingsLicenseSection() {
     setDefaultLandingPage(settings.default_landing_page || '/home');
     setNotifyIncidents(Boolean(settings.notification_defaults?.email_incidents ?? true));
     setNotifyDigest(Boolean(settings.notification_defaults?.digest_daily ?? false));
-  }, []);
+  }, [brandName]);
 
   const loadAll = useCallback(
     async (signal?: AbortSignal) => {
@@ -248,7 +249,7 @@ export function SettingsLicenseSection() {
     setLogoValidationError(null);
 
     const payload: WorkspaceSettings = {
-      workspace_name: workspaceName.trim() || 'Hummingbird',
+      workspace_name: workspaceName.trim() || brandName,
       logo_data_uri: logoDataUri.trim(),
       primary_color: primaryColor.trim() || '#14B8A6',
       accent_color: accentColor.trim() || '#14B8A6',

@@ -70,6 +70,7 @@ function buildDemoInstallCommands(tokenValue: string): Record<OsTarget, string> 
 export function AddServerWizard({ open, onClose, onEnrolled }: AddServerWizardProps) {
   const token = useAppSelector((s) => s.auth.token);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
+  const brandName = useAppSelector((s) => s.uiShell.brandName || 'Hummingbird');
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -252,7 +253,7 @@ export function AddServerWizard({ open, onClose, onEnrolled }: AddServerWizardPr
       open={open}
       onClose={handleClose}
       title="Add a server"
-      description="Install the lightweight Hummingbird agent to stream CPU, memory, disk, and log telemetry."
+      description={`Install the lightweight ${brandName} agent to stream CPU, memory, disk, and log telemetry.`}
       size="lg"
       footer={
         <div {...stylex.props(connectionsStyles.actions)}>
@@ -364,7 +365,7 @@ export function AddServerWizard({ open, onClose, onEnrolled }: AddServerWizardPr
                     Server checked in: {arrivedHostId}
                   </p>
                   <p {...stylex.props(connectionsStyles.bodyText)}>
-                    Your server is now streaming telemetry to Hummingbird.
+                    Your server is now streaming telemetry to {brandName}.
                   </p>
                 </div>
               </div>
@@ -398,14 +399,14 @@ export function AddServerWizard({ open, onClose, onEnrolled }: AddServerWizardPr
           <div {...stylex.props(connectionsStyles.formStack)}>
             <p {...stylex.props(connectionsStyles.bodyText)}>
               <strong>Firewall:</strong> Ensure outbound TCP port <code>9443</code> is allowed from
-              the server to the Hummingbird ingestion gateway.
+              the server to the {brandName} ingestion gateway.
             </p>
             <p {...stylex.props(connectionsStyles.bodyText)}>
               <strong>DNS:</strong> Verify the gateway hostname resolves from the target server
               (<code>nslookup</code> or <code>getent hosts</code>).
             </p>
             <p {...stylex.props(connectionsStyles.bodyText)}>
-              <strong>TLS certificates:</strong> If using an internal CA, ensure the Hummingbird
+              <strong>TLS certificates:</strong> If using an internal CA, ensure the {brandName}
               gateway CA certificate is installed in the host trust store.
             </p>
           </div>

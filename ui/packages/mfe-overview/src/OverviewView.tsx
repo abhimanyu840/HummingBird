@@ -64,6 +64,7 @@ export function OverviewView() {
   const token = useAppSelector((s) => s.auth.token);
   const role = useAppSelector((s) => s.auth.role);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
+  const brandName = useAppSelector((s) => s.uiShell.brandName || 'Hummingbird');
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
   const welcomeDismissed = useAppSelector((s) => s.uiShell.welcomeDismissed);
   const checklistDismissed = useAppSelector((s) => s.uiShell.checklistDismissed);
@@ -636,7 +637,7 @@ export function OverviewView() {
 
       <div>
         <a href="#/help/scope" {...stylex.props(overviewStyles.scopeLink)}>
-          What Hummingbird does and doesn&apos;t do
+          What {brandName} does and doesn&apos;t do
         </a>
       </div>
     </div>
