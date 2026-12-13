@@ -94,6 +94,9 @@ const styles = stylex.create({
     animationDuration: '140ms',
     animationTimingFunction: 'ease-out',
     animationFillMode: 'both',
+    '@media (prefers-reduced-motion: reduce)': {
+      animationName: 'none',
+    },
   },
   headerSlot: {
     paddingBlock: '6px',
@@ -147,7 +150,7 @@ const styles = stylex.create({
     color: tokens.statusCrit,
   },
   itemDescription: {
-    fontSize: '11px',
+    fontSize: '12px',
     color: tokens.textMuted,
     fontWeight: 400,
   },

@@ -92,7 +92,7 @@ const styles = stylex.create({
     paddingBlock: '2px',
     paddingInline: '8px',
     borderRadius: tokens.radiusPill,
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 600,
     fontFamily: tokens.fontMono,
     fontVariantNumeric: 'tabular-nums',
@@ -163,3 +163,6 @@ export function KpiSparkCard({
     </section>
   );
 }
+
+export const KpiCard = KpiSparkCard;
+export type KpiCardProps = KpiSparkCardProps;

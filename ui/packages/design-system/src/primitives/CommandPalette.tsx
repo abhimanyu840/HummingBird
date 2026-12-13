@@ -86,7 +86,7 @@ const styles = stylex.create({
     borderColor: tokens.borderSubtle,
     backgroundColor: tokens.bgSurface,
     color: tokens.textMuted,
-    fontSize: '11px',
+    fontSize: '12px',
     fontFamily: tokens.fontMono,
   },
   list: {
@@ -137,7 +137,7 @@ const styles = stylex.create({
     minWidth: 0,
   },
   itemSubtitle: {
-    fontSize: '11px',
+    fontSize: '12px',
     color: tokens.textMuted,
     fontFamily: tokens.fontSans,
     overflow: 'hidden',
@@ -145,13 +145,13 @@ const styles = stylex.create({
     whiteSpace: 'nowrap',
   },
   itemGroup: {
-    fontSize: '11px',
+    fontSize: '12px',
     color: tokens.textMuted,
     fontFamily: tokens.fontSans,
     flexShrink: 0,
   },
   shortcut: {
-    fontSize: '11px',
+    fontSize: '12px',
     color: tokens.textMuted,
     fontFamily: tokens.fontMono,
     flexShrink: 0,
@@ -175,7 +175,7 @@ const styles = stylex.create({
     borderTopColor: tokens.borderSubtle,
     backgroundColor: tokens.bgSurface,
     color: tokens.textMuted,
-    fontSize: '11px',
+    fontSize: '12px',
     fontFamily: tokens.fontSans,
   },
 });

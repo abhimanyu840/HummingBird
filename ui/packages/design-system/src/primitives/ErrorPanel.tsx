@@ -59,11 +59,9 @@ const styles = stylex.create({
     paddingBlock: '2px',
     paddingInline: '8px',
     borderRadius: tokens.radiusPill,
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 600,
-    fontFamily: tokens.fontMono,
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
+    fontFamily: tokens.fontSans,
     backgroundColor: tokens.bgSurfaceElevated,
     color: tokens.statusCrit,
     borderWidth: '1px',
@@ -100,7 +98,7 @@ const styles = stylex.create({
 const CAUSE_COPY: Record<ErrorCause, { label: string; headline: string; guidance: string }> = {
   network: {
     label: 'Network',
-    headline: 'Unable to reach the Hummingbird service',
+    headline: 'Unable to reach the platform service',
     guidance:
       'Check your network connection and verify that the API gateway is running, then try again.',
   },
