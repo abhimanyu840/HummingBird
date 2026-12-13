@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Validation, Hardening & Gap Closure
-current_phase: 39
-current_phase_name: Quality, Testing and Measurement
+current_phase: 40
+current_phase_name: Pitch Kit and Demo Mode
 status: executing
 stopped_at: Step 1 stabilization in progress
-last_updated: "2026-12-13T09:39:03.439Z"
+last_updated: "2026-12-13T10:17:00.864Z"
 last_activity: 2026-12-13
-last_activity_desc: Phase 39 execution started
-state_head: 47766ec3fe1bb653ac311c61b1a24c00cf4f93e6
+last_activity_desc: Phase 40 execution started
+state_head: 1f02398890b1675e0897f3e7ded1edd3cc5ebc91
 progress:
   total_phases: 1
   completed_phases: 2
@@ -25,14 +25,14 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 **Core value:** Deliver accurate, deterministic-first topology correlation and root-cause analysis across hybrid agent, agentless, and CMDB/monitoring sources inside the customer's own network — starting from a sub-10 MB Rust host agent and high-throughput Go/ClickHouse ingestion pipeline.
-**Current focus:** Phase 39 (U18: Quality, Testing and Measurement) — COMPLETE (next: Phase 40 / U19)
+**Current focus:** Phase 40 (U19: Pitch Kit and Demo Mode) — COMPLETE (next: Phase 41 / U20)
 
 ## Current Position
 
-Phase: 39 (U18: Quality, Testing and Measurement) — COMPLETE (`passed` 10/10 requirements, 3/3 plans; next: Phase 40 / U19)
-Plan: 3 of 3 complete (`39-01` through `39-03` + `39-VERIFICATION.md`)
-Status: Phase 39 (U18) shipped; ready for `/gsd-plan-phase 40` (U19: Pitch Kit and Demo Mode)
-Last activity: 2026-12-13 — Completed Phase 39 (U18) Quality, Testing and Measurement across Playwright E2E (journeys, truth CI, visual states, error-paths, performance, airgap), usability script, i18n content lint, local analytics, and #/stories Component Gallery
+Phase: 40 (U19: Pitch Kit and Demo Mode) — COMPLETE (`passed` 8/8 requirements, 3/3 plans; next: Phase 41 / U20)
+Plan: 3 of 3 complete (`40-01` through `40-03` + `40-VERIFICATION.md`)
+Status: Phase 40 (U19) shipped; ready for `/gsd-plan-phase 41` (U20: SaaS-Grade Completeness)
+Last activity: 2026-12-13 — Completed Phase 40 (U19) Pitch Kit and Demo Mode across opt-in Demo Mode & 6-stage scenario, PresenterOverlay, How-It-Works diagram, RoiValuePanel, Playwright pitch screenshots, and docs/pitch.md
 
 ## Performance Metrics
 

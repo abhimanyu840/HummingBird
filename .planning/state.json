@@ -176,12 +176,12 @@
     {
       "number": "39",
       "name": "(U18): Quality, Testing and Measurement",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "40",
       "name": "(U19): Pitch Kit and Demo Mode",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "41",
@@ -192,7 +192,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 39 of 1 · 100% · executing"
+    "reason": "Phase 40 of 1 · 100% · executing"
   },
-  "updated_at": "2026-12-13T09:39:03.522Z"
+  "updated_at": "2026-12-13T10:17:00.945Z"
 }
