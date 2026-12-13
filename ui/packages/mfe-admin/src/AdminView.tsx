@@ -2,17 +2,22 @@ import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import {
   Button,
+  Card,
   CardListSkeleton,
   ErrorPanel,
   FreshnessBadge,
   PageHeader,
 } from '@hummingbird/design-system';
 import {
+  getAnalyticsSnapshot,
   openHelpDrawer,
+  resetAnalytics,
   serializeApiError,
+  setAnalyticsEnabled,
   useAppDispatch,
   useAppSelector,
   useI18n,
+  type LocalAnalyticsState,
 } from '@hummingbird/shell';
 import {
   fetchAiEngineConfig,
@@ -103,6 +108,9 @@ export function AdminView() {
   const loading = adminState?.loading ?? false;
   const error = adminState?.error ?? null;
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [analyticsSnapshot, setAnalyticsSnapshot] = useState<LocalAnalyticsState>(() =>
+    getAnalyticsSnapshot(),
+  );
   const isAuditor = authRole === 'auditor';
 
   const visibleTabs = isAuditor ? TABS.filter((tab) => tab.auditorVisible) : TABS;
@@ -255,7 +263,47 @@ export function AdminView() {
       ) : activeTab === 'resolution' || activeTab === 'duplicates' ? (
         <ResolutionSection />
       ) : activeTab === 'privacy' ? (
-        <DataPrivacySection />
+        <>
+          <DataPrivacySection />
+          <Card>
+            <div {...adminStyles.stack}>
+              <h3>Local Usage Analytics (Zero External Egress)</h3>
+              <p>
+                Tracks feature and route usage strictly in browser localStorage
+                (<code>hb_local_analytics</code>). No data ever leaves this device.
+              </p>
+              <div {...adminStyles.actions}>
+                <Button
+                  variant={analyticsSnapshot.enabled ? 'primary' : 'secondary'}
+                  onClick={() =>
+                    setAnalyticsSnapshot(setAnalyticsEnabled(!analyticsSnapshot.enabled))
+                  }
+                >
+                  {analyticsSnapshot.enabled
+                    ? 'Disable Local Analytics'
+                    : 'Enable Local Analytics'}
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => setAnalyticsSnapshot(resetAnalytics())}
+                >
+                  Reset Counters
+                </Button>
+              </div>
+              {Object.keys(analyticsSnapshot.counts).length === 0 ? (
+                <p>No local usage events recorded yet.</p>
+              ) : (
+                <ul>
+                  {Object.entries(analyticsSnapshot.counts).map(([feature, count]) => (
+                    <li key={feature}>
+                      <code>{feature}</code>: {count}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </Card>
+        </>
       ) : activeTab === 'audit' ? (
         <AuditLogSection />
       ) : activeTab === 'settings' ? (

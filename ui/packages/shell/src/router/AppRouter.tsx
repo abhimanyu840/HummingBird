@@ -64,6 +64,9 @@ const ConnectionsHubView = lazy(() =>
 const OverviewView = lazy(() =>
   import('@hummingbird/mfe-overview').then((m) => ({ default: m.OverviewView })),
 );
+const StoriesGalleryPage = lazy(() =>
+  import('../StoriesGalleryPage').then((m) => ({ default: m.StoriesGalleryPage })),
+);
 
 function RoleGuard({
   allowedRoles,
@@ -330,6 +333,14 @@ export function AppRouter() {
       />
 
       {/* Auth Route */}
+      <Route
+        path="/stories"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <StoriesGalleryPage />
+          </Suspense>
+        }
+      />
       <Route
         path="/login"
         element={

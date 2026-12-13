@@ -187,3 +187,11 @@ export {
   formatRelativeTime,
   useFormatters,
 } from './i18n/format';
+export {
+  getAnalyticsSnapshot,
+  isAnalyticsEnabled,
+  recordFeatureUse,
+  resetAnalytics,
+  setAnalyticsEnabled,
+  type LocalAnalyticsState,
+} from './analytics';
