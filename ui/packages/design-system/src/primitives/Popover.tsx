@@ -221,6 +221,15 @@ export function PopoverMenu({
     if (!open) {
       return;
     }
+    const getMenuItems = (): HTMLElement[] => {
+      if (!panelRef.current) return [];
+      return Array.from(
+        panelRef.current.querySelectorAll<HTMLElement>('[role="menuitem"]:not([disabled])'),
+      );
+    };
+    const firstItem = getMenuItems()[0];
+    firstItem?.focus();
+
     const onPointerDown = (event: MouseEvent | PointerEvent) => {
       const target = event.target as Node | null;
       if (!target) return;
@@ -234,6 +243,32 @@ export function PopoverMenu({
         event.preventDefault();
         setOpen(false);
         triggerRef.current?.focus();
+        return;
+      }
+      if (event.key === 'Tab') {
+        setOpen(false);
+        return;
+      }
+      const menuItems = getMenuItems();
+      if (menuItems.length === 0) {
+        return;
+      }
+      const currentIdx = menuItems.indexOf(document.activeElement as HTMLElement);
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        const nextIdx = currentIdx < 0 ? 0 : (currentIdx + 1) % menuItems.length;
+        menuItems[nextIdx]?.focus();
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        const prevIdx =
+          currentIdx <= 0 ? menuItems.length - 1 : (currentIdx - 1) % menuItems.length;
+        menuItems[prevIdx]?.focus();
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        menuItems[0]?.focus();
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        menuItems[menuItems.length - 1]?.focus();
       }
     };
     const onReposition = () => updatePosition();
@@ -255,6 +290,7 @@ export function PopoverMenu({
     }
     onSelect(item);
     setOpen(false);
+    triggerRef.current?.focus();
   };
 
   const portalTarget =

@@ -227,6 +227,7 @@ export function MetricPicker({
     const handlePointerDown = (event: MouseEvent) => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
         setOpen(false);
+        focusTrigger();
       }
     };
     document.addEventListener('mousedown', handlePointerDown);
@@ -257,6 +258,30 @@ export function MetricPicker({
       event.preventDefault();
       setOpen(false);
       focusTrigger();
+      return;
+    }
+    if (event.key === 'Tab') {
+      const dialog = event.currentTarget;
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      );
+      if (focusable.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey) {
+        if (document.activeElement === first || !dialog.contains(document.activeElement)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last || !dialog.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+      }
       return;
     }
     if (filteredEntries.length === 0) {
@@ -304,6 +329,7 @@ export function MetricPicker({
       {open ? (
         <div
           role="dialog"
+          aria-modal="true"
           aria-label="Metric catalog picker"
           onKeyDown={handleKeyDown}
           {...stylex.props(pickerStyles.popover)}

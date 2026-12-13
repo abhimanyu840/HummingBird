@@ -22,6 +22,8 @@ export const COLORBLIND_LIGHT_PALETTE: readonly string[] = [
 
 export interface ChartThemeOptions {
   reducedMotion?: boolean;
+  highContrast?: boolean;
+  colorBlindMode?: 'standard' | 'high-differentiation';
 }
 
 export interface ChartTheme {
@@ -103,14 +105,46 @@ export function getBaseChartTheme(
   options?: ChartThemeOptions,
 ): ChartTheme {
   const reduced = options?.reducedMotion ?? prefersReducedMotion();
+  const highContrast = options?.highContrast ?? false;
+  const colorBlindMode = options?.colorBlindMode ?? 'standard';
   const isDark = theme === 'dark';
-  const axisLabelColor = isDark ? '#8B94A3' : '#475569';
-  const axisLineColor = isDark ? 'rgba(255, 255, 255, 0.14)' : '#CBD2DF';
-  const splitLineColor = isDark ? 'rgba(255, 255, 255, 0.07)' : '#E2E6ED';
-  const textColor = isDark ? '#B8C0CC' : '#475161';
+  const axisLabelColor = highContrast
+    ? isDark
+      ? '#E2E8F0'
+      : '#0F172A'
+    : isDark
+      ? '#8B94A3'
+      : '#475569';
+  const axisLineColor = highContrast
+    ? isDark
+      ? '#FFFFFF'
+      : '#000000'
+    : isDark
+      ? 'rgba(255, 255, 255, 0.14)'
+      : '#CBD2DF';
+  const splitLineColor = highContrast
+    ? isDark
+      ? '#475569'
+      : '#64748B'
+    : isDark
+      ? 'rgba(255, 255, 255, 0.07)'
+      : '#E2E6ED';
+  const textColor = highContrast
+    ? isDark
+      ? '#FFFFFF'
+      : '#000000'
+    : isDark
+      ? '#B8C0CC'
+      : '#475161';
+
+  const basePalette = isDark ? COLORBLIND_DARK_PALETTE : COLORBLIND_LIGHT_PALETTE;
+  const color =
+    colorBlindMode === 'high-differentiation'
+      ? [basePalette[1], basePalette[2], basePalette[4], basePalette[7], basePalette[5], basePalette[0], basePalette[3], basePalette[6]]
+      : [...basePalette];
 
   return {
-    color: isDark ? [...COLORBLIND_DARK_PALETTE] : [...COLORBLIND_LIGHT_PALETTE],
+    color,
     animation: !reduced,
     animationDuration: reduced ? 0 : 250,
     textStyle: {
@@ -128,11 +162,23 @@ export function getBaseChartTheme(
     },
     tooltip: {
       trigger: 'axis',
-      backgroundColor: isDark ? '#111111' : '#FFFFFF',
+      backgroundColor: highContrast
+        ? isDark
+          ? '#000000'
+          : '#FFFFFF'
+        : isDark
+          ? '#111111'
+          : '#FFFFFF',
       borderColor: axisLineColor,
-      borderWidth: 1,
+      borderWidth: highContrast ? 2 : 1,
       textStyle: {
-        color: isDark ? '#F3F5F7' : '#14171C',
+        color: highContrast
+          ? isDark
+            ? '#FFFFFF'
+            : '#000000'
+          : isDark
+            ? '#F3F5F7'
+            : '#14171C',
         fontSize: 12,
       },
     },

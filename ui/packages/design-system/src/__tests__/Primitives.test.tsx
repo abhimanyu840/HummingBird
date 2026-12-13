@@ -7,6 +7,7 @@ import {
   Drawer,
   EmptyState,
   ErrorPanel,
+  getBaseChartTheme,
   HummingbirdLogo,
   Icon,
   KpiSparkCard,
@@ -377,5 +378,92 @@ describe('@hummingbird/design-system primitives', () => {
     expect(screen.getByText('Request ID: req-42')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('PopoverMenu navigates items with ArrowDown/ArrowUp and restores focus on Escape', () => {
+    const onSelect = vi.fn();
+    render(
+      <PopoverMenu
+        triggerLabel="Actions"
+        items={[
+          { id: 'edit', label: 'Edit' },
+          { id: 'delete', label: 'Delete' },
+        ]}
+        onSelect={onSelect}
+      />,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Actions' });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const editItem = screen.getByRole('menuitem', { name: 'Edit' });
+    const deleteItem = screen.getByRole('menuitem', { name: 'Delete' });
+    expect(editItem).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'ArrowDown' });
+    expect(deleteItem).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'ArrowUp' });
+    expect(editItem).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
+  it('Drawer captures activeElement before opening and restores focus on close', () => {
+    const onClose = vi.fn();
+    const { rerender } = render(
+      <div>
+        <button type="button">Open drawer</button>
+        <Drawer open={false} onClose={onClose} title="Details">
+          <button type="button">Inside</button>
+        </Drawer>
+      </div>,
+    );
+
+    const opener = screen.getByRole('button', { name: 'Open drawer' });
+    opener.focus();
+    expect(opener).toHaveFocus();
+
+    rerender(
+      <div>
+        <button type="button">Open drawer</button>
+        <Drawer open={true} onClose={onClose} title="Details">
+          <button type="button">Inside</button>
+        </Drawer>
+      </div>,
+    );
+
+    const insideBtn = screen.getByRole('button', { name: 'Inside' });
+    insideBtn.focus();
+    expect(insideBtn).toHaveFocus();
+
+    rerender(
+      <div>
+        <button type="button">Open drawer</button>
+        <Drawer open={false} onClose={onClose} title="Details">
+          <button type="button">Inside</button>
+        </Drawer>
+      </div>,
+    );
+
+    expect(opener).toHaveFocus();
+  });
+
+  it('getBaseChartTheme respects highContrast, reducedMotion, and colorBlindMode', () => {
+    const hcTheme = getBaseChartTheme('dark', {
+      highContrast: true,
+      reducedMotion: true,
+      colorBlindMode: 'high-differentiation',
+    });
+
+    expect(hcTheme.animation).toBe(false);
+    expect(hcTheme.animationDuration).toBe(0);
+    expect(hcTheme.tooltip.backgroundColor).toBe('#000000');
+    expect(hcTheme.tooltip.borderWidth).toBe(2);
+    expect(hcTheme.tooltip.textStyle.color).toBe('#FFFFFF');
+    expect(hcTheme.color[0]).toBe('#E69F00');
   });
 });

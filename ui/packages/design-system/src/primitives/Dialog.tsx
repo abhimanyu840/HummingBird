@@ -77,16 +77,16 @@ const styles = stylex.create({
     marginBottom: 0,
   },
   drawerRight: {
-    marginLeft: 'auto',
-    marginRight: 0,
-    borderTopLeftRadius: tokens.radiusLg,
-    borderBottomLeftRadius: tokens.radiusLg,
+    marginInlineStart: 'auto',
+    marginInlineEnd: 0,
+    borderStartStartRadius: tokens.radiusLg,
+    borderEndStartRadius: tokens.radiusLg,
   },
   drawerLeft: {
-    marginLeft: 0,
-    marginRight: 'auto',
-    borderTopRightRadius: tokens.radiusLg,
-    borderBottomRightRadius: tokens.radiusLg,
+    marginInlineStart: 0,
+    marginInlineEnd: 'auto',
+    borderStartEndRadius: tokens.radiusLg,
+    borderEndEndRadius: tokens.radiusLg,
   },
   inner: {
     display: 'flex',
@@ -183,6 +183,15 @@ const styles = stylex.create({
 
 function useTopLayerDialog(open: boolean, blocking: boolean, onClose: () => void) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const previousActiveRef = useRef<HTMLElement | null>(null);
+
+  const restoreFocus = () => {
+    const prev = previousActiveRef.current;
+    previousActiveRef.current = null;
+    if (prev && prev.isConnected) {
+      prev.focus();
+    }
+  };
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -191,6 +200,7 @@ function useTopLayerDialog(open: boolean, blocking: boolean, onClose: () => void
     }
     if (open) {
       if (!dialog.open) {
+        previousActiveRef.current = document.activeElement as HTMLElement | null;
         if (blocking) {
           dialog.showModal();
         } else {
@@ -200,6 +210,7 @@ function useTopLayerDialog(open: boolean, blocking: boolean, onClose: () => void
     } else if (dialog.open) {
       dialog.returnValue = '';
       dialog.close();
+      restoreFocus();
     }
   }, [open, blocking]);
 
@@ -208,6 +219,7 @@ function useTopLayerDialog(open: boolean, blocking: boolean, onClose: () => void
     if (dialog) {
       dialog.returnValue = '';
     }
+    restoreFocus();
     if (open) {
       onClose();
     }
@@ -296,6 +308,45 @@ export function Drawer({
   const { dialogRef, handleNativeClose, requestClose } = useTopLayerDialog(open, blocking, onClose);
 
   const sideStyle = side === 'left' ? styles.drawerLeft : styles.drawerRight;
+
+  useEffect(() => {
+    if (!open || blocking) {
+      return;
+    }
+    const dialog = dialogRef.current;
+    if (!dialog) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Tab') {
+        return;
+      }
+      const focusable = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((el) => el.offsetParent !== null || el === document.activeElement);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey) {
+        if (document.activeElement === first || !dialog.contains(document.activeElement)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (document.activeElement === last || !dialog.contains(document.activeElement)) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    dialog.addEventListener('keydown', onKeyDown);
+    return () => {
+      dialog.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, blocking, dialogRef]);
 
   return (
     <dialog

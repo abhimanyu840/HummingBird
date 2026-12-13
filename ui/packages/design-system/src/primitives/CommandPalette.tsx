@@ -57,6 +57,12 @@ const styles = stylex.create({
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
     borderBottomColor: tokens.borderSubtle,
+    ':focus-within': {
+      outlineWidth: '2px',
+      outlineStyle: 'solid',
+      outlineColor: tokens.accentPrimary,
+      outlineOffset: '2px',
+    },
   },
   searchIcon: {
     color: tokens.textMuted,
@@ -114,10 +120,16 @@ const styles = stylex.create({
     color: tokens.textPrimary,
     fontSize: '13px',
     fontFamily: tokens.fontSans,
-    textAlign: 'left',
+    textAlign: 'start',
     cursor: 'pointer',
     ':hover': {
       backgroundColor: tokens.bgSurfaceHover,
+    },
+    ':focus-visible': {
+      outlineWidth: '2px',
+      outlineStyle: 'solid',
+      outlineColor: tokens.accentPrimary,
+      outlineOffset: '-2px',
     },
   },
   itemActive: {
