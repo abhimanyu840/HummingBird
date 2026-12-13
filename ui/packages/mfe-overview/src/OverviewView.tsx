@@ -42,6 +42,7 @@ import { PinnedViewsCard } from './components/PinnedViewsCard';
 import { RecentChangesCard } from './components/RecentChangesCard';
 import { SetupChecklistCard } from './components/SetupChecklistCard';
 import { WelcomeCard } from './components/WelcomeCard';
+import { RoiValuePanel } from './RoiValuePanel';
 import {
   acknowledgeIncident,
   fetchAttentionFeed,
@@ -619,6 +620,20 @@ export function OverviewView() {
           agentlessHosts={agentlessHosts}
         />
       )}
+
+      <RoiValuePanel
+        dataMode={dataMode}
+        activeHosts={activeHosts}
+        alertsTotal={alertsTotal}
+        problemsTotal={openIncidents}
+        medianTtfcLabel={
+          dataMode === 'demo'
+            ? '< 2 min'
+            : openIncidents > 0
+              ? 'View Problems RCA'
+              : 'No incidents yet'
+        }
+      />
 
       {pinnedHomeViews.length > 0 && !wallboardActive && (
         <PinnedViewsCard

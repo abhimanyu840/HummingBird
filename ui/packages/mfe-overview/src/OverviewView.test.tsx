@@ -319,4 +319,67 @@ describe('OverviewView', () => {
     expect(await screen.findByTestId('role-focus-viewer')).toBeInTheDocument();
     expect(screen.getByText('Workspace Health Summary')).toBeInTheDocument();
   });
+
+  it('hides RoiValuePanel in empty live mode and labels Demo sample in demo mode', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse({
+          tenant_id: 'default',
+          active_hosts: 0,
+          online_hosts: 0,
+          stale_hosts: 0,
+          offline_hosts: 0,
+          agent_hosts: 0,
+          agentless_hosts: 0,
+          metrics_per_sec: 0,
+          open_incidents: 0,
+          firing_rules: 0,
+          alerts_total: 0,
+          noise_reduction_ratio: 0,
+          data_sources: [],
+          connectors: [],
+          ai_engine: {
+            provider: 'none',
+            model_name: '',
+            pii_masking_enabled: true,
+            rag_enabled: false,
+            status: 'unconfigured',
+          },
+          agent_footprint: {
+            max_binary_mb: 2.75,
+            max_rss_mb: 7.36,
+            enrolled_agents: 0,
+          },
+        }),
+      ),
+    );
+
+    const liveEmptyStore = createAppStore();
+    liveEmptyStore.dispatch(setToken('hb_live_tok'));
+    const { unmount } = render(
+      <Provider store={liveEmptyStore}>
+        <OverviewView />
+      </Provider>,
+    );
+
+    expect(await screen.findByText('Welcome to Hummingbird')).toBeInTheDocument();
+    expect(screen.queryByTestId('roi-value-panel')).not.toBeInTheDocument();
+    unmount();
+
+    const demoStore = createAppStore();
+    demoStore.dispatch(setDataMode('demo'));
+    render(
+      <Provider store={demoStore}>
+        <OverviewView />
+      </Provider>,
+    );
+
+    const roiPanel = await screen.findByTestId('roi-value-panel');
+    expect(roiPanel).toBeInTheDocument();
+    expect(roiPanel).toHaveTextContent('Demo sample');
+    expect(screen.getByTestId('roi-kpi-alerts-grouped')).toHaveTextContent('Alerts grouped');
+    expect(screen.getByTestId('roi-kpi-ttfc')).toHaveTextContent('Time to find cause');
+    expect(screen.getByTestId('roi-kpi-servers-covered')).toHaveTextContent('Servers covered');
+  });
 });
