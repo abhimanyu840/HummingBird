@@ -4,18 +4,41 @@ import { Icon, type IconName } from './Icon';
 
 export type StatusPillTone = 'ok' | 'warn' | 'crit' | 'info' | 'neutral';
 
+export type StatusKind =
+  | 'healthy'
+  | 'warning'
+  | 'critical'
+  | 'unknown'
+  | 'muted'
+  | 'not_reporting';
+
+export const STATUS_CONFIG: Record<
+  StatusKind,
+  { tone: StatusPillTone; icon: IconName; label: string }
+> = {
+  healthy: { tone: 'ok', icon: 'check', label: 'Healthy' },
+  warning: { tone: 'warn', icon: 'incidents', label: 'Warning' },
+  critical: { tone: 'crit', icon: 'close', label: 'Critical' },
+  unknown: { tone: 'info', icon: 'info', label: 'Unknown' },
+  muted: { tone: 'neutral', icon: 'bell', label: 'Muted' },
+  not_reporting: { tone: 'neutral', icon: 'info', label: 'Not reporting' },
+};
+
+const TONE_DEFAULT_ICON: Record<StatusPillTone, IconName> = {
+  ok: 'check',
+  warn: 'incidents',
+  crit: 'close',
+  info: 'info',
+  neutral: 'info',
+};
+
 export interface StatusPillProps {
+  status?: StatusKind;
   tone?: StatusPillTone;
-  label: string;
+  label?: string;
   pulse?: boolean;
   icon?: IconName;
 }
-
-const pulseAnimation = stylex.keyframes({
-  '0%': { opacity: 1, transform: 'scale(1)' },
-  '50%': { opacity: 0.45, transform: 'scale(0.85)' },
-  '100%': { opacity: 1, transform: 'scale(1)' },
-});
 
 const styles = stylex.create({
   pill: {
@@ -34,97 +57,65 @@ const styles = stylex.create({
     lineHeight: 1.3,
     whiteSpace: 'nowrap',
   },
-  dot: {
-    width: '7px',
-    height: '7px',
-    borderRadius: tokens.radiusPill,
-    flexShrink: 0,
-  },
-  dotPulse: {
-    animationName: pulseAnimation,
-    animationDuration: '1.8s',
-    animationTimingFunction: 'ease-in-out',
-    animationIterationCount: 'infinite',
-    '@media (prefers-reduced-motion: reduce)': {
-      animationName: 'none',
-    },
-  },
   toneOk: {
     backgroundColor: tokens.statusOkSoft,
     borderColor: tokens.statusOkSoft,
     color: tokens.statusOk,
-  },
-  dotOk: {
-    backgroundColor: tokens.statusOk,
   },
   toneWarn: {
     backgroundColor: tokens.statusWarnSoft,
     borderColor: tokens.statusWarnSoft,
     color: tokens.statusWarn,
   },
-  dotWarn: {
-    backgroundColor: tokens.statusWarn,
-  },
   toneCrit: {
     backgroundColor: tokens.statusCritSoft,
     borderColor: tokens.statusCritSoft,
     color: tokens.statusCrit,
-  },
-  dotCrit: {
-    backgroundColor: tokens.statusCrit,
   },
   toneInfo: {
     backgroundColor: tokens.accentSecondarySoft,
     borderColor: tokens.accentSecondarySoft,
     color: tokens.accentSecondary,
   },
-  dotInfo: {
-    backgroundColor: tokens.accentSecondary,
-  },
   toneNeutral: {
     backgroundColor: tokens.bgSurfaceElevated,
     borderColor: tokens.borderSubtle,
     color: tokens.textSecondary,
   },
-  dotNeutral: {
-    backgroundColor: tokens.textMuted,
-  },
 });
 
-export function StatusPill({ tone = 'neutral', label, pulse = false, icon }: StatusPillProps) {
+export function StatusPill({
+  status,
+  tone,
+  label,
+  pulse: _pulse = false,
+  icon,
+}: StatusPillProps) {
+  const statusConfig = status ? STATUS_CONFIG[status] : undefined;
+  const resolvedTone: StatusPillTone = tone ?? statusConfig?.tone ?? 'neutral';
+  const resolvedIcon: IconName =
+    icon ?? statusConfig?.icon ?? TONE_DEFAULT_ICON[resolvedTone];
+  const resolvedLabel = label ?? statusConfig?.label ?? '';
+
   const pillToneStyle =
-    tone === 'ok'
+    resolvedTone === 'ok'
       ? styles.toneOk
-      : tone === 'warn'
+      : resolvedTone === 'warn'
         ? styles.toneWarn
-        : tone === 'crit'
+        : resolvedTone === 'crit'
           ? styles.toneCrit
-          : tone === 'info'
+          : resolvedTone === 'info'
             ? styles.toneInfo
             : styles.toneNeutral;
 
-  const dotToneStyle =
-    tone === 'ok'
-      ? styles.dotOk
-      : tone === 'warn'
-        ? styles.dotWarn
-        : tone === 'crit'
-          ? styles.dotCrit
-          : tone === 'info'
-            ? styles.dotInfo
-            : styles.dotNeutral;
-
   return (
-    <span data-tone={tone} {...stylex.props(styles.pill, pillToneStyle)}>
-      {icon ? (
-        <Icon name={icon} size={14} />
-      ) : (
-        <span
-          aria-hidden="true"
-          {...stylex.props(styles.dot, dotToneStyle, pulse && styles.dotPulse)}
-        />
-      )}
-      <span>{label}</span>
+    <span
+      data-tone={resolvedTone}
+      data-status={status}
+      {...stylex.props(styles.pill, pillToneStyle)}
+    >
+      <Icon name={resolvedIcon} size={14} />
+      <span>{resolvedLabel}</span>
     </span>
   );
 }
