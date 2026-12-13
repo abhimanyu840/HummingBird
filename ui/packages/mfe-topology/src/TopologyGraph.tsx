@@ -52,15 +52,55 @@ const LEGEND_ENTITY_TYPES: Array<{ type: EntityIconCategory; label: string }> = 
   { type: 'container', label: 'Container' },
 ];
 
+function buildLayoutOptions(layoutName: TopologyLayoutName): cytoscape.LayoutOptions {
+  if (layoutName === 'breadthfirst') {
+    return {
+      name: 'breadthfirst',
+      animate: false,
+      fit: true,
+      padding: 56,
+      directed: true,
+      spacingFactor: 1.45,
+      nodeDimensionsIncludeLabels: true,
+    } as cytoscape.LayoutOptions;
+  }
+  if (layoutName === 'concentric') {
+    return {
+      name: 'concentric',
+      animate: false,
+      fit: true,
+      padding: 56,
+      avoidOverlap: true,
+      minNodeSpacing: 64,
+      spacingFactor: 1.25,
+      nodeDimensionsIncludeLabels: true,
+    } as cytoscape.LayoutOptions;
+  }
+  return {
+    name: 'cose',
+    animate: false,
+    fit: true,
+    padding: 56,
+    nodeDimensionsIncludeLabels: true,
+    idealEdgeLength: () => 110,
+    nodeRepulsion: () => 16000,
+    nodeOverlap: 32,
+    componentSpacing: 90,
+    edgeElasticity: () => 100,
+    gravity: 0.25,
+    numIter: 600,
+  } as cytoscape.LayoutOptions;
+}
+
 export function buildCytoscapeStyle(theme: ResolvedTheme): StylesheetJson {
   const isDark = theme === 'dark';
-  const textColor = isDark ? '#f1f5f9' : '#0f172a';
-  const textBg = isDark ? '#0f172a' : '#ffffff';
-  const edgeColor = isDark ? '#475569' : '#94a3b8';
-  const edgeLabelColor = isDark ? '#cbd5e1' : '#334155';
-  const defaultNodeBg = isDark ? '#38bdf8' : '#0284c7';
-  const borderSelected = isDark ? '#f8fafc' : '#0f172a';
-  const borderDefault = isDark ? '#1e293b' : '#cbd5e1';
+  const textColor = isDark ? '#F3F5F7' : '#0f172a';
+  const textBg = isDark ? '#050505' : '#ffffff';
+  const edgeColor = isDark ? '#52525B' : '#94a3b8';
+  const edgeLabelColor = isDark ? '#B8C0CC' : '#334155';
+  const defaultNodeBg = isDark ? '#14B8A6' : '#0284c7';
+  const borderSelected = isDark ? '#F3F5F7' : '#0f172a';
+  const borderDefault = isDark ? '#0A0A0A' : '#ffffff';
   const problemColor = isDark ? '#f43f5e' : '#e11d48';
   const upstreamColor = isDark ? '#38bdf8' : '#0284c7';
   const downstreamColor = isDark ? '#fb923c' : '#ea580c';
@@ -72,19 +112,26 @@ export function buildCytoscapeStyle(theme: ResolvedTheme): StylesheetJson {
         color: textColor,
         'background-color': defaultNodeBg,
         'background-image': 'data(icon)',
-        'background-fit': 'contain',
-        'background-width': '62%',
-        'background-height': '62%',
+        'background-fit': 'none',
+        'background-width': '58%',
+        'background-height': '58%',
+        'background-position-x': '50%',
+        'background-position-y': '50%',
+        'background-clip': 'node',
         'border-color': borderDefault,
         'border-width': 2,
+        'font-family': '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
         'font-size': 11,
+        'font-weight': 500,
         'text-valign': 'bottom',
-        'text-margin-y': 6,
-        'text-max-width': '96px',
+        'text-halign': 'center',
+        'text-margin-y': 7,
+        'text-max-width': '136px',
         'text-wrap': 'ellipsis',
         'text-background-color': textBg,
-        'text-background-opacity': 0.85,
-        'text-background-padding': '2px',
+        'text-background-opacity': 0.9,
+        'text-background-padding': '3px',
+        'text-background-shape': 'roundrectangle',
         width: 'data(size)',
         height: 'data(size)',
       },
@@ -190,17 +237,20 @@ export function buildCytoscapeStyle(theme: ResolvedTheme): StylesheetJson {
     {
       selector: 'edge',
       style: {
-        width: 2,
+        width: 1.5,
         'line-color': edgeColor,
         'target-arrow-color': edgeColor,
         'target-arrow-shape': 'triangle',
+        'arrow-scale': 0.85,
         'curve-style': 'bezier',
+        'font-family': '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif',
         'font-size': 9,
         color: edgeLabelColor,
         'text-rotation': 'autorotate',
         'text-background-color': textBg,
-        'text-background-opacity': 0.85,
+        'text-background-opacity': 0.9,
         'text-background-padding': '2px',
+        'text-background-shape': 'roundrectangle',
         label: '',
       },
     },
@@ -322,8 +372,17 @@ export function TopologyGraph({
       container: el,
       elements,
       style: buildCytoscapeStyle(theme),
-      layout: { name: layoutName, animate: false },
+      minZoom: 0.2,
+      maxZoom: 2.0,
+      layout: buildLayoutOptions(layoutName),
     });
+
+    if (typeof cy.zoom === 'function' && cy.zoom() > 1.25) {
+      cy.zoom(1.1);
+      if (typeof cy.center === 'function') {
+        cy.center();
+      }
+    }
 
     cyRef.current = cy;
 
@@ -493,14 +552,23 @@ export function TopologyGraph({
     if (!cy || typeof cy.fit !== 'function') {
       return;
     }
-    cy.fit(undefined, 28);
+    cy.fit(undefined, 56);
+    if (typeof cy.zoom === 'function') {
+      if (cy.zoom() > 1.25) {
+        cy.zoom(1.1);
+        if (typeof cy.center === 'function') {
+          cy.center();
+        }
+      }
+      setZoomPercent(Math.round(cy.zoom() * 100));
+    }
   };
 
   const isDark = theme === 'dark';
-  const overlayBg = isDark ? 'rgba(15, 23, 42, 0.88)' : 'rgba(255, 255, 255, 0.92)';
-  const overlayBorder = isDark ? '#334155' : '#cbd5e1';
-  const overlayText = isDark ? '#f1f5f9' : '#0f172a';
-  const mutedText = isDark ? '#94a3b8' : '#475569';
+  const overlayBg = isDark ? 'rgba(17, 17, 17, 0.90)' : 'rgba(255, 255, 255, 0.92)';
+  const overlayBorder = isDark ? 'rgba(255, 255, 255, 0.12)' : '#cbd5e1';
+  const overlayText = isDark ? '#F3F5F7' : '#0f172a';
+  const mutedText = isDark ? '#8B94A3' : '#475569';
 
   return (
     <div style={{ position: 'relative', width: '100%' }}>
@@ -524,6 +592,7 @@ export function TopologyGraph({
           padding: 4,
           borderRadius: 8,
           backgroundColor: overlayBg,
+          backdropFilter: 'blur(8px)',
           border: `1px solid ${overlayBorder}`,
           color: overlayText,
           zIndex: 2,
@@ -594,6 +663,7 @@ export function TopologyGraph({
           padding: '6px 10px',
           borderRadius: 8,
           backgroundColor: overlayBg,
+          backdropFilter: 'blur(8px)',
           border: `1px solid ${overlayBorder}`,
           color: overlayText,
           fontSize: 11,
@@ -626,9 +696,10 @@ export function TopologyGraph({
               width={12}
               height={12}
               style={{
-                backgroundColor: isDark ? '#334155' : '#475569',
+                display: 'block',
+                backgroundColor: isDark ? '#27272A' : '#475569',
                 borderRadius: 3,
-                padding: 1,
+                padding: 2,
               }}
             />
             <span>{item.label}</span>

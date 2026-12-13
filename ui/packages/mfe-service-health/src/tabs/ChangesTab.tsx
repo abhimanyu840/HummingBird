@@ -15,6 +15,7 @@ import {
 } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import { serializeApiError, useAppSelector } from '@hummingbird/shell';
+import { DEMO_CHANGES, DEMO_CHANGE_CORRELATIONS, DEMO_SERVICES } from '../demoData';
 import {
   createChange,
   deleteChange,
@@ -191,6 +192,8 @@ const EMPTY_FORM: ChangeFormState = {
 export function ChangesTab() {
   const token = useAppSelector((state) => state.auth.token);
   const role = useAppSelector((state) => state.auth.role);
+  const dataMode = useAppSelector((state) => state.uiShell.dataMode);
+  const isDemo = dataMode === 'demo';
   const canWrite = role === 'admin' || role === 'operator';
 
   const [correlations, setCorrelations] = useState<IncidentCorrelation[]>([]);
@@ -208,6 +211,13 @@ export function ChangesTab() {
   const loadData = useCallback(async () => {
     setLoading(true);
     setError(null);
+    if (isDemo) {
+      setCorrelations(DEMO_CHANGE_CORRELATIONS.items);
+      setChanges(DEMO_CHANGES);
+      setServices(DEMO_SERVICES);
+      setLoading(false);
+      return;
+    }
     try {
       const [corrRes, changesRes, servicesRes] = await Promise.all([
         listChangeCorrelations(token),
@@ -222,7 +232,7 @@ export function ChangesTab() {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, isDemo]);
 
   useEffect(() => {
     void loadData();

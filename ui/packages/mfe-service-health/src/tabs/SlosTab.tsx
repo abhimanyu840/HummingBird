@@ -17,6 +17,7 @@ import {
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import { serializeApiError, useAppSelector } from '@hummingbird/shell';
 import { SloBurnChart } from '../charts/SloBurnChart';
+import { DEMO_SERVICES, DEMO_SLOS } from '../demoData';
 import {
   createSlo,
   deleteSlo,
@@ -240,6 +241,8 @@ const EMPTY_FORM: SloFormState = {
 export function SlosTab() {
   const token = useAppSelector((state) => state.auth.token);
   const role = useAppSelector((state) => state.auth.role);
+  const dataMode = useAppSelector((state) => state.uiShell.dataMode);
+  const isDemo = dataMode === 'demo';
   const canWrite = role === 'admin' || role === 'operator';
 
   const [services, setServices] = useState<ServiceDefinition[]>([]);
@@ -260,6 +263,12 @@ export function SlosTab() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    if (isDemo) {
+      setServices(DEMO_SERVICES);
+      setEvaluations(DEMO_SLOS);
+      setLoading(false);
+      return;
+    }
     try {
       const [svcList, sloList] = await Promise.all([
         listServices(token),
@@ -272,7 +281,7 @@ export function SlosTab() {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, isDemo]);
 
   useEffect(() => {
     void load();

@@ -83,8 +83,13 @@ describe('Phase 41 Wave 2 Shell Completeness (U20-01, U20-02, U20-06)', () => {
     );
 
     expect(screen.getByText('User Preferences')).toBeTruthy();
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalled();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
     const landingSelect = screen.getByLabelText('Default Landing Page') as HTMLSelectElement;
     fireEvent.change(landingSelect, { target: { value: '/problems' } });
+    expect(landingSelect.value).toBe('/problems');
 
     fireEvent.click(screen.getByText('Appearance'));
     expect(screen.getByLabelText('Theme')).toBeTruthy();
@@ -93,7 +98,7 @@ describe('Phase 41 Wave 2 Shell Completeness (U20-01, U20-02, U20-06)', () => {
     fireEvent.click(screen.getByText('Notifications'));
     expect(screen.getByText('Problem alerts')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save preferences' }));
+    fireEvent.click(screen.getByText('Save preferences'));
 
     await waitFor(() => {
       expect(store.getState().uiShell.defaultLandingPage).toBe('/problems');

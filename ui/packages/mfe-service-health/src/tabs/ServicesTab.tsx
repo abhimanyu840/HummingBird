@@ -17,6 +17,7 @@ import {
 } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import { serializeApiError, useAppSelector } from '@hummingbird/shell';
+import { DEMO_SERVICES } from '../demoData';
 import {
   createService,
   deleteService,
@@ -208,6 +209,8 @@ const EMPTY_FORM: ServiceFormState = {
 export function ServicesTab() {
   const token = useAppSelector((state) => state.auth.token);
   const role = useAppSelector((state) => state.auth.role);
+  const dataMode = useAppSelector((state) => state.uiShell.dataMode);
+  const isDemo = dataMode === 'demo';
   const canWrite = role === 'admin' || role === 'operator';
 
   const [services, setServices] = useState<ServiceDefinition[]>([]);
@@ -227,6 +230,11 @@ export function ServicesTab() {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    if (isDemo) {
+      setServices(DEMO_SERVICES);
+      setLoading(false);
+      return;
+    }
     try {
       const items = await listServices(token);
       setServices(items);
@@ -235,7 +243,7 @@ export function ServicesTab() {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, isDemo]);
 
   useEffect(() => {
     void load();

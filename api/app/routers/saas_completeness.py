@@ -136,11 +136,13 @@ class SaasCompletenessStore:
     async def list_notifications(
         self,
         tenant_id: UUID,
-        user_id: UUID,
+        user_id: UUID | None,
         unread_only: bool = False,
         category: NotificationCategory | None = None,
         limit: int = 50,
     ) -> tuple[list[dict[str, Any]], int]:
+        if user_id is None:
+            return [], 0
         if self._use_memory:
             rows = list(self._notifications.get((str(tenant_id), str(user_id)), []))
             unread_count = sum(1 for r in rows if not r.get("is_read", False))
@@ -245,8 +247,10 @@ class SaasCompletenessStore:
         return await asyncio.to_thread(_insert)
 
     async def mark_notification_read(
-        self, tenant_id: UUID, user_id: UUID, notification_id: str
+        self, tenant_id: UUID, user_id: UUID | None, notification_id: str
     ) -> bool:
+        if user_id is None:
+            return False
         if self._use_memory:
             rows = self._notifications.get((str(tenant_id), str(user_id)), [])
             for r in rows:
@@ -272,7 +276,9 @@ class SaasCompletenessStore:
 
         return await asyncio.to_thread(_update)
 
-    async def mark_all_notifications_read(self, tenant_id: UUID, user_id: UUID) -> int:
+    async def mark_all_notifications_read(self, tenant_id: UUID, user_id: UUID | None) -> int:
+        if user_id is None:
+            return 0
         if self._use_memory:
             rows = self._notifications.get((str(tenant_id), str(user_id)), [])
             count = 0
@@ -299,7 +305,7 @@ class SaasCompletenessStore:
 
         return await asyncio.to_thread(_update_all)
 
-    async def get_preferences(self, tenant_id: UUID, user_id: UUID) -> dict[str, Any]:
+    async def get_preferences(self, tenant_id: UUID, user_id: UUID | None) -> dict[str, Any]:
         default_prefs = {
             "default_landing_page": "/home",
             "theme": "system",
@@ -309,6 +315,8 @@ class SaasCompletenessStore:
             "notification_rules": {},
             "updated_at": None,
         }
+        if user_id is None:
+            return dict(default_prefs)
         if self._use_memory:
             return dict(self._preferences.get((str(tenant_id), str(user_id)), default_prefs))
 
@@ -534,6 +542,11 @@ async def update_my_preferences(
     auth: AuthContext = Depends(require_permission("hosts:read")),
     store: SaasCompletenessStore = Depends(get_saas_store),
 ) -> UserPreferences:
+    if auth.actor_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="User-scoped preferences require an authenticated user session.",
+        )
     prefs = await store.upsert_preferences(auth.tenant_id, auth.actor_id, payload)
     return UserPreferences(**prefs)
 

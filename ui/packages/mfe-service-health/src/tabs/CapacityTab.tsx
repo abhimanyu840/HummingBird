@@ -14,6 +14,7 @@ import {
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import { serializeApiError, useAppSelector } from '@hummingbird/shell';
 import { ForecastChart } from '../charts/ForecastChart';
+import { DEMO_CAPACITY } from '../demoData';
 import {
   listCapacityForecasts,
   type CapacityForecastItem,
@@ -185,6 +186,8 @@ function formatForecastHeadline(item: CapacityForecastItem): string {
 
 export function CapacityTab() {
   const token = useAppSelector((state) => state.auth.token);
+  const dataMode = useAppSelector((state) => state.uiShell.dataMode);
+  const isDemo = dataMode === 'demo';
 
   const [metric, setMetric] = useState<CapacityMetricKind>('disk');
   const [windowDays, setWindowDays] = useState<7 | 14 | 30>(14);
@@ -199,11 +202,13 @@ export function CapacityTab() {
     setLoading(true);
     setError(null);
     try {
-      const res = await listCapacityForecasts(token, {
-        metric,
-        windowDays,
-        horizonDays,
-      });
+      const res = isDemo
+        ? { ...DEMO_CAPACITY, metric, window_days: windowDays, horizon_days: horizonDays }
+        : await listCapacityForecasts(token, {
+            metric,
+            windowDays,
+            horizonDays,
+          });
       const items = Array.isArray(res.forecasts) ? res.forecasts : [];
       setForecasts(items);
       setMetricName(res.metric_name ?? '');
@@ -221,7 +226,7 @@ export function CapacityTab() {
     } finally {
       setLoading(false);
     }
-  }, [token, metric, windowDays, horizonDays]);
+  }, [token, metric, windowDays, horizonDays, isDemo]);
 
   useEffect(() => {
     void loadForecasts();

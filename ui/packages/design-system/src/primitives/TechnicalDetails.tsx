@@ -32,6 +32,8 @@ const styles = stylex.create({
     fontSize: '12px',
     fontWeight: 600,
     fontFamily: tokens.fontSans,
+    lineHeight: 1.35,
+    textAlign: 'left',
     cursor: 'pointer',
     transitionProperty: 'background-color, border-color, color',
     transitionDuration: '130ms',
@@ -47,6 +49,12 @@ const styles = stylex.create({
       outlineColor: tokens.accentPrimary,
       outlineOffset: '2px',
     },
+  },
+  chevron: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
   },
   region: {
     padding: tokens.spaceMd,
@@ -77,7 +85,9 @@ export function TechnicalDetails({
         onClick={() => setOpen((prev) => !prev)}
         {...stylex.props(styles.toggle)}
       >
-        <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
+        <span {...stylex.props(styles.chevron)}>
+          <Icon name={open ? 'chevronDown' : 'chevronRight'} size={14} />
+        </span>
         <span>{open ? hideSummary : summary}</span>
       </button>
       {open ? (

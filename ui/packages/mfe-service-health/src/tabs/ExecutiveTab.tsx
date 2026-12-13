@@ -15,6 +15,7 @@ import {
 } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import { resolveTheme, serializeApiError, useAppSelector } from '@hummingbird/shell';
+import { DEMO_EXECUTIVE_SUMMARY } from '../demoData';
 import {
   downloadExecutiveExport,
   getExecutiveSummary,
@@ -268,6 +269,8 @@ function ExecutiveTrendChart({ trend }: { trend: ExecutiveTrendPoint[] }) {
 
 export function ExecutiveTab() {
   const token = useAppSelector((state) => state.auth.token);
+  const dataMode = useAppSelector((state) => state.uiShell.dataMode);
+  const isDemo = dataMode === 'demo';
 
   const [summary, setSummary] = useState<ExecutiveSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -278,6 +281,11 @@ export function ExecutiveTab() {
   const loadSummary = useCallback(async () => {
     setLoading(true);
     setError(null);
+    if (isDemo) {
+      setSummary(DEMO_EXECUTIVE_SUMMARY);
+      setLoading(false);
+      return;
+    }
     try {
       const res = await getExecutiveSummary(token);
       setSummary(res);
@@ -286,7 +294,7 @@ export function ExecutiveTab() {
     } finally {
       setLoading(false);
     }
-  }, [token]);
+  }, [token, isDemo]);
 
   useEffect(() => {
     void loadSummary();
