@@ -14,6 +14,7 @@ import { useI18n } from '../i18n';
 import { DEFAULT_DEV_TOKEN, setAuthSession, setSignInModalOpen } from '../store/authSlice';
 import { useAppDispatch, useAppSelector } from '../store/store';
 import {
+  enterEvaluationWorkspace,
   resolveTheme,
   selectBrandConfig,
   setActiveTenantId,
@@ -526,6 +527,18 @@ export function LoginPage() {
                 ) : null}
               </div>
             ) : null}
+
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="try-sample-data-btn"
+              onClick={() => {
+                dispatch(enterEvaluationWorkspace());
+                navigate('/');
+              }}
+            >
+              {t('onboarding.demoBanner.evalWorkspaceCta')}
+            </Button>
 
             <div {...stylex.props(styles.disclosureSection)}>
               <button

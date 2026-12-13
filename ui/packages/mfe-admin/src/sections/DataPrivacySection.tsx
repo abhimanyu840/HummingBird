@@ -17,7 +17,10 @@ import {
   StatusPill,
 } from '@hummingbird/design-system';
 import {
+  resetDemoWorkspace,
   serializeApiError,
+  setDataMode,
+  useAppDispatch,
   useAppSelector,
 } from '@hummingbird/shell';
 import {
@@ -84,8 +87,11 @@ const DEFAULT_STORAGE_LOCATIONS = [
 ];
 
 export function DataPrivacySection() {
+  const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token) ?? '';
   const tenantId = useAppSelector((s) => s.uiShell.tenants[0]?.id) ?? 'default';
+  const dataMode = useAppSelector((s) => s.uiShell.dataMode);
+  const scenarioStep = useAppSelector((s) => s.uiShell.scenarioStep);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -574,7 +580,56 @@ export function DataPrivacySection() {
         </form>
       </Card>
 
-      {/* 5. Data Export & Delete */}
+      {/* 5. Demo & Evaluation Workspace */}
+      <Card data-testid="demo-workspace-admin-card">
+        <div {...stylex.props(adminStyles.toolbar)}>
+          <div>
+            <div {...stylex.props(adminStyles.titleGroup)}>
+              <h2 {...stylex.props(adminStyles.sectionTitle)}>
+                Demo &amp; Evaluation Workspace
+              </h2>
+              <StatusPill
+                tone={dataMode === 'demo' ? 'warn' : 'ok'}
+                label={dataMode === 'demo' ? 'Demo Mode Active' : 'Live Mode'}
+              />
+            </div>
+            <p {...stylex.props(adminStyles.itemMeta)}>
+              Opt into sample demo data (&ldquo;Checkout is slow&rdquo; scenario, step {scenarioStep + 1}/6) or reset the evaluation workspace to step 1.
+            </p>
+          </div>
+          <div {...stylex.props(adminStyles.actions)}>
+            <Button
+              type="button"
+              variant={dataMode === 'demo' ? 'primary' : 'secondary'}
+              data-testid="admin-toggle-demo-mode-btn"
+              onClick={() => {
+                const next = dataMode === 'demo' ? 'live' : 'demo';
+                dispatch(setDataMode(next));
+                setNotice(
+                  next === 'demo'
+                    ? 'Demo Mode enabled (sample workspace).'
+                    : 'Switched back to Live Mode.',
+                );
+              }}
+            >
+              {dataMode === 'demo' ? 'Switch to Live Mode' : 'Enable Demo Mode'}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              data-testid="admin-reset-demo-workspace-btn"
+              onClick={() => {
+                dispatch(resetDemoWorkspace());
+                setNotice('Sample workspace reset to step 1.');
+              }}
+            >
+              Reset sample workspace
+            </Button>
+          </div>
+        </div>
+      </Card>
+
+      {/* 6. Data Export & Delete */}
       <Card>
         <div {...stylex.props(adminStyles.toolbar)}>
           <div>
