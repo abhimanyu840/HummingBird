@@ -12,7 +12,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from app.audit import AuditLogger, PostgresAuditLogger, get_audit_logger
@@ -1302,6 +1302,7 @@ async def mute_incident(
 async def assign_incident(
     incident_id: UUID,
     body: AssignIncidentRequest,
+    request: Request,
     auth: AuthContext = Depends(require_permission("incidents:write")),  # noqa: B008
     store: ProblemDetailStore = Depends(get_problem_store),  # noqa: B008
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
@@ -1325,6 +1326,24 @@ async def assign_incident(
         str(incident_id),
         {"owner": body.owner.strip()},
     )
+    from app.routers.saas_completeness import emit_notification
+
+    try:
+        target_uid = UUID(body.owner.strip())
+    except ValueError:
+        target_uid = auth.actor_id
+    if target_uid is not None:
+        await emit_notification(
+            request,
+            auth.tenant_id,
+            target_uid,
+            "assignment",
+            f"Assigned to incident {incident_id}",
+            body=f"Owner set to {body.owner.strip()}",
+            resource_type="incident",
+            resource_id=str(incident_id),
+            link_path=f"/incidents/{incident_id}",
+        )
     return updated
 
 
@@ -1332,6 +1351,7 @@ async def assign_incident(
 async def add_incident_comment(
     incident_id: UUID,
     body: CommentCreateRequest,
+    request: Request,
     auth: AuthContext = Depends(require_permission("incidents:write")),  # noqa: B008
     store: ProblemDetailStore = Depends(get_problem_store),  # noqa: B008
     audit: AuditLogger = Depends(get_audit_logger),  # noqa: B008
@@ -1357,6 +1377,26 @@ async def add_incident_comment(
         str(incident_id),
         {"comment_id": comment["id"], "mentions": mentions},
     )
+    if mentions:
+        from app.routers.saas_completeness import emit_notification
+
+        for mention in mentions:
+            try:
+                target_uid = UUID(mention)
+            except ValueError:
+                target_uid = auth.actor_id
+            if target_uid is not None:
+                await emit_notification(
+                    request,
+                    auth.tenant_id,
+                    target_uid,
+                    "mention",
+                    f"Mentioned in incident {incident_id}",
+                    body=body.body[:200],
+                    resource_type="incident",
+                    resource_id=str(incident_id),
+                    link_path=f"/incidents/{incident_id}",
+                )
     return comment
 
 

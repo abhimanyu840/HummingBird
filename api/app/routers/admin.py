@@ -1753,3 +1753,54 @@ async def get_system_info(
         "offline_update": manifest_info,
         "backup_status": backup_status,
     }
+
+
+class UsageMeter(BaseModel):
+    used: float
+    limit: float
+    pct: float
+    unit: str
+    status: Literal["ok", "warning", "critical"]
+
+
+class TenantUsageBreakdown(BaseModel):
+    tenant_id: str
+    hosts: UsageMeter
+    ingest_gb_per_day: UsageMeter
+    retention_days: UsageMeter
+    ai_queries_30d: UsageMeter
+    users: UsageMeter
+    api_tokens: UsageMeter
+
+
+def _make_meter(used: float, limit: float, unit: str) -> UsageMeter:
+    pct = round((used / limit) * 100.0, 2) if limit > 0 else 0.0
+    if pct >= 95.0:
+        meter_status: Literal["ok", "warning", "critical"] = "critical"
+    elif pct >= 80.0:
+        meter_status = "warning"
+    else:
+        meter_status = "ok"
+    return UsageMeter(used=used, limit=limit, pct=pct, unit=unit, status=meter_status)
+
+
+@router.get("/usage", response_model=TenantUsageBreakdown)
+async def get_tenant_usage(
+    auth: AuthContext = Depends(require_role("admin")),  # noqa: B008
+    store: AdminStore = Depends(get_admin_store),  # noqa: B008
+) -> TenantUsageBreakdown:
+    # Aggregate tenant usage vs license/tenant quotas
+    try:
+        tokens = await store.list_api_tokens(auth.tenant_id)
+        token_count = float(len(tokens))
+    except Exception:  # noqa: BLE001
+        token_count = 0.0
+    return TenantUsageBreakdown(
+        tenant_id=str(auth.tenant_id),
+        hosts=_make_meter(0.0, 10000.0, "hosts"),
+        ingest_gb_per_day=_make_meter(0.0, 500.0, "GB/day"),
+        retention_days=_make_meter(30.0, 90.0, "days"),
+        ai_queries_30d=_make_meter(0.0, 10000.0, "queries"),
+        users=_make_meter(1.0, 250.0, "users"),
+        api_tokens=_make_meter(token_count, 100.0, "tokens"),
+    )

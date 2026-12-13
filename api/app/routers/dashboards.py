@@ -56,7 +56,7 @@ WidgetType = Literal["chart", "table", "number", "health_list", "problem_list", 
 DashboardVisibility = Literal["private", "team", "workspace"]
 DashboardTimeRange = Literal["15m", "1h", "6h", "24h", "7d"]
 SavedViewScope = Literal["servers", "logs", "problems", "metrics"]
-SavedViewVisibility = Literal["private", "workspace"]
+SavedViewVisibility = Literal["private", "team", "workspace"]
 ReportType = Literal["weekly_health", "sla_slo", "top_problems", "capacity"]
 ReportFormat = Literal["pdf", "csv"]
 ReportCadence = Literal["daily", "weekly", "monthly"]
@@ -510,6 +510,8 @@ class SavedViewCreateRequest(BaseModel):
     pinned_nav: bool = False
     pinned_home: bool = False
     visibility: SavedViewVisibility = "private"
+    shared_team_ids: list[str] = Field(default_factory=list)
+    permission_level: Literal["view", "edit"] = "view"
 
     @field_validator("name")
     @classmethod
@@ -526,6 +528,8 @@ class SavedViewPatchRequest(BaseModel):
     pinned_nav: bool | None = None
     pinned_home: bool | None = None
     visibility: SavedViewVisibility | None = None
+    shared_team_ids: list[str] | None = None
+    permission_level: Literal["view", "edit"] | None = None
 
     @field_validator("name")
     @classmethod
@@ -546,6 +550,8 @@ class SavedViewItem(BaseModel):
     pinned_nav: bool = False
     pinned_home: bool = False
     visibility: SavedViewVisibility = "private"
+    shared_team_ids: list[str] = Field(default_factory=list)
+    permission_level: Literal["view", "edit"] = "view"
     owner_id: str | None = None
     created_at: str | None = None
     updated_at: str | None = None
@@ -705,11 +711,16 @@ def _can_edit_dashboard(
 def _can_manage_saved_view(auth: AuthContext, view: SavedViewItem) -> bool:
     if auth.role.lower() == "admin":
         return True
-    return (
+    if (
         auth.actor_id is not None
         and view.owner_id is not None
         and str(view.owner_id) == str(auth.actor_id)
-    )
+    ):
+        return True
+    if view.visibility == "team" and view.permission_level == "edit":
+        user_teams = set(getattr(auth, "team_ids", []) or [])
+        return bool(set(view.shared_team_ids) & user_teams)
+    return False
 
 
 # ---------------------------------------------------------------------------

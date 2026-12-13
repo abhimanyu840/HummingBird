@@ -95,6 +95,8 @@ class AlertRuleCreate(BaseModel):
     target_value: str = Field(default="", max_length=256)
     channel_ids: list[UUID] = Field(default_factory=list)
     owner: str = Field(default="", max_length=200)
+    tags: dict[str, str] = Field(default_factory=dict)
+    owner_team: str = Field(default="", max_length=200)
 
     @field_validator("runbook_url")
     @classmethod
@@ -117,6 +119,8 @@ class AlertRuleUpdate(BaseModel):
     target_value: str | None = Field(default=None, max_length=256)
     channel_ids: list[UUID] | None = None
     owner: str | None = Field(default=None, max_length=200)
+    tags: dict[str, str] | None = None
+    owner_team: str | None = Field(default=None, max_length=200)
 
     @field_validator("runbook_url")
     @classmethod
@@ -137,6 +141,8 @@ class AlertRule(BaseModel):
     aggregation: AlertAggregation
     severity: AlertSeverity
     enabled: bool
+    tags: dict[str, str] = Field(default_factory=dict)
+    owner_team: str = ""
     created_at: datetime
     updated_at: datetime
     description: str = ""
@@ -183,6 +189,8 @@ class WebhookTarget(BaseModel):
     url: str
     secret_ref: str
     enabled: bool
+    tags: dict[str, str] = Field(default_factory=dict)
+    owner_team: str = ""
     created_at: datetime
 
 

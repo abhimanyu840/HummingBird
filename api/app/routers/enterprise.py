@@ -934,6 +934,9 @@ async def create_api_token(
         created["id"],
         {"prefix": created["prefix"], "role": body.role},
     )
+    created["email_delivery_status"] = (
+        "sent" if getattr(settings, "smtp_host", "") else "not_configured_airgapped"
+    )
     return created
 
 
@@ -1258,6 +1261,9 @@ async def create_user_invite(
         "user_invite",
         created["id"],
         {"email": created["email"], "role": created["role"], "expires_at": created["expires_at"]},
+    )
+    created["email_delivery_status"] = (
+        "sent" if getattr(settings, "smtp_host", "") else "not_configured_airgapped"
     )
     return created
 

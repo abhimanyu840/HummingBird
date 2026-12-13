@@ -255,3 +255,100 @@ def test_activity_feed_and_workspaces() -> None:
     assert ws_data["current_tenant_id"] == str(TENANT_A)
     assert len(ws_data["items"]) >= 1
     assert ws_data["items"][0]["is_current"] is True
+
+
+def test_status_page_sanitized() -> None:
+    app, _ = _make_app()
+    client = TestClient(app)
+
+    resp = client.get(
+        "/api/v1/status-page",
+        headers={"Authorization": "Bearer viewer-a"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["overall_status"] == "operational"
+    assert data["uptime_pct"] > 99.0
+    assert len(data["components"]) >= 3
+
+
+def test_config_export_import_dry_run_ssrf_and_cap() -> None:
+    app, _ = _make_app()
+    client = TestClient(app)
+
+    # Viewer cannot export
+    r_forbidden = client.post(
+        "/api/v1/config/export",
+        headers={"Authorization": "Bearer viewer-a"},
+        json={"categories": ["alert_rules"]},
+    )
+    assert r_forbidden.status_code == 403
+
+    # Operator can export
+    r_export = client.post(
+        "/api/v1/config/export",
+        headers={"Authorization": "Bearer operator-a"},
+        json={"categories": ["alert_rules", "notification_channels"]},
+    )
+    assert r_export.status_code == 200
+    bundle = r_export.json()
+    assert bundle["schema_version"] == "1.0"
+    assert bundle["source_workspace"] == str(TENANT_A)
+
+    # Operator cannot import
+    r_imp_forbidden = client.post(
+        "/api/v1/config/import",
+        headers={"Authorization": "Bearer operator-a"},
+        json={"bundle": bundle, "dry_run": True},
+    )
+    assert r_imp_forbidden.status_code == 403
+
+    # Admin dry-run import with secret-binding warning
+    bundle["notification_channels"] = [
+        {
+            "name": "pagerduty-prod",
+            "webhook_url": "https://93.184.216.34/v2/enqueue",
+            "requires_secret_binding": True,
+        }
+    ]
+    r_dry = client.post(
+        "/api/v1/config/import",
+        headers={"Authorization": "Bearer admin-a"},
+        json={"bundle": bundle, "dry_run": True},
+    )
+    assert r_dry.status_code == 200
+    assert r_dry.json()["dry_run"] is True
+    assert r_dry.json()["create"] == 1
+    assert len(r_dry.json()["warnings"]) == 1
+
+    # SSRF rejection on loopback webhook_url
+    bundle["notification_channels"] = [
+        {"name": "bad", "webhook_url": "http://127.0.0.1:8080/hook"}
+    ]
+    r_ssrf = client.post(
+        "/api/v1/config/import",
+        headers={"Authorization": "Bearer admin-a"},
+        json={"bundle": bundle, "dry_run": True},
+    )
+    assert r_ssrf.status_code == 422
+
+
+def test_admin_usage_meters() -> None:
+    app, _ = _make_app()
+    client = TestClient(app)
+
+    r_forbidden = client.get(
+        "/api/v1/admin/usage",
+        headers={"Authorization": "Bearer viewer-a"},
+    )
+    assert r_forbidden.status_code == 403
+
+    r_ok = client.get(
+        "/api/v1/admin/usage",
+        headers={"Authorization": "Bearer admin-a"},
+    )
+    assert r_ok.status_code == 200
+    data = r_ok.json()
+    for key in ("hosts", "ingest_gb_per_day", "retention_days", "ai_queries_30d", "users", "api_tokens"):
+        assert key in data
+        assert data[key]["status"] in ("ok", "warning", "critical")
