@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts';
 import * as stylex from '@stylexjs/stylex';
+import { getBaseChartTheme, prefersReducedMotion } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import { resolveTheme, useAppSelector } from '@hummingbird/shell';
 import type { BudgetStatus } from '../serviceHealthApi';
@@ -97,13 +98,16 @@ export function SloBurnChart({
 
     const chart = echarts.init(containerRef.current);
     const isDark = resolvedTheme === 'dark';
+    const baseTheme = getBaseChartTheme(resolvedTheme, {
+      reducedMotion: prefersReducedMotion(),
+    });
     const trackColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
-    const textColor = isDark ? '#B8C0CC' : '#334155';
     const barColor = statusColor(status, burnRate);
 
     chart.setOption({
-      animation: false,
+      ...baseTheme,
       grid: {
+        ...baseTheme.grid,
         left: 4,
         right: 4,
         top: 8,
@@ -111,12 +115,14 @@ export function SloBurnChart({
         containLabel: false,
       },
       tooltip: {
+        ...baseTheme.tooltip,
         trigger: 'item',
         renderMode: 'richText',
         formatter: () =>
           `${sloName}\nBudget remaining: ${clampedRemaining.toFixed(1)}%\n${burnRateLabel(burnRate)}`,
       },
       xAxis: {
+        ...baseTheme.xAxis,
         type: 'value',
         min: 0,
         max: 100,
@@ -130,12 +136,12 @@ export function SloBurnChart({
           },
         },
         axisLabel: {
-          color: textColor,
-          fontSize: 10,
+          ...baseTheme.xAxis.axisLabel,
           formatter: '{value}%',
         },
       },
       yAxis: {
+        ...baseTheme.yAxis,
         type: 'category',
         data: ['Budget'],
         show: false,

@@ -1,7 +1,13 @@
 import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts';
 import * as stylex from '@stylexjs/stylex';
-import { Button, Card, StatusPill } from '@hummingbird/design-system';
+import {
+  Button,
+  Card,
+  StatusPill,
+  getBaseChartTheme,
+  prefersReducedMotion,
+} from '@hummingbird/design-system';
 import { useI18n, type ResolvedTheme } from '@hummingbird/shell';
 import type { LogHistogramBucket, LogLevel } from './logsApi';
 import { logsStyles } from './logs.stylex';
@@ -127,38 +133,33 @@ export function LogHistogram({
       return;
     }
     const isDark = theme === 'dark';
-    const axisColor = isDark ? '#94A3B8' : '#475569';
-    const gridColor = isDark ? '#242933' : '#E2E8F0';
-    const tooltipBg = isDark ? '#1E2228' : '#FFFFFF';
-    const tooltipText = isDark ? '#F3F5F7' : '#0F172A';
+    const baseTheme = getBaseChartTheme(theme, {
+      reducedMotion: prefersReducedMotion(),
+    });
 
     chart.setOption(
       {
-        animation: false,
+        ...baseTheme,
         tooltip: {
-          trigger: 'axis',
+          ...baseTheme.tooltip,
           axisPointer: { type: 'shadow' },
-          backgroundColor: tooltipBg,
-          borderColor: gridColor,
-          textStyle: { color: tooltipText, fontSize: 12 },
         },
         grid: {
+          ...baseTheme.grid,
           left: 36,
           right: 12,
           top: 12,
           bottom: 24,
         },
         xAxis: {
+          ...baseTheme.xAxis,
           type: 'category',
           data: buckets.map((b) => formatBucketLabel(b.bucket)),
-          axisLabel: { color: axisColor, fontSize: 11 },
-          axisLine: { lineStyle: { color: gridColor } },
         },
         yAxis: {
+          ...baseTheme.yAxis,
           type: 'value',
           minInterval: 1,
-          axisLabel: { color: axisColor, fontSize: 11 },
-          splitLine: { lineStyle: { color: gridColor } },
         },
         series: SERIES_META.map((meta) => ({
           name: meta.name,

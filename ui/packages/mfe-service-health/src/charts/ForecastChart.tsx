@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import * as echarts from 'echarts';
 import * as stylex from '@stylexjs/stylex';
+import { getBaseChartTheme, prefersReducedMotion } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import { resolveTheme, useAppSelector } from '@hummingbird/shell';
 import type { CapacityForecastItem } from '../serviceHealthApi';
@@ -141,15 +142,17 @@ export function ForecastChart({ forecast, historicalPoints }: ForecastChartProps
 
     const chart = echarts.init(containerRef.current);
     const isDark = resolvedTheme === 'dark';
-    const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
-    const textColor = isDark ? '#B8C0CC' : '#334155';
+    const baseTheme = getBaseChartTheme(resolvedTheme, {
+      reducedMotion: prefersReducedMotion(),
+    });
     const observedColor = isDark ? '#E2E8F0' : '#0F172A';
     const lineColor = projectionColor(forecast.status);
     const bandColor = isDark ? 'rgba(56, 189, 248, 0.18)' : 'rgba(14, 165, 233, 0.16)';
 
     chart.setOption({
-      animation: false,
+      ...baseTheme,
       grid: {
+        ...baseTheme.grid,
         left: 44,
         right: 16,
         top: 22,
@@ -157,7 +160,7 @@ export function ForecastChart({ forecast, historicalPoints }: ForecastChartProps
         containLabel: false,
       },
       tooltip: {
-        trigger: 'axis',
+        ...baseTheme.tooltip,
         renderMode: 'richText',
         formatter: (params: unknown) => {
           const items = Array.isArray(params) ? params : [];
@@ -183,21 +186,20 @@ export function ForecastChart({ forecast, historicalPoints }: ForecastChartProps
         },
       },
       xAxis: {
+        ...baseTheme.xAxis,
         type: 'category',
         data: chartSeries.xLabels,
         boundaryGap: false,
-        axisLine: { lineStyle: { color: gridColor } },
-        axisLabel: { color: textColor, fontSize: 10 },
       },
       yAxis: {
+        ...baseTheme.yAxis,
         type: 'value',
         min: 0,
         max: 100,
         splitNumber: 4,
-        splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
+        splitLine: { lineStyle: { ...baseTheme.yAxis.splitLine.lineStyle, type: 'dashed' } },
         axisLabel: {
-          color: textColor,
-          fontSize: 10,
+          ...baseTheme.yAxis.axisLabel,
           formatter: '{value}%',
         },
       },

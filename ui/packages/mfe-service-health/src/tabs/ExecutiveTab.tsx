@@ -9,6 +9,8 @@ import {
   EmptyState,
   ErrorPanel,
   StatusPill,
+  getBaseChartTheme,
+  prefersReducedMotion,
   type StatusPillTone,
 } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
@@ -98,9 +100,8 @@ const styles = stylex.create({
     borderColor: tokens.borderSubtle,
   },
   severityName: {
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 600,
-    textTransform: 'uppercase',
     color: tokens.textMuted,
     fontFamily: tokens.fontSans,
   },
@@ -176,19 +177,19 @@ function ExecutiveTrendChart({ trend }: { trend: ExecutiveTrendPoint[] }) {
     }
 
     const chart = echarts.init(containerRef.current);
-    const isDark = resolvedTheme === 'dark';
-    const gridColor = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)';
-    const textColor = isDark ? '#B8C0CC' : '#334155';
+    const baseTheme = getBaseChartTheme(resolvedTheme, {
+      reducedMotion: prefersReducedMotion(),
+    });
 
     const dates = trend.map((pt) => pt.date);
     const incidents = trend.map((pt) => pt.incidents_opened);
     const changes = trend.map((pt) => pt.changes_recorded);
 
     chart.setOption({
-      animation: false,
-      grid: { left: 36, right: 16, top: 20, bottom: 26, containLabel: false },
+      ...baseTheme,
+      grid: { ...baseTheme.grid, left: 36, right: 16, top: 20, bottom: 26, containLabel: false },
       tooltip: {
-        trigger: 'axis',
+        ...baseTheme.tooltip,
         renderMode: 'richText',
         formatter: (params: unknown) => {
           const items = Array.isArray(params) ? params : [];
@@ -201,16 +202,15 @@ function ExecutiveTrendChart({ trend }: { trend: ExecutiveTrendPoint[] }) {
         },
       },
       xAxis: {
+        ...baseTheme.xAxis,
         type: 'category',
         data: dates,
-        axisLine: { lineStyle: { color: gridColor } },
-        axisLabel: { color: textColor, fontSize: 10 },
       },
       yAxis: {
+        ...baseTheme.yAxis,
         type: 'value',
         minInterval: 1,
-        splitLine: { lineStyle: { color: gridColor, type: 'dashed' } },
-        axisLabel: { color: textColor, fontSize: 10 },
+        splitLine: { lineStyle: { ...baseTheme.yAxis.splitLine.lineStyle, type: 'dashed' } },
       },
       series: [
         {

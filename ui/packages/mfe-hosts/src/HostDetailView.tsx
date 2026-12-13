@@ -14,14 +14,18 @@ import {
   Select,
   SkeletonBlock,
   StatusPill,
+  getBaseChartTheme,
+  prefersReducedMotion,
 } from '@hummingbird/design-system';
 import {
   navigateToHost,
   openHelpDrawer,
+  resolveTheme,
   serializeApiError,
   useAppDispatch,
   useAppSelector,
   useI18n,
+  type ResolvedTheme,
   type SerializedApiError,
 } from '@hummingbird/shell';
 import {
@@ -155,9 +159,15 @@ interface ResourceMiniChartProps {
   label: string;
   value: number | null | undefined;
   notReportedLabel: string;
+  resolvedTheme: ResolvedTheme;
 }
 
-function ResourceMiniChart({ label, value, notReportedLabel }: ResourceMiniChartProps) {
+function ResourceMiniChart({
+  label,
+  value,
+  notReportedLabel,
+  resolvedTheme,
+}: ResourceMiniChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
 
@@ -168,24 +178,28 @@ function ResourceMiniChart({ label, value, notReportedLabel }: ResourceMiniChart
     }
     const chart = echarts.init(el);
     chartRef.current = chart;
+    const baseTheme = getBaseChartTheme(resolvedTheme, {
+      reducedMotion: prefersReducedMotion(),
+    });
     const clamped = Math.max(0, Math.min(100, value));
-    const color = clamped >= 85 ? '#ef4444' : clamped >= 70 ? '#f59e0b' : '#10b981';
+    const color = clamped >= 85 ? '#ef4444' : clamped >= 70 ? '#f59e0b' : baseTheme.color[0];
 
     chart.setOption({
-      animation: false,
-      grid: { left: 8, right: 8, top: 16, bottom: 20 },
+      ...baseTheme,
+      grid: { ...baseTheme.grid, left: 8, right: 8, top: 16, bottom: 20, containLabel: false },
       xAxis: {
+        ...baseTheme.xAxis,
         type: 'category',
         data: ['-4m', '-3m', '-2m', '-1m', 'now'],
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: '#64748B', fontSize: 10 },
+        axisLabel: { ...baseTheme.xAxis.axisLabel, fontSize: 10 },
       },
       yAxis: {
+        ...baseTheme.yAxis,
         type: 'value',
         min: 0,
         max: 100,
-        splitLine: { lineStyle: { color: '#242933' } },
         axisLabel: { show: false },
       },
       series: [
@@ -213,7 +227,7 @@ function ResourceMiniChart({ label, value, notReportedLabel }: ResourceMiniChart
       chart.dispose();
       chartRef.current = null;
     };
-  }, [value]);
+  }, [resolvedTheme, value]);
 
   return (
     <Card>
@@ -241,6 +255,10 @@ export function HostDetailView() {
   const token = useAppSelector((s) => s.auth.token);
   const userRole = useAppSelector((s) => s.auth.role);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
+  const brandName = useAppSelector((s) => s.uiShell.brandName || 'Hummingbird');
+  const themeMode = useAppSelector((s) => s.uiShell.themeMode);
+  const systemTheme = useAppSelector((s) => s.uiShell.systemTheme);
+  const resolvedTheme = resolveTheme(themeMode, systemTheme);
 
   const isViewer = userRole === 'viewer';
   const isAdmin = userRole === 'admin';
@@ -525,16 +543,19 @@ export function HostDetailView() {
                   label={t('servers.columns.cpu')}
                   value={host.cpu_pct}
                   notReportedLabel={t('servers.columns.notReportedYet')}
+                  resolvedTheme={resolvedTheme}
                 />
                 <ResourceMiniChart
                   label={t('servers.columns.memory')}
                   value={host.memory_pct}
                   notReportedLabel={t('servers.columns.notReportedYet')}
+                  resolvedTheme={resolvedTheme}
                 />
                 <ResourceMiniChart
                   label={t('servers.columns.disk')}
                   value={host.disk_pct}
                   notReportedLabel={t('servers.columns.notReportedYet')}
+                  resolvedTheme={resolvedTheme}
                 />
               </div>
 
@@ -671,7 +692,7 @@ export function HostDetailView() {
               <EmptyState
                 icon="hosts"
                 title="No process telemetry reported yet"
-                description="Enable process collection in the Hummingbird agent configuration (process_metrics = true) to inspect running processes and services on this host."
+                description={`Enable process collection in the ${brandName} agent configuration (process_metrics = true) to inspect running processes and services on this host.`}
                 primaryAction={
                   <Button variant="secondary" onClick={() => dispatch(openHelpDrawer('hosts'))}>
                     View agent configuration guide

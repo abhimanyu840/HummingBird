@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts';
 import * as stylex from '@stylexjs/stylex';
+import { getBaseChartTheme, prefersReducedMotion } from '@hummingbird/design-system';
 import type { ResolvedTheme } from '@hummingbird/shell';
 import type {
   MetricChangeMarker,
@@ -27,9 +28,6 @@ export interface MetricChartProps {
   onBrushRangeSelect?: (startIso: string, endIso: string) => void;
   onChartReady?: (api: MetricChartApi) => void;
 }
-
-const DARK_PALETTE = ['#14B8A6', '#38BDF8', '#F59E0B', '#A855F7', '#EC4899'];
-const LIGHT_PALETTE = ['#0D9488', '#0284C7', '#D97706', '#7C3AED', '#DB2777'];
 
 function formatSeriesLabel(metric: Record<string, string>, fallback: string): string {
   const name = metric.__name__ ?? fallback;
@@ -204,11 +202,11 @@ export function MetricChart({
 
     const isDark = theme === 'dark';
     const isPercent = unit === '%';
-    const palette = isDark ? DARK_PALETTE : LIGHT_PALETTE;
+    const baseTheme = getBaseChartTheme(theme, {
+      reducedMotion: prefersReducedMotion(),
+    });
+    const palette = baseTheme.color;
     const primaryLineColor = palette[0];
-    const axisColor = isDark ? '#3B4252' : '#CBD5E1';
-    const labelColor = isDark ? '#9AA4B2' : '#526071';
-    const splitColor = isDark ? 'rgba(255, 255, 255, 0.07)' : '#E2E8F0';
 
     const baseSeries: echarts.SeriesOption[] =
       matrixSeries.length > 0
@@ -335,13 +333,14 @@ export function MetricChart({
 
     chart.setOption(
       {
+        ...baseTheme,
         backgroundColor: 'transparent',
         legend: {
+          ...baseTheme.legend,
           show: true,
           top: 0,
           type: 'scroll',
           selectedMode: true,
-          textStyle: { color: labelColor, fontSize: 12 },
         },
         toolbox: {
           show: true,
@@ -359,11 +358,8 @@ export function MetricChart({
           },
         },
         tooltip: {
-          trigger: 'axis',
+          ...baseTheme.tooltip,
           confine: true,
-          backgroundColor: isDark ? '#111111' : '#FFFFFF',
-          borderColor: isDark ? 'rgba(255, 255, 255, 0.12)' : '#DCE1E8',
-          textStyle: { color: isDark ? '#F1F5F9' : '#111827', fontSize: 12 },
           formatter: (rawParams: unknown) => {
             const list = Array.isArray(rawParams) ? rawParams : [rawParams];
             if (list.length === 0) {
@@ -396,24 +392,22 @@ export function MetricChart({
             return `<div style="font-weight:600;margin-bottom:4px;">${tsLabel}</div>${rows.join('')}`;
           },
         },
-        grid: { left: 60, right: 24, top: 38, bottom: 50 },
+        grid: { ...baseTheme.grid, left: 60, right: 24, top: 38, bottom: 50 },
         xAxis: {
+          ...baseTheme.xAxis,
           type: 'time',
-          axisLine: { lineStyle: { color: axisColor } },
-          axisLabel: { color: labelColor },
           splitLine: { show: false },
         },
         yAxis: {
+          ...baseTheme.yAxis,
           type: 'value',
           name: unit || undefined,
           min: isPercent ? 0 : undefined,
           max: isPercent ? 100 : undefined,
-          axisLine: { lineStyle: { color: axisColor } },
           axisLabel: {
-            color: labelColor,
+            ...baseTheme.yAxis.axisLabel,
             formatter: (v: number) => formatMetricValue(v, unit),
           },
-          splitLine: { lineStyle: { color: splitColor } },
         },
         dataZoom: [
           {

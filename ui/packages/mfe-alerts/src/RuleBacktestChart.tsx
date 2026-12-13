@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts';
 import * as stylex from '@stylexjs/stylex';
+import { getBaseChartTheme, prefersReducedMotion } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
+import { resolveTheme, useAppSelector } from '@hummingbird/shell';
 import { formatMetricValue } from '@hummingbird/mfe-metrics';
 import type {
   AlertOperator,
@@ -138,6 +140,9 @@ export function RuleBacktestChart({
 }: RuleBacktestChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  const themeMode = useAppSelector((s) => s.uiShell.themeMode);
+  const systemTheme = useAppSelector((s) => s.uiShell.systemTheme);
+  const resolvedTheme = resolveTheme(themeMode, systemTheme);
 
   const hasData = Boolean(preview && preview.data_points > 0 && preview.points.length > 0);
 
@@ -164,35 +169,35 @@ export function RuleBacktestChart({
       pt.value,
     ]);
 
+    const baseTheme = getBaseChartTheme(resolvedTheme, {
+      reducedMotion: prefersReducedMotion(),
+    });
+    const primaryColor = baseTheme.color[0];
+
     chart.setOption({
-      animation: false,
+      ...baseTheme,
       grid: {
+        ...baseTheme.grid,
         top: 24,
         right: 24,
         bottom: 28,
         left: 52,
       },
       tooltip: {
-        trigger: 'axis',
-        backgroundColor: '#1E2228',
-        borderColor: 'rgba(255,255,255,0.12)',
-        textStyle: { color: '#F3F5F7', fontSize: 12 },
+        ...baseTheme.tooltip,
       },
       xAxis: {
+        ...baseTheme.xAxis,
         type: 'time',
-        axisLine: { lineStyle: { color: '#64748B' } },
-        axisLabel: { color: '#8B94A3', fontSize: 11 },
       },
       yAxis: {
+        ...baseTheme.yAxis,
         type: 'value',
         name: unit || undefined,
-        axisLine: { lineStyle: { color: '#64748B' } },
         axisLabel: {
-          color: '#8B94A3',
-          fontSize: 11,
+          ...baseTheme.yAxis.axisLabel,
           formatter: (val: number) => formatMetricValue(val, unit),
         },
-        splitLine: { lineStyle: { color: 'rgba(255,255,255,0.07)' } },
       },
       series: [
         {
@@ -201,8 +206,8 @@ export function RuleBacktestChart({
           smooth: true,
           showSymbol: false,
           data: seriesData,
-          lineStyle: { color: '#14B8A6', width: 2 },
-          itemStyle: { color: '#14B8A6' },
+          lineStyle: { color: primaryColor, width: 2 },
+          itemStyle: { color: primaryColor },
           markLine: Number.isFinite(threshold)
             ? {
                 silent: true,
@@ -215,7 +220,7 @@ export function RuleBacktestChart({
                 label: {
                   formatter: `Threshold: ${formatMetricValue(threshold, unit)}`,
                   color: '#F59E0B',
-                  fontSize: 11,
+                  fontSize: 12,
                 },
                 data: [{ yAxis: threshold }],
               }
@@ -237,7 +242,7 @@ export function RuleBacktestChart({
       chart?.dispose();
       chartRef.current = null;
     };
-  }, [hasData, metricLabel, preview, threshold, unit]);
+  }, [hasData, metricLabel, preview, resolvedTheme, threshold, unit]);
 
   if (loading) {
     return (

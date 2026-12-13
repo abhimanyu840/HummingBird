@@ -11,6 +11,8 @@ import {
   DataTable,
   EmptyState,
   StatusPill,
+  getBaseChartTheme,
+  prefersReducedMotion,
   type ColumnDef,
   type StatusPillTone,
 } from '@hummingbird/design-system';
@@ -204,10 +206,10 @@ function WidgetChartBody({
       return;
     }
     const isDark = theme === 'dark';
-    const accent = isDark ? '#14B8A6' : '#0D9488';
-    const axisColor = isDark ? '#3B4252' : '#CBD5E1';
-    const labelColor = isDark ? '#9AA4B2' : '#475569';
-    const splitColor = isDark ? 'rgba(255, 255, 255, 0.08)' : '#E2E8F0';
+    const baseTheme = getBaseChartTheme(theme, {
+      reducedMotion: prefersReducedMotion(),
+    });
+    const accent = baseTheme.color[0];
 
     const seriesType: 'line' | 'bar' = chartStyle === 'bar' ? 'bar' : 'line';
     const seriesItem: echarts.SeriesOption =
@@ -236,29 +238,24 @@ function WidgetChartBody({
 
     chart.setOption(
       {
+        ...baseTheme,
         backgroundColor: 'transparent',
         tooltip: {
-          trigger: 'axis',
+          ...baseTheme.tooltip,
           confine: true,
-          backgroundColor: isDark ? '#111111' : '#FFFFFF',
-          borderColor: isDark ? 'rgba(255,255,255,0.12)' : '#CBD5E1',
-          textStyle: { color: isDark ? '#F3F5F7' : '#0F172A', fontSize: 12 },
         },
-        grid: { left: 46, right: 16, top: 16, bottom: 26 },
+        grid: { ...baseTheme.grid, left: 46, right: 16, top: 16, bottom: 26 },
         xAxis: {
+          ...baseTheme.xAxis,
           type: 'time',
-          axisLine: { lineStyle: { color: axisColor } },
-          axisLabel: { color: labelColor, fontSize: 11 },
           splitLine: { show: false },
         },
         yAxis: {
+          ...baseTheme.yAxis,
           type: 'value',
           name: unit || undefined,
           min: unit === '%' ? 0 : undefined,
           max: unit === '%' ? 100 : undefined,
-          axisLine: { lineStyle: { color: axisColor } },
-          axisLabel: { color: labelColor, fontSize: 11 },
-          splitLine: { lineStyle: { color: splitColor } },
         },
         series: [seriesItem],
       },
