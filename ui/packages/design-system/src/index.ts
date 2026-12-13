@@ -101,3 +101,15 @@ export {
   type ChartThemeOptions,
 } from './charts/chartTheme';
 export type { ColumnDef } from '@tanstack/react-table';
+export {
+  ActivityFeedPanel,
+  type ActivityFeedItem,
+  type ActivityFeedPanelProps,
+  type ActivityResourceType,
+} from './components/ActivityFeedPanel';
+export {
+  TagEditorBar,
+  isValidKeyValueTag,
+  type TagEditorBarProps,
+  type TagTeamOption,
+} from './components/TagEditorBar';
