@@ -41,7 +41,8 @@ export interface ChangelogRelease {
   }[];
 }
 
-export const HELP_GUIDE_SECTIONS: readonly HelpGuideSection[] = [
+export function getHelpGuideSections(brandName = 'Hummingbird'): readonly HelpGuideSection[] {
+  return [
   {
     id: 'getting-started',
     title: 'Getting started',
@@ -67,7 +68,7 @@ export const HELP_GUIDE_SECTIONS: readonly HelpGuideSection[] = [
       'Install the sub-10 MB Rust host agent or configure agentless remote monitoring over SNMP, WinRM, SSH, Kubernetes, or Cloud APIs.',
     keywords: ['agent', 'install', 'host', 'server', 'snmp', 'winrm', 'ssh', 'k8s', 'remote monitoring', 'local-json'],
     paragraphs: [
-      'Hummingbird supports both lightweight host agents (static Rust binary under 10 MB RSS) and sharded Go agentless collectors for devices where software cannot be installed.',
+      `${brandName} supports both lightweight host agents (static Rust binary under 10 MB RSS) and sharded Go agentless collectors for devices where software cannot be installed.`,
       'Host agents communicate exclusively with the ingestion gateway over mutual TLS (:9443) and buffer locally in SQLite WAL if the network drops.',
     ],
     steps: [
@@ -123,7 +124,7 @@ export const HELP_GUIDE_SECTIONS: readonly HelpGuideSection[] = [
       'Connect ServiceNow CMDB, Dynatrace, ManageEngine, OTLP, Prometheus remote-write, and custom Universal JSON sources.',
     keywords: ['servicenow', 'cmdb', 'dynatrace', 'manageengine', 'otlp', 'prometheus', 'json', 'collector', 'merge', 'duplicate'],
     paragraphs: [
-      'Hummingbird sits on top of your existing observability and ITSM tools without requiring a rip-and-replace migration.',
+      `${brandName} sits on top of your existing observability and ITSM tools without requiring a rip-and-replace migration.`,
       'Weighted entity resolution reconciles hosts discovered across agents, CMDB, and external monitoring tools and flags possible duplicate servers for review.',
     ],
     steps: [
@@ -207,10 +208,10 @@ export const HELP_GUIDE_SECTIONS: readonly HelpGuideSection[] = [
     id: 'scope',
     title: 'Scope',
     summary:
-      'Honest boundaries: what Hummingbird promises to deliver well, and what it intentionally leaves to specialized tools.',
+      `Honest boundaries: what ${brandName} promises to deliver well, and what it intentionally leaves to specialized tools.`,
     keywords: ['scope', 'promises', 'non-goals', 'apm', 'siem', 'mdm', 'boundaries'],
     paragraphs: [
-      'Hummingbird focuses on unified infrastructure observability, fast deterministic root-cause correlation, and strict local data sovereignty.',
+      `${brandName} focuses on unified infrastructure observability, fast deterministic root-cause correlation, and strict local data sovereignty.`,
       'It intentionally does not replace code-level APM profilers, browser/mobile RUM, SIEM threat hunting, or endpoint MDM.',
     ],
     steps: [
@@ -220,6 +221,9 @@ export const HELP_GUIDE_SECTIONS: readonly HelpGuideSection[] = [
     relatedLabel: 'Open Scope tab',
   },
 ];
+}
+
+export const HELP_GUIDE_SECTIONS: readonly HelpGuideSection[] = getHelpGuideSections();
 
 export const HELP_TOPIC_TO_SECTION: Readonly<Record<string, HelpGuideSectionId>> = {
   home: 'getting-started',
@@ -236,10 +240,11 @@ export const HELP_TOPIC_TO_SECTION: Readonly<Record<string, HelpGuideSectionId>>
   slos: 'getting-started',
 };
 
-export const HELP_FAQ_ITEMS: readonly HelpFaqItem[] = [
-  {
-    id: 'air-gap',
-    question: 'Does Hummingbird require internet access or external cloud services?',
+export function getHelpFaqItems(brandName = 'Hummingbird'): readonly HelpFaqItem[] {
+  return [
+    {
+      id: 'air-gap',
+      question: `Does ${brandName} require internet access or external cloud services?`,
     answer:
       'No. All UI assets, documentation, charts, alert evaluation, topology correlation, and optional LLM summaries run 100% inside your own network with zero external CDN or telemetry calls.',
     keywords: ['air-gap', 'offline', 'internet', 'cloud', 'external'],
@@ -273,6 +278,9 @@ export const HELP_FAQ_ITEMS: readonly HelpFaqItem[] = [
     keywords: ['rbac', 'roles', 'viewer', 'operator', 'auditor', 'admin'],
   },
 ];
+}
+
+export const HELP_FAQ_ITEMS: readonly HelpFaqItem[] = getHelpFaqItems();
 
 export const CHANGELOG_RELEASES: readonly ChangelogRelease[] = [
   {

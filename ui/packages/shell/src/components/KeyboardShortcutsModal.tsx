@@ -1,6 +1,8 @@
 import * as stylex from '@stylexjs/stylex';
 import { Modal } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
+import { useAppSelector } from '../store/store';
+import { selectBrandConfig } from '../store/uiShellSlice';
 
 export interface KeyboardShortcutsModalProps {
   open: boolean;
@@ -45,8 +47,7 @@ const styles = stylex.create({
     margin: 0,
     fontSize: '12px',
     fontWeight: 600,
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
+    letterSpacing: '0.02em',
     color: tokens.textMuted,
     fontFamily: tokens.fontSans,
   },
@@ -86,7 +87,7 @@ const styles = stylex.create({
     borderColor: tokens.borderStrong,
     backgroundColor: tokens.bgSurface,
     color: tokens.textPrimary,
-    fontSize: '11px',
+    fontSize: '12px',
     fontFamily: tokens.fontMono,
     lineHeight: 1.4,
   },
@@ -128,12 +129,13 @@ export function KeyboardShortcutsModal({
   open,
   onClose,
 }: KeyboardShortcutsModalProps) {
+  const brand = useAppSelector(selectBrandConfig);
   return (
     <Modal
       open={open}
       onClose={onClose}
       title="Keyboard shortcuts"
-      description="Navigate Hummingbird without leaving the keyboard."
+      description={`Navigate ${brand.name} without leaving the keyboard.`}
       size="md"
     >
       <div data-testid="keyboard-shortcuts-modal" {...stylex.props(styles.root)}>

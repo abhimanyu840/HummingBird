@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
-import { Button, HummingbirdLogo, Icon, Input } from '@hummingbird/design-system';
+import { BrandLogo, Button, Icon, Input } from '@hummingbird/design-system';
 import {
   classifyAuthError,
   discoverSsoByEmail,
@@ -10,12 +10,12 @@ import {
   type SsoDiscoveredProvider,
 } from '../api/authApi';
 import { ApiError } from '../api/client';
-import { BRAND_CONFIG } from '../config/brand';
 import { useI18n } from '../i18n';
 import { DEFAULT_DEV_TOKEN, setAuthSession, setSignInModalOpen } from '../store/authSlice';
 import { useAppDispatch, useAppSelector } from '../store/store';
 import {
   resolveTheme,
+  selectBrandConfig,
   setActiveTenantId,
   setRememberDevice,
   setRememberedEmail,
@@ -37,6 +37,7 @@ export function LoginPage() {
   const systemTheme = useAppSelector((s) => s.uiShell.systemTheme);
   const storedRememberDevice = useAppSelector((s) => s.uiShell.rememberDevice);
   const storedRememberedEmail = useAppSelector((s) => s.uiShell.rememberedEmail);
+  const brand = useAppSelector(selectBrandConfig);
   const resolved = resolveTheme(themeMode, systemTheme);
 
   const [workEmail, setWorkEmail] = useState(() =>
@@ -318,10 +319,10 @@ export function LoginPage() {
 
   return (
     <div data-testid="login-page" {...stylex.props(styles.page)}>
-      <section aria-label="Hummingbird platform highlights" {...stylex.props(styles.hero)}>
+      <section aria-label={`${brand.name} platform highlights`} {...stylex.props(styles.hero)}>
         <div {...stylex.props(styles.heroBrand)}>
-          <HummingbirdLogo size={36} />
-          <span {...stylex.props(styles.heroWordmark)}>hummingbird</span>
+          <BrandLogo name={brand.name} logoDataUri={brand.logoDataUri} size={36} />
+          <span {...stylex.props(styles.heroWordmark)}>{brand.name}</span>
         </div>
 
         <div {...stylex.props(styles.heroCopy)}>
@@ -329,7 +330,7 @@ export function LoginPage() {
             Clarity across your entire{' '}
             <span {...stylex.props(styles.heroHighlight)}>infrastructure.</span>
           </h1>
-          <p {...stylex.props(styles.heroSubtitle)}>{BRAND_CONFIG.tagline}</p>
+          <p {...stylex.props(styles.heroSubtitle)}>{brand.tagline}</p>
 
           <ul {...stylex.props(styles.promisesList)}>
             {dictionary.login.promises.map((promise, idx) => (
@@ -355,12 +356,12 @@ export function LoginPage() {
             width="100%"
             height="184"
             role="img"
-            aria-label="Offline preview of Hummingbird workspace showing fleet health, active problems, and service map"
+            aria-label={`Offline preview of ${brand.name} workspace showing fleet health, active problems, and service map`}
           >
             <rect x="0" y="0" width="480" height="184" rx="8" fill="#0B0E14" />
             <rect x="0" y="0" width="480" height="28" rx="8" fill="#121722" />
             <text x="14" y="18" fill="#F3F5F7" fontSize="10" fontWeight="700" fontFamily="sans-serif">
-              Hummingbird · Home
+              {`${brand.name} · Home`}
             </text>
             <rect x="424" y="7" width="42" height="14" rx="7" fill="rgba(16, 185, 129, 0.18)" />
             <text x="445" y="17" fill="#34D399" fontSize="8" textAnchor="middle" fontFamily="sans-serif">

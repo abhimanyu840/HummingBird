@@ -15,12 +15,12 @@ import {
   type StatusPillTone,
 } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
-import { BRAND_CONFIG } from '../config/brand';
+import { BRAND_CONFIG, resolveBrandConfig } from '../config/brand';
 import {
   APP_VERSION,
   CHANGELOG_RELEASES,
-  HELP_FAQ_ITEMS,
-  HELP_GUIDE_SECTIONS,
+  getHelpFaqItems,
+  getHelpGuideSections,
   type HelpGuideSectionId,
 } from '../data/helpDocs';
 import { useI18n } from '../i18n';
@@ -396,6 +396,13 @@ export function HelpPage({ initialSection = 'glossary' }: HelpPageProps) {
     (onStoreChange) => (store ? store.subscribe(onStoreChange) : () => undefined),
     () => (store?.getState() as RootState | undefined)?.auth?.token ?? '',
   );
+  const brandName = useSyncExternalStore(
+    (onStoreChange) => (store ? store.subscribe(onStoreChange) : () => undefined),
+    () => (store?.getState() as RootState | undefined)?.uiShell?.brandName ?? BRAND_CONFIG.name,
+  );
+  const brand = useMemo(() => resolveBrandConfig({ brandName }), [brandName]);
+  const guideSections = useMemo(() => getHelpGuideSections(brand.name), [brand.name]);
+  const faqItems = useMemo(() => getHelpFaqItems(brand.name), [brand.name]);
 
   const routeSection = sectionFromPathname(location.pathname);
   const [activeSection, setActiveSection] = useState<HelpSection>(routeSection ?? initialSection);
@@ -560,14 +567,14 @@ export function HelpPage({ initialSection = 'glossary' }: HelpPageProps) {
     const q = guideQuery.trim().toLowerCase();
     if (!q) {
       if (focusedSectionSlug) {
-        const match = HELP_GUIDE_SECTIONS.find((s) => s.id === focusedSectionSlug);
+        const match = guideSections.find((s) => s.id === focusedSectionSlug);
         if (match) {
-          return [match, ...HELP_GUIDE_SECTIONS.filter((s) => s.id !== focusedSectionSlug)];
+          return [match, ...guideSections.filter((s) => s.id !== focusedSectionSlug)];
         }
       }
-      return HELP_GUIDE_SECTIONS;
+      return guideSections;
     }
-    return HELP_GUIDE_SECTIONS.filter(
+    return guideSections.filter(
       (section) =>
         section.title.toLowerCase().includes(q) ||
         section.summary.toLowerCase().includes(q) ||
@@ -575,21 +582,21 @@ export function HelpPage({ initialSection = 'glossary' }: HelpPageProps) {
         section.paragraphs.some((p) => p.toLowerCase().includes(q)) ||
         section.steps.some((step) => step.toLowerCase().includes(q)),
     );
-  }, [guideQuery, focusedSectionSlug]);
+  }, [guideQuery, focusedSectionSlug, guideSections]);
 
   const filteredFaqItems = useMemo(() => {
     const q = guideQuery.trim().toLowerCase();
-    if (!q) return HELP_FAQ_ITEMS;
-    return HELP_FAQ_ITEMS.filter(
+    if (!q) return faqItems;
+    return faqItems.filter(
       (item) =>
         item.question.toLowerCase().includes(q) ||
         item.answer.toLowerCase().includes(q) ||
         item.keywords.some((kw) => kw.toLowerCase().includes(q)),
     );
-  }, [guideQuery]);
+  }, [guideQuery, faqItems]);
 
   const focusedSectionObj = focusedSectionSlug
-    ? HELP_GUIDE_SECTIONS.find((s) => s.id === focusedSectionSlug) ?? null
+    ? guideSections.find((s) => s.id === focusedSectionSlug) ?? null
     : null;
 
   return (
@@ -701,9 +708,9 @@ export function HelpPage({ initialSection = 'glossary' }: HelpPageProps) {
         <section aria-label={t('help.tabs.scope')} {...stylex.props(styles.page)}>
           <Card>
             <h3 {...stylex.props(styles.sectionHeading)}>
-              {t('scope.title', { product: BRAND_CONFIG.name })}
+              {t('scope.title', { product: brand.name })}
             </h3>
-            <p {...stylex.props(styles.tagline)}>{BRAND_CONFIG.tagline}</p>
+            <p {...stylex.props(styles.tagline)}>{brand.tagline}</p>
           </Card>
 
           <div {...stylex.props(styles.scopeGrid)}>
@@ -796,12 +803,12 @@ export function HelpPage({ initialSection = 'glossary' }: HelpPageProps) {
               {...stylex.props(styles.searchInput)}
             />
             <Badge tone="neutral">
-              {filteredGuides.length} / {HELP_GUIDE_SECTIONS.length} topics
+              {filteredGuides.length} / {guideSections.length} topics
             </Badge>
           </div>
 
           <div {...stylex.props(styles.topicPills)} aria-label="Help topics">
-            {HELP_GUIDE_SECTIONS.map((section) => (
+            {guideSections.map((section) => (
               <Button
                 key={section.id}
                 type="button"
@@ -1004,7 +1011,7 @@ export function HelpPage({ initialSection = 'glossary' }: HelpPageProps) {
               <h3 {...stylex.props(styles.sectionHeading)}>Version & Workspace Context</h3>
               <dl {...stylex.props(styles.metaList)}>
                 <dt {...stylex.props(styles.metaTerm)}>Product</dt>
-                <dd {...stylex.props(styles.metaValue)}>{BRAND_CONFIG.name}</dd>
+                <dd {...stylex.props(styles.metaValue)}>{brand.name}</dd>
                 <dt {...stylex.props(styles.metaTerm)}>App version</dt>
                 <dd {...stylex.props(styles.metaValue)}>{APP_VERSION}</dd>
                 <dt {...stylex.props(styles.metaTerm)}>Workspace</dt>
