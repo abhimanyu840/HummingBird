@@ -31,8 +31,14 @@ const styles = stylex.create({
     transitionProperty: 'background-color, border-color, color, box-shadow, transform',
     transitionDuration: '130ms',
     transitionTimingFunction: 'ease-out',
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: '0ms',
+    },
     ':active': {
-      transform: 'scale(0.985)',
+      transform: {
+        default: 'scale(0.985)',
+        '@media (prefers-reduced-motion: reduce)': 'none',
+      },
     },
     ':focus-visible': {
       outlineWidth: '2px',
@@ -66,6 +72,12 @@ const styles = stylex.create({
     borderColor: tokens.statusCrit,
     color: tokens.statusCrit,
   },
+  buttonSm: {
+    minHeight: '28px',
+    paddingBlock: '4px',
+    paddingInline: '10px',
+    fontSize: '12px',
+  },
   field: {
     minHeight: '34px',
     backgroundColor: tokens.bgInput,
@@ -81,6 +93,9 @@ const styles = stylex.create({
     transitionProperty: 'border-color, box-shadow',
     transitionDuration: '140ms',
     transitionTimingFunction: 'ease-out',
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: '0ms',
+    },
     ':focus': {
       borderColor: tokens.accentPrimary,
       boxShadow: `0 0 0 2px ${tokens.accentSoft}`,
@@ -101,7 +116,7 @@ const styles = stylex.create({
     borderRadius: tokens.radiusPill,
     fontSize: '12px',
     fontWeight: 600,
-    fontFamily: tokens.fontMono,
+    fontFamily: tokens.fontSans,
     fontVariantNumeric: 'tabular-nums',
   },
   toneOk: {
@@ -208,10 +223,12 @@ export function Card({ children }: { children: ReactNode }) {
 
 export function Button({
   variant = 'secondary',
+  size = 'md',
   children,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: 'primary' | 'secondary' | 'danger';
+  size?: 'sm' | 'md';
 }) {
   const variantStyle =
     variant === 'primary'
@@ -220,7 +237,10 @@ export function Button({
         ? styles.btnDanger
         : styles.btnSecondary;
   return (
-    <button {...rest} {...stylex.props(styles.button, variantStyle)}>
+    <button
+      {...rest}
+      {...stylex.props(styles.button, size === 'sm' && styles.buttonSm, variantStyle)}
+    >
       {children}
     </button>
   );
@@ -269,6 +289,7 @@ export function TableRegion({
 export interface EmptyStateProps {
   message?: string;
   icon?: IconName;
+  illustration?: ReactNode;
   title?: string;
   description?: string;
   primaryAction?: ReactNode;
@@ -279,6 +300,7 @@ export interface EmptyStateProps {
 export function EmptyState({
   message,
   icon,
+  illustration,
   title,
   description,
   primaryAction,
@@ -286,7 +308,7 @@ export function EmptyState({
   sampleAction,
 }: EmptyStateProps) {
   const isRich = Boolean(
-    icon || title || description || primaryAction || secondaryAction || sampleAction,
+    icon || illustration || title || description || primaryAction || secondaryAction || sampleAction,
   );
   if (!isRich) {
     return <div {...stylex.props(styles.emptyState)}>{message}</div>;
@@ -295,7 +317,9 @@ export function EmptyState({
   const hasActions = Boolean(primaryAction || secondaryAction || sampleAction);
   return (
     <section {...stylex.props(styles.emptyCard)}>
-      {icon ? (
+      {illustration ? (
+        illustration
+      ) : icon ? (
         <div {...stylex.props(styles.emptyIconBadge)}>
           <Icon name={icon} size={24} />
         </div>

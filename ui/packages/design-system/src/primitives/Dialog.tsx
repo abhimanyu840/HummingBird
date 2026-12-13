@@ -40,6 +40,16 @@ const styles = stylex.create({
     maxWidth: 'calc(100vw - 32px)',
     maxHeight: 'calc(100dvh - 32px)',
     overflow: 'hidden',
+    '@media (prefers-reduced-motion: reduce)': {
+      animationName: 'none',
+      transitionDuration: '0ms',
+    },
+    '::backdrop': {
+      '@media (prefers-reduced-motion: reduce)': {
+        animationName: 'none',
+        transitionDuration: '0ms',
+      },
+    },
   },
   modalDialog: {
     borderRadius: tokens.radiusLg,
@@ -134,6 +144,9 @@ const styles = stylex.create({
     color: tokens.textSecondary,
     cursor: 'pointer',
     flexShrink: 0,
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: '0ms',
+    },
     ':hover': {
       backgroundColor: tokens.bgSurfaceHover,
       color: tokens.textPrimary,

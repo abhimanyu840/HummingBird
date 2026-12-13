@@ -21,8 +21,8 @@ export const darkTheme = stylex.createTheme(tokens, {
   accentPrimary: '#14B8A6',
   accentPrimaryHover: '#2DD4BF',
   accentSoft: 'rgba(20, 184, 166, 0.14)',
-  accentSecondary: '#3B82F6',
-  accentSecondarySoft: 'rgba(59, 130, 246, 0.14)',
+  accentSecondary: '#60A5FA',
+  accentSecondarySoft: 'rgba(96, 165, 250, 0.14)',
 
   statusOk: '#10B981',
   statusOkSoft: 'rgba(16, 185, 129, 0.14)',
@@ -32,7 +32,7 @@ export const darkTheme = stylex.createTheme(tokens, {
   statusCritSoft: 'rgba(239, 68, 68, 0.15)',
 
   chartGrid: 'rgba(255, 255, 255, 0.07)',
-  chartAxis: '#737B8C',
+  chartAxis: '#8B94A3',
   chartTooltipBg: '#111111',
 });
 
@@ -67,6 +67,6 @@ export const lightTheme = stylex.createTheme(tokens, {
   statusCritSoft: 'rgba(220, 38, 38, 0.12)',
 
   chartGrid: '#E2E6ED',
-  chartAxis: '#64748B',
+  chartAxis: '#475569',
   chartTooltipBg: '#FFFFFF',
 });
