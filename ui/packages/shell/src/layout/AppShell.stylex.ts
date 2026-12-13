@@ -50,6 +50,9 @@ export const shellStyles = stylex.create({
     transitionProperty: 'width',
     transitionDuration: '160ms',
     transitionTimingFunction: 'ease',
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: '0ms',
+    },
     '@media (max-width: 900px)': {
       display: 'none',
     },
@@ -104,10 +107,9 @@ export const shellStyles = stylex.create({
     marginBottom: '2px',
     marginLeft: 0,
     paddingInline: '10px',
-    fontSize: '10px',
+    fontSize: '12px',
     fontWeight: 700,
-    letterSpacing: '0.08em',
-    textTransform: 'uppercase',
+    letterSpacing: '0.02em',
     color: tokens.textMuted,
   },
   navItem: {
@@ -173,7 +175,7 @@ export const shellStyles = stylex.create({
     borderRadius: tokens.radiusPill,
     backgroundColor: tokens.statusCritSoft,
     color: tokens.statusCrit,
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 700,
     fontFamily: tokens.fontMono,
     fontVariantNumeric: 'tabular-nums',
@@ -199,7 +201,7 @@ export const shellStyles = stylex.create({
     borderColor: tokens.borderSubtle,
     backgroundColor: tokens.bgSurfaceElevated,
     color: tokens.textMuted,
-    fontSize: '10px',
+    fontSize: '12px',
     fontWeight: 600,
   },
   railBottom: {
@@ -229,7 +231,7 @@ export const shellStyles = stylex.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: '6px',
-    fontSize: '11px',
+    fontSize: '12px',
     color: tokens.textMuted,
   },
   railTrustPill: {
@@ -244,7 +246,7 @@ export const shellStyles = stylex.create({
     borderColor: tokens.borderSubtle,
     backgroundColor: tokens.bgSurfaceElevated,
     color: tokens.statusOk,
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 600,
   },
   railUserBtn: {
@@ -283,7 +285,7 @@ export const shellStyles = stylex.create({
     borderRadius: tokens.radiusPill,
     backgroundColor: tokens.accentSoft,
     color: tokens.accentPrimary,
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 700,
     fontFamily: tokens.fontMono,
     flexShrink: 0,
@@ -303,7 +305,7 @@ export const shellStyles = stylex.create({
     textOverflow: 'ellipsis',
   },
   userSub: {
-    fontSize: '11px',
+    fontSize: '12px',
     color: tokens.textMuted,
     whiteSpace: 'nowrap',
     overflow: 'hidden',
@@ -504,7 +506,7 @@ export const shellStyles = stylex.create({
     borderColor: tokens.borderSubtle,
     backgroundColor: tokens.bgSurfaceElevated,
     color: tokens.textSecondary,
-    fontSize: '11px',
+    fontSize: '12px',
     fontFamily: tokens.fontMono,
     '@media (max-width: 640px)': {
       display: 'none',
@@ -541,6 +543,9 @@ export const shellStyles = stylex.create({
     transitionProperty: 'background-color, border-color, color',
     transitionDuration: '160ms',
     transitionTimingFunction: 'ease-out',
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: '0ms',
+    },
     ':hover': {
       backgroundColor: tokens.bgSurfaceHover,
       borderColor: tokens.accentPrimary,
@@ -568,6 +573,9 @@ export const shellStyles = stylex.create({
     transitionProperty: 'background-color, border-color, color',
     transitionDuration: '160ms',
     transitionTimingFunction: 'ease-out',
+    '@media (prefers-reduced-motion: reduce)': {
+      transitionDuration: '0ms',
+    },
     ':hover': {
       backgroundColor: tokens.bgSurfaceHover,
       borderColor: tokens.accentPrimary,
@@ -587,6 +595,10 @@ export const shellStyles = stylex.create({
     animationDuration: '200ms',
     animationTimingFunction: 'ease-out',
     animationFillMode: 'both',
+    '@media (prefers-reduced-motion: reduce)': {
+      animationName: 'none',
+      animationDuration: '0ms',
+    },
   },
   userMenuHeader: {
     display: 'flex',
@@ -602,7 +614,7 @@ export const shellStyles = stylex.create({
     borderRadius: tokens.radiusPill,
     backgroundColor: tokens.accentSoft,
     color: tokens.accentPrimary,
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 700,
     fontFamily: tokens.fontMono,
     flexShrink: 0,
@@ -621,7 +633,7 @@ export const shellStyles = stylex.create({
     textOverflow: 'ellipsis',
   },
   userMenuRole: {
-    fontSize: '11px',
+    fontSize: '12px',
     color: tokens.textMuted,
     whiteSpace: 'nowrap',
     overflow: 'hidden',
@@ -710,7 +722,7 @@ export const shellStyles = stylex.create({
     gap: '4px',
   },
   wallboardHudLabel: {
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 600,
     color: tokens.textMuted,
     marginRight: '2px',
@@ -728,7 +740,7 @@ export const shellStyles = stylex.create({
     borderRadius: tokens.radiusPill,
     backgroundColor: tokens.accentSoft,
     color: tokens.accentPrimary,
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 700,
     fontFamily: tokens.fontMono,
   },

@@ -1,11 +1,12 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NavLink, useLocation, useNavigate } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
 import {
+  Banner,
+  BrandLogo,
   CommandPalette,
   Drawer,
-  HummingbirdLogo,
   Icon,
   PopoverMenu,
   type CommandItem,
@@ -15,7 +16,6 @@ import {
 import { darkTheme, lightTheme } from '@hummingbird/design-system/themes.stylex';
 import { shellStyles } from './AppShell.stylex';
 import { AppRouter } from '../router/AppRouter';
-import { BRAND_CONFIG } from '../config/brand';
 import { useI18n } from '../i18n';
 import { apiFetch } from '../api/client';
 import { InContextHelpDrawer } from '../components/InContextHelpDrawer';
@@ -39,6 +39,7 @@ import { useAppDispatch, useAppSelector } from '../store/store';
 import {
   resolveTheme,
   routeFromHash,
+  selectBrandConfig,
   setActiveTenantId,
   setCommandPaletteOpen,
   setDataMode,
@@ -47,6 +48,7 @@ import {
   setSystemTheme,
   setThemeMode,
   setTimezone,
+  setUiDensity,
   setWallboardActive,
   setWallboardIntervalSec,
   setWallboardPaused,
@@ -438,6 +440,8 @@ export function AppShell() {
     storedWallboardRoutes.length > 0 ? storedWallboardRoutes : WALLBOARD_ROUTE_OPTIONS;
   const language = useAppSelector((s) => s.uiShell.language);
   const timezone = useAppSelector((s) => s.uiShell.timezone);
+  const uiDensity = useAppSelector((s) => s.uiShell.uiDensity);
+  const brand = useAppSelector(selectBrandConfig);
 
   const { openCount } = useProblemSummary();
   const { firingCount } = useAlertSummary();
@@ -484,7 +488,7 @@ export function AppShell() {
 
   useEffect(() => {
     const pageTitle = resolvePageTitle(location.pathname, t);
-    document.title = t('title.format', { page: pageTitle, product: BRAND_CONFIG.name });
+    document.title = t('title.format', { page: pageTitle, product: brand.name });
     let iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!iconLink) {
       iconLink = document.createElement('link');
@@ -493,14 +497,18 @@ export function AppShell() {
       document.head.appendChild(iconLink);
     }
     if (!iconLink.getAttribute('href')) {
-      iconLink.href = BRAND_CONFIG.faviconDataUri;
+      iconLink.href = brand.faviconDataUri;
     }
-  }, [location.pathname, t]);
+  }, [location.pathname, t, brand.name, brand.faviconDataUri]);
 
   useEffect(() => {
     document.documentElement.style.colorScheme = resolved;
     document.documentElement.dataset.theme = resolved;
   }, [resolved]);
+
+  useEffect(() => {
+    document.documentElement.dataset.density = uiDensity;
+  }, [uiDensity]);
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') {
@@ -823,6 +831,13 @@ export function AppShell() {
         label: resolved === 'dark' ? t('header.switchToLight') : t('header.switchToDark'),
       },
       {
+        id: 'toggle-density',
+        label:
+          uiDensity === 'compact'
+            ? 'Density: Compact (switch to Comfortable)'
+            : 'Density: Comfortable (switch to Compact)',
+      },
+      {
         id: 'language',
         label: `${t('profile.languageLabel')}: ${language === 'en' ? 'English (en)' : language}`,
       },
@@ -854,7 +869,7 @@ export function AppShell() {
       });
     }
     return items;
-  }, [token, resolved, effectiveRole, language, timezone, t]);
+  }, [token, resolved, uiDensity, effectiveRole, language, timezone, t]);
 
   const commandItems: CommandItem[] = useMemo(() => {
     const canManageActions = effectiveRole === 'operator' || effectiveRole === 'admin';
@@ -1138,9 +1153,11 @@ export function AppShell() {
     <QueryClientProvider client={queryClient}>
       <div
         data-testid="app-shell"
-      data-theme={resolved}
-      {...stylex.props(resolved === 'dark' ? darkTheme : lightTheme, shellStyles.root)}
-    >
+        data-theme={resolved}
+        data-density={uiDensity}
+        style={{ '--hb-brand-accent': brand.accent } as CSSProperties}
+        {...stylex.props(resolved === 'dark' ? darkTheme : lightTheme, shellStyles.root)}
+      >
       <div className="hb-ambient-bg" aria-hidden="true">
         <div className="hb-ambient-orb hb-ambient-orb-1" />
         <div className="hb-ambient-orb hb-ambient-orb-2" />
@@ -1247,9 +1264,9 @@ export function AppShell() {
             <div {...stylex.props(shellStyles.railTop)}>
               <div {...stylex.props(shellStyles.railBrandRow)}>
                 <NavLink to="/home" {...stylex.props(shellStyles.railBrandLink)}>
-                  <HummingbirdLogo size={26} />
+                  <BrandLogo name={brand.name} logoDataUri={brand.logoDataUri} size={26} />
                   {!railCollapsed ? (
-                    <span {...stylex.props(shellStyles.railBrandText)}>{BRAND_CONFIG.name}</span>
+                    <span {...stylex.props(shellStyles.railBrandText)}>{brand.name}</span>
                   ) : null}
                 </NavLink>
               </div>
@@ -1341,8 +1358,8 @@ export function AppShell() {
 
                 <div {...stylex.props(shellStyles.brandWrap)}>
                   <NavLink to="/home" {...stylex.props(shellStyles.brandLink)}>
-                    <HummingbirdLogo size={22} />
-                    <h1 {...stylex.props(shellStyles.brandTitle)}>{BRAND_CONFIG.name}</h1>
+                    <BrandLogo name={brand.name} logoDataUri={brand.logoDataUri} size={22} />
+                    <h1 {...stylex.props(shellStyles.brandTitle)}>{brand.name}</h1>
                   </NavLink>
                 </div>
 
@@ -1440,6 +1457,8 @@ export function AppShell() {
                       dispatch(setSignInModalOpen(true));
                     } else if (item.id === 'toggle-theme') {
                       dispatch(setThemeMode(resolved === 'dark' ? 'light' : 'dark'));
+                    } else if (item.id === 'toggle-density') {
+                      dispatch(setUiDensity(uiDensity === 'compact' ? 'comfortable' : 'compact'));
                     } else if (item.id === 'language') {
                       dispatch(setLanguage('en'));
                     } else if (item.id === 'timezone') {
@@ -1463,22 +1482,21 @@ export function AppShell() {
             </header>
 
             {dataMode === 'demo' ? (
-              <div
-                data-testid="demo-data-banner"
-                role="status"
-                {...stylex.props(shellStyles.demoBanner)}
-              >
-                <span {...stylex.props(shellStyles.demoBannerText)}>
-                  <Icon name="shield" size={14} />
-                  <span>{t('onboarding.demoBanner.text')}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => dispatch(setDataMode('live'))}
-                  {...stylex.props(shellStyles.demoBannerBtn)}
+              <div data-testid="demo-data-banner">
+                <Banner
+                  tone="demo"
+                  actions={
+                    <button
+                      type="button"
+                      onClick={() => dispatch(setDataMode('live'))}
+                      {...stylex.props(shellStyles.demoBannerBtn)}
+                    >
+                      {t('onboarding.demoBanner.exitCta')}
+                    </button>
+                  }
                 >
-                  {t('onboarding.demoBanner.exitCta')}
-                </button>
+                  {t('onboarding.demoBanner.text')}
+                </Banner>
               </div>
             ) : null}
 
@@ -1495,7 +1513,7 @@ export function AppShell() {
             <Drawer
               open={true}
               onClose={() => setMobileNavOpen(false)}
-              title="Hummingbird Navigation"
+              title={`${brand.name} Navigation`}
               description="Enterprise observability sections"
               side="left"
             >

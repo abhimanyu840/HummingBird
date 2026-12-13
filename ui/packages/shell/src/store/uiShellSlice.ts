@@ -1,4 +1,5 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import { resolveBrandConfig, type ResolvedBrandConfig } from '../config/brand';
 
 export type MfeRoute =
   | 'home'
@@ -45,6 +46,7 @@ export type ThemeMode = 'system' | 'dark' | 'light';
 export type ResolvedTheme = 'dark' | 'light';
 export type DataMode = 'live' | 'demo';
 export type HostsDensity = 'comfortable' | 'compact';
+export type UiDensity = HostsDensity;
 export interface HostsSavedView {
   id: string;
   name: string;
@@ -98,6 +100,7 @@ const CHECKLIST_DISMISSED_PREFIX = 'hummingbird.checklistDismissed';
 const HOME_SECTIONS_PREFIX = 'hummingbird.homeSections';
 const WALLBOARD_ROUTES_STORAGE_KEY = 'hummingbird.wallboardRoutes';
 const HOSTS_DENSITY_PREFIX = 'hb.hostsDensity';
+const UI_DENSITY_STORAGE_KEY = 'hummingbird.uiDensity';
 const HOSTS_SAVED_VIEWS_PREFIX = 'hb.hostsSavedViews';
 const WHITE_LABEL_STORAGE_KEY = 'hummingbird.whiteLabelSettings';
 
@@ -228,6 +231,22 @@ function loadStoredHostsDensity(tenantId: string): HostsDensity {
     if (raw === 'comfortable' || raw === 'compact') {
       return raw;
     }
+  } catch {
+    // ignore storage errors
+  }
+  return 'comfortable';
+}
+
+function loadStoredUiDensity(tenantId: string): UiDensity {
+  if (typeof window === 'undefined') {
+    return 'comfortable';
+  }
+  try {
+    const raw = window.localStorage.getItem(UI_DENSITY_STORAGE_KEY);
+    if (raw === 'comfortable' || raw === 'compact') {
+      return raw;
+    }
+    return loadStoredHostsDensity(tenantId);
   } catch {
     // ignore storage errors
   }
@@ -596,6 +615,7 @@ export interface UiShellState {
   timezone: string;
   rememberDevice: boolean;
   rememberedEmail: string;
+  uiDensity: UiDensity;
   hostsDensity: HostsDensity;
   hostsSavedViews: HostsSavedView[];
   brandName: string;
@@ -634,6 +654,7 @@ const initialState: UiShellState = {
   timezone: loadStoredTimezone(),
   rememberDevice: loadStoredRememberDevice(),
   rememberedEmail: loadStoredRememberedEmail(),
+  uiDensity: loadStoredUiDensity(initialTenantId),
   hostsDensity: loadStoredHostsDensity(initialTenantId),
   hostsSavedViews: loadStoredHostsSavedViews(initialTenantId),
   brandName: initialWhiteLabel.brandName,
@@ -835,6 +856,15 @@ export const uiShellSlice = createSlice({
       state.rememberedEmail = trimmed;
       persistStorageItem(REMEMBERED_EMAIL_STORAGE_KEY, trimmed);
     },
+    setUiDensity(state, action: PayloadAction<UiDensity>) {
+      if (action.payload !== 'comfortable' && action.payload !== 'compact') {
+        return;
+      }
+      state.uiDensity = action.payload;
+      state.hostsDensity = action.payload;
+      persistStorageItem(UI_DENSITY_STORAGE_KEY, action.payload);
+      persistStorageItem(`${HOSTS_DENSITY_PREFIX}.${state.activeTenantId}`, action.payload);
+    },
     setHostsDensity(state, action: PayloadAction<HostsDensity>) {
       if (action.payload !== 'comfortable' && action.payload !== 'compact') {
         return;
@@ -980,9 +1010,18 @@ export const {
   setTimezone,
   setRememberDevice,
   setRememberedEmail,
+  setUiDensity,
   setHostsDensity,
   saveHostsView,
   deleteHostsView,
   setWhiteLabelSettings,
   setTenants,
 } = uiShellSlice.actions;
+
+export function selectBrandConfig(state: { uiShell: UiShellState }): ResolvedBrandConfig {
+  return resolveBrandConfig({
+    brandName: state.uiShell.brandName,
+    brandLogoDataUri: sanitizeBrandLogoDataUri(state.uiShell.brandLogoDataUri),
+    brandAccent: state.uiShell.brandAccent,
+  });
+}
