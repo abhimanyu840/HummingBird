@@ -331,6 +331,14 @@ export function AppRouter() {
           </Suspense>
         }
       />
+      <Route
+        path="/how-it-works"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <HelpPage initialSection="status" />
+          </Suspense>
+        }
+      />
 
       {/* Auth Route */}
       <Route

@@ -27,6 +27,7 @@ import { InContextHelpDrawer } from '../components/InContextHelpDrawer';
 import { GuidedTourOverlay } from '../components/GuidedTourOverlay';
 import { KeyboardShortcutsModal } from '../components/KeyboardShortcutsModal';
 import { IdleTimeoutModal } from './IdleTimeoutModal';
+import { PresenterOverlay } from './PresenterOverlay';
 
 const SignInModal = lazy(() =>
   import('./SignInModal').then((m) => ({ default: m.SignInModal })),
@@ -1693,6 +1694,7 @@ export function AppShell() {
 
           <InContextHelpDrawer />
           <GuidedTourOverlay />
+          <PresenterOverlay />
           <KeyboardShortcutsModal
             open={shortcutsModalOpen}
             onClose={() => setShortcutsModalOpen(false)}

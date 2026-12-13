@@ -145,4 +145,42 @@ describe('Phase 40-01 Demo Mode, Scenario Engine & Evaluation Workspace', () => 
     expect(store.getState().uiShell.evalWorkspaceActive).toBe(true);
     expect(screen.getByTestId('eval-home-landed')).toBeInTheDocument();
   });
+
+  it('mounts PresenterOverlay in AppShell only when dataMode=demo and presenterMode=true', () => {
+    const store = createAppStore();
+    store.dispatch(setDataMode('demo'));
+
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/home']}>
+          <AppShell />
+        </MemoryRouter>
+      </Provider>,
+    );
+
+    expect(screen.queryByTestId('presenter-overlay')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('demo-presenter-toggle-btn'));
+    const overlay = screen.getByTestId('presenter-overlay');
+    expect(overlay).toBeInTheDocument();
+    expect(screen.getByTestId('presenter-step-title')).toHaveTextContent(
+      '1. Baseline Fleet & Hybrid Ingestion',
+    );
+
+    fireEvent.click(screen.getByTestId('presenter-audience-security'));
+    expect(store.getState().uiShell.presenterAudience).toBe('security');
+    expect(screen.getByTestId('presenter-talking-points')).toHaveTextContent(
+      'mTLS SPIFFE SAN gateway (:9443)',
+    );
+
+    fireEvent.click(screen.getByTestId('presenter-next-btn'));
+    expect(store.getState().uiShell.scenarioStep).toBe(1);
+    expect(screen.getByTestId('presenter-step-title')).toHaveTextContent(
+      '2. Service Dependency Blast Radius',
+    );
+
+    fireEvent.click(screen.getByTestId('presenter-close-btn'));
+    expect(store.getState().uiShell.presenterMode).toBe(false);
+    expect(screen.queryByTestId('presenter-overlay')).not.toBeInTheDocument();
+  });
 });
