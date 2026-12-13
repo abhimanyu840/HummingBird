@@ -30,6 +30,7 @@ from app.routers import overview as overview_router
 from app.routers import promql as promql_router
 from app.routers import rca as rca_router
 from app.routers import resolution as resolution_router
+from app.routers import saas_completeness as saas_completeness_router
 from app.routers import service_health as service_health_router
 from app.routers import telemetry_profiles as telemetry_profiles_router
 from app.routers import topology as topology_router
@@ -46,7 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_origins=cfg.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-SAML-Assertion", "X-Kiosk-Token"],
+        allow_headers=["Authorization", "Content-Type", "X-SAML-Assertion", "X-Kiosk-Token", "X-Tenant-ID"],
     )
 
     app.include_router(metrics_router.router)
@@ -65,6 +66,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(admin_router.router)
     app.include_router(dashboards_router.router)
     app.include_router(service_health_router.router)
+    app.include_router(saas_completeness_router.router)
 
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next):
