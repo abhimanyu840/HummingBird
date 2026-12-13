@@ -7,7 +7,12 @@ import { PageHeader, TechnicalDetails } from '@hummingbird/design-system';
 import { AppShell } from '../layout/AppShell';
 import { setAuthSession } from '../store/authSlice';
 import { createAppStore } from '../store/store';
-import { uiShellSlice } from '../store/uiShellSlice';
+import {
+  selectBrandConfig,
+  setUiDensity,
+  setWhiteLabelSettings,
+  uiShellSlice,
+} from '../store/uiShellSlice';
 
 vi.mock('echarts', () => ({
   init: vi.fn(() => ({ setOption: vi.fn(), resize: vi.fn(), dispose: vi.fn() })),
@@ -360,5 +365,53 @@ describe('NavigationAndI18n — U1 Role-Based Nav, Workspace Switcher, Help & Ti
       expect(btn.getAttribute('aria-label')?.trim().length).toBeGreaterThan(0);
       expect(btn.getAttribute('title')?.trim().length).toBeGreaterThan(0);
     }
+  });
+
+  it('persists global uiDensity to localStorage and sets data-density on AppShell (U16-06)', async () => {
+    const store = createAppStore();
+    expect(store.getState().uiShell.uiDensity).toBe('comfortable');
+
+    store.dispatch(setUiDensity('compact'));
+    expect(store.getState().uiShell.uiDensity).toBe('compact');
+    expect(window.localStorage.getItem('hummingbird.uiDensity')).toBe('compact');
+
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/home']}>
+          <AppShell />
+        </MemoryRouter>
+      </Provider>,
+    );
+
+    expect(screen.getByTestId('app-shell')).toHaveAttribute('data-density', 'compact');
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
+  });
+
+  it('resolves dynamic whiteLabel brand tokens via selectBrandConfig and renders custom brandName in AppShell (U16-11)', async () => {
+    const store = createAppStore();
+    expect(selectBrandConfig(store.getState()).name).toBe('Hummingbird');
+
+    store.dispatch(
+      setWhiteLabelSettings({
+        brandName: 'Acme Observe',
+        brandAccent: '#2563EB',
+      }),
+    );
+
+    const brand = selectBrandConfig(store.getState());
+    expect(brand.name).toBe('Acme Observe');
+    expect(brand.accent).toBe('#2563EB');
+
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/home']}>
+          <AppShell />
+        </MemoryRouter>
+      </Provider>,
+    );
+
+    expect(screen.getAllByText('Acme Observe').length).toBeGreaterThanOrEqual(1);
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Home · Acme Observe'));
   });
 });

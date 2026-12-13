@@ -1,4 +1,4 @@
-import { createSlice, type PayloadAction } from '@reduxjs/toolkit';
+import { createSelector, createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import { resolveBrandConfig, type ResolvedBrandConfig } from '../config/brand';
 
 export type MfeRoute =
@@ -1018,10 +1018,16 @@ export const {
   setTenants,
 } = uiShellSlice.actions;
 
-export function selectBrandConfig(state: { uiShell: UiShellState }): ResolvedBrandConfig {
-  return resolveBrandConfig({
-    brandName: state.uiShell.brandName,
-    brandLogoDataUri: sanitizeBrandLogoDataUri(state.uiShell.brandLogoDataUri),
-    brandAccent: state.uiShell.brandAccent,
-  });
-}
+export const selectBrandConfig = createSelector(
+  [
+    (state: { uiShell: UiShellState }) => state.uiShell.brandName,
+    (state: { uiShell: UiShellState }) => state.uiShell.brandLogoDataUri,
+    (state: { uiShell: UiShellState }) => state.uiShell.brandAccent,
+  ],
+  (brandName, brandLogoDataUri, brandAccent): ResolvedBrandConfig =>
+    resolveBrandConfig({
+      brandName,
+      brandLogoDataUri: sanitizeBrandLogoDataUri(brandLogoDataUri),
+      brandAccent,
+    }),
+);
