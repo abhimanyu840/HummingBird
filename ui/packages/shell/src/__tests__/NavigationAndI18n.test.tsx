@@ -218,7 +218,7 @@ describe('NavigationAndI18n — U1 Role-Based Nav, Workspace Switcher, Help & Ti
         </MemoryRouter>
       </Provider>,
     );
-    expect(screen.queryByRole('button', { name: 'Switch workspace' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Switch workspace/i })).not.toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
     unmount();
 
@@ -230,7 +230,7 @@ describe('NavigationAndI18n — U1 Role-Based Nav, Workspace Switcher, Help & Ti
         </MemoryRouter>
       </Provider>,
     );
-    expect(screen.getByRole('button', { name: 'Switch workspace' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Switch workspace/i })[0]).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
   });
 

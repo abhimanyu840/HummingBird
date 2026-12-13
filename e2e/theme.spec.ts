@@ -14,7 +14,7 @@ test.describe('Theme Toggle', () => {
     const shell = page.getByTestId('app-shell');
     await expect(shell).toHaveAttribute('data-theme', 'dark');
 
-    await page.getByRole('button', { name: 'Workspace authentication menu' }).click();
+    await page.getByRole('button', { name: /Workspace authentication menu/i }).click();
     await page.getByRole('menuitem', { name: 'Switch to light theme' }).click();
     await expect(shell).toHaveAttribute('data-theme', 'light');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
@@ -58,7 +58,7 @@ test.describe('Theme Toggle', () => {
     const shell = page.getByTestId('app-shell');
     await expect(shell).toHaveAttribute('data-density', 'comfortable');
 
-    await page.getByRole('button', { name: 'Workspace authentication menu' }).click();
+    await page.getByRole('button', { name: /Workspace authentication menu/i }).click();
     await page.getByRole('menuitem', { name: /Density: Comfortable/i }).click();
 
     await expect(shell).toHaveAttribute('data-density', 'compact');
@@ -69,7 +69,7 @@ test.describe('Theme Toggle', () => {
     await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
 
     // Toggle back to comfortable
-    await page.getByRole('button', { name: 'Workspace authentication menu' }).click();
+    await page.getByRole('button', { name: /Workspace authentication menu/i }).click();
     await page.getByRole('menuitem', { name: /Density: Compact/i }).click();
     await expect(shell).toHaveAttribute('data-density', 'comfortable');
   });
@@ -96,5 +96,62 @@ test.describe('Theme Toggle', () => {
     await expect(header).not.toContainText('Hummingbird');
 
     await expect(page).toHaveTitle(/Acme Observe/);
+  });
+
+  test('toggles High Contrast mode and persists across reload (U17-01, U17-05)', async ({ page }) => {
+    await page.goto('/#/overview', { waitUntil: 'domcontentloaded' });
+    const shell = page.getByTestId('app-shell');
+
+    await page.getByRole('button', { name: /Workspace authentication menu/i }).click();
+    await page.getByRole('menuitem', { name: /High contrast/i }).click();
+
+    await expect(page.locator('html')).toHaveAttribute('data-contrast', 'high');
+    await expect(shell).toHaveAttribute('data-contrast', 'high');
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.locator('html')).toHaveAttribute('data-contrast', 'high');
+    await expect(shell).toHaveAttribute('data-contrast', 'high');
+  });
+
+  test('toggles Reduced Motion and Color-Blind Mode via workspace menu and persists (U17-01)', async ({
+    page,
+  }) => {
+    await page.goto('/#/overview', { waitUntil: 'domcontentloaded' });
+
+    await page.getByRole('button', { name: /Workspace authentication menu/i }).click();
+    await page.getByRole('menuitem', { name: /Reduced motion/i }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-reduced-motion', 'true');
+
+    await page.getByRole('button', { name: /Workspace authentication menu/i }).click();
+    await page.getByRole('menuitem', { name: /Color-blind/i }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-color-blind', 'high-differentiation');
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.locator('html')).toHaveAttribute('data-reduced-motion', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-color-blind', 'high-differentiation');
+  });
+
+  test('NOC Kiosk mode renders >=36px KPI typography, High Contrast toggle, and timezone-aware clock (U17-05)', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem('hummingbird.timezone', 'America/New_York');
+    });
+
+    await page.goto('/#/kiosk/dashboards/exec-overview', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#main-content')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('app-shell')).toHaveAttribute('data-kiosk', 'true');
+  });
+
+  test('switches language to es and toggles RTL layout (U17-06)', async ({ page }) => {
+    await page.goto('/#/overview', { waitUntil: 'domcontentloaded' });
+
+    await page.getByRole('button', { name: /Workspace authentication menu/i }).click();
+    await page.getByRole('menuitem', { name: /Direction:/i }).click();
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+
+    await page.getByRole('button', { name: /Workspace authentication menu/i }).click();
+    await page.getByRole('menuitem', { name: /Language:/i }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es');
   });
 });

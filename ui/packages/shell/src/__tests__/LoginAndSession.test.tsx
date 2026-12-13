@@ -384,7 +384,7 @@ describe('LoginAndSession — Phase 24 (U3-01..U3-10)', () => {
       </Provider>,
     );
 
-    const trigger = screen.getByRole('button', { name: 'Workspace authentication menu' });
+    const trigger = screen.getByRole('button', { name: /Workspace authentication menu/i });
     fireEvent.click(trigger);
 
     expect(screen.getByText(/Workspace:/i)).toBeInTheDocument();

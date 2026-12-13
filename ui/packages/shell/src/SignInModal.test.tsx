@@ -90,7 +90,7 @@ describe('SignInModal Workspace Authentication', () => {
   it('opens from AppShell user/auth button and updates Bearer token in-memory only', async () => {
     const { store } = renderShell();
 
-    const userBtn = screen.getByRole('button', { name: /Local Admin/i });
+    const userBtn = screen.getAllByRole('button', { name: /Workspace authentication menu/i })[1];
     fireEvent.click(userBtn);
 
     const dialog = await screen.findByRole(
@@ -122,7 +122,7 @@ describe('SignInModal Workspace Authentication', () => {
   it('supports OIDC SSO provider selection and continues session', async () => {
     const { store } = renderShell();
 
-    fireEvent.click(screen.getByRole('button', { name: /Local Admin/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Workspace authentication menu/i })[1]);
     await screen.findByRole('dialog', { name: 'Workspace Authentication' });
 
     fireEvent.click(screen.getByRole('tab', { name: /OIDC SSO/i }));
@@ -143,7 +143,7 @@ describe('SignInModal Workspace Authentication', () => {
   it('exchanges SAML 2.0 assertion via /api/v1/enterprise/sso/saml/exchange', async () => {
     const { store } = renderShell();
 
-    fireEvent.click(screen.getByRole('button', { name: /Local Admin/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Workspace authentication menu/i })[1]);
     await screen.findByRole('dialog', { name: 'Workspace Authentication' });
 
     fireEvent.click(screen.getByRole('tab', { name: /SAML 2\.0/i }));
@@ -168,7 +168,7 @@ describe('SignInModal Workspace Authentication', () => {
   it('omits MNC Demo tab and allows Sign Out to clear auth.token', async () => {
     const { store } = renderShell();
 
-    fireEvent.click(screen.getByRole('button', { name: /Local Admin/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Workspace authentication menu/i })[1]);
     await screen.findByRole('dialog', { name: 'Workspace Authentication' });
 
     expect(screen.queryByRole('tab', { name: /MNC Demo/i })).not.toBeInTheDocument();
@@ -185,7 +185,7 @@ describe('SignInModal Workspace Authentication', () => {
   it('LDAP tab has no "Set one up on the Login page" copy or masked •••••••• placeholder', async () => {
     renderShell();
 
-    fireEvent.click(screen.getByRole('button', { name: /Local Admin/i }));
+    fireEvent.click(screen.getAllByRole('button', { name: /Workspace authentication menu/i })[1]);
     await screen.findByRole('dialog', { name: 'Workspace Authentication' });
 
     fireEvent.click(screen.getByRole('tab', { name: /LDAP/i }));

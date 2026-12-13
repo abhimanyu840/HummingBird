@@ -1194,6 +1194,7 @@ export function AppShell() {
     <QueryClientProvider client={queryClient}>
       <div
         data-testid="app-shell"
+        data-kiosk={isKioskMode ? 'true' : 'false'}
         data-theme={resolved}
         data-density={uiDensity}
         data-contrast={highContrast ? 'high' : 'standard'}
@@ -1422,7 +1423,7 @@ export function AppShell() {
 
                 {tenants.length > 1 ? (
                   <PopoverMenu
-                    triggerAriaLabel={t('header.workspaceSwitcherLabel')}
+                    triggerAriaLabel={`${activeTenant?.name ?? activeTenantId} — ${t('header.workspaceSwitcherLabel')}`}
                     triggerLabel={
                       <span {...stylex.props(shellStyles.popoverTriggerContent)}>
                         <Icon name="tenant" size={14} />
@@ -1473,11 +1474,12 @@ export function AppShell() {
 
                 <PopoverMenu
                   align="right"
-                  triggerAriaLabel="Workspace authentication menu"
+                  triggerAriaLabel={`${userLabel}${token && role ? ` ${role}` : !token ? ' Signed out' : ''} — Workspace authentication menu`}
                   triggerLabel={
                     <span {...stylex.props(shellStyles.popoverTriggerContent)}>
                       <Icon name="user" size={14} />
                       <span>{userLabel}</span>
+                      {' '}
                       {token && role ? (
                         <span {...stylex.props(shellStyles.userMenuRole)}>{role}</span>
                       ) : !token ? (

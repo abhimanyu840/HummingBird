@@ -52,7 +52,7 @@ describe('Phase 6 Shell, Theme, Admin Menu & Logo', () => {
       </Provider>,
     );
 
-    const trigger = screen.getByRole('button', { name: 'Workspace authentication menu' });
+    const trigger = screen.getByRole('button', { name: /Workspace authentication menu/i });
     fireEvent.click(trigger);
 
     expect(screen.getByRole('menuitem', { name: 'Profile' })).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe('Phase 6 Shell, Theme, Admin Menu & Logo', () => {
       </Provider>,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Workspace authentication menu' }));
+    fireEvent.click(screen.getByRole('button', { name: /Workspace authentication menu/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Switch to light theme' }));
     expect(window.localStorage.getItem('hummingbird.themeMode')).toBe('light');
 
@@ -87,7 +87,7 @@ describe('Phase 6 Shell, Theme, Admin Menu & Logo', () => {
       expect(screen.getByTestId('app-shell')).toHaveAttribute('data-theme', 'light');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Workspace authentication menu' }));
+    fireEvent.click(screen.getByRole('button', { name: /Workspace authentication menu/i }));
     expect(screen.getByRole('menuitem', { name: 'Switch to dark theme' })).toBeInTheDocument();
   });
 

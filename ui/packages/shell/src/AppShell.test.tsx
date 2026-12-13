@@ -260,12 +260,12 @@ describe('Hummingbird MFE Console', () => {
     const shell = screen.getByTestId('app-shell');
     expect(shell).toHaveAttribute('data-theme', 'dark');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Workspace authentication menu' }));
+    fireEvent.click(screen.getByRole('button', { name: /Workspace authentication menu/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Switch to light theme' }));
     expect(shell).toHaveAttribute('data-theme', 'light');
     expect(window.localStorage.getItem('hummingbird.themeMode')).toBe('light');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Workspace authentication menu' }));
+    fireEvent.click(screen.getByRole('button', { name: /Workspace authentication menu/i }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Switch to dark theme' }));
     expect(shell).toHaveAttribute('data-theme', 'dark');
     expect(window.localStorage.getItem('hummingbird.themeMode')).toBe('dark');
@@ -414,7 +414,7 @@ describe('Hummingbird MFE Console', () => {
 
   it('switches tenant workspace via PopoverMenu and persists activeTenantId to localStorage', async () => {
     const { store } = renderShell();
-    const trigger = screen.getByRole('button', { name: 'Switch workspace' });
+    const trigger = screen.getAllByRole('button', { name: /Switch workspace/i })[1];
     const popoverId = trigger.getAttribute('popovertarget');
     expect(popoverId).toBeTruthy();
 
@@ -502,7 +502,7 @@ describe('Hummingbird MFE Console', () => {
     const { store } = renderShell('/overview');
     await screen.findByRole('heading', { name: 'Home' });
     expect(screen.getByRole('complementary', { name: 'Workspace navigation rail' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Workspace authentication menu' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Workspace authentication menu/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Wallboard' }));
 
@@ -511,7 +511,7 @@ describe('Hummingbird MFE Console', () => {
       screen.queryByRole('complementary', { name: 'Workspace navigation rail' }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Workspace authentication menu' }),
+      screen.queryByRole('button', { name: /Workspace authentication menu/i }),
     ).not.toBeInTheDocument();
     expect(screen.getByTestId('wallboard-hud')).toBeInTheDocument();
   });
@@ -578,7 +578,7 @@ describe('Hummingbird MFE Console', () => {
     expect(store.getState().uiShell.wallboardActive).toBe(false);
     expect(screen.queryByTestId('wallboard-hud')).not.toBeInTheDocument();
     expect(screen.getByRole('complementary', { name: 'Workspace navigation rail' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Workspace authentication menu' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Workspace authentication menu/i })).toBeInTheDocument();
 
     // Re-enter and exit via HUD button
     fireEvent.click(await screen.findByRole('button', { name: 'Wallboard' }));

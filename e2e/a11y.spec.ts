@@ -40,14 +40,13 @@ test.describe('Accessibility (Axe)', () => {
 
         const results = await new AxeBuilder({ page })
           .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-          .disableRules(['label-content-name-mismatch'])
           .analyze();
         const severe = results.violations.filter(
           (v) => v.impact === 'serious' || v.impact === 'critical',
         );
         expect(
           severe,
-          `Axe severe violations on ${route} (${theme}): ${JSON.stringify(severe.map((s) => s.id))}`,
+          `Axe severe violations on ${route} (${theme}): ${JSON.stringify(severe.map((s) => ({ id: s.id, targets: s.nodes.map((n) => n.target) })))}`,
         ).toEqual([]);
       });
     }
@@ -84,9 +83,43 @@ test.describe('Accessibility (Axe)', () => {
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.route('**/api/v1/**', (routeHandler) =>
-      routeHandler.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
-    );
+    await page.route('**/api/v1/**', (routeHandler) => {
+      const url = routeHandler.request().url();
+      if (url.includes('/api/v1/incidents/inc-1')) {
+        return routeHandler.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            id: 'inc-1',
+            title: 'High CPU on web-01',
+            severity: 'critical',
+            status: 'open',
+            created_at: new Date().toISOString(),
+            host_id: 'web-01',
+          }),
+        });
+      }
+      if (url.includes('/api/v1/incidents')) {
+        return routeHandler.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            incidents: [
+              {
+                id: 'inc-1',
+                title: 'High CPU on web-01',
+                severity: 'critical',
+                status: 'open',
+                created_at: new Date().toISOString(),
+                host_id: 'web-01',
+              },
+            ],
+            total: 1,
+          }),
+        });
+      }
+      return routeHandler.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
 
     await page.goto('/#/overview', { waitUntil: 'domcontentloaded' });
     await expect(page.locator('#root')).not.toBeEmpty({ timeout: 15_000 });
@@ -103,11 +136,149 @@ test.describe('Accessibility (Axe)', () => {
 
     const results = await new AxeBuilder({ page })
       .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-      .disableRules(['label-content-name-mismatch'])
       .analyze();
     const severe = results.violations.filter(
       (v) => v.impact === 'serious' || v.impact === 'critical',
     );
     expect(severe).toEqual([]);
+  });
+
+  test('skip-to-content link focuses #main-content on Tab + Enter', async ({ page }) => {
+    await page.route('**/api/v1/**', (routeHandler) => {
+      const url = routeHandler.request().url();
+      if (url.includes('/api/v1/incidents/inc-1')) {
+        return routeHandler.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            id: 'inc-1',
+            title: 'High CPU on web-01',
+            severity: 'critical',
+            status: 'open',
+            created_at: new Date().toISOString(),
+            host_id: 'web-01',
+          }),
+        });
+      }
+      if (url.includes('/api/v1/incidents')) {
+        return routeHandler.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            incidents: [
+              {
+                id: 'inc-1',
+                title: 'High CPU on web-01',
+                severity: 'critical',
+                status: 'open',
+                created_at: new Date().toISOString(),
+                host_id: 'web-01',
+              },
+            ],
+            total: 1,
+          }),
+        });
+      }
+      return routeHandler.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+    await page.goto('/#/overview', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#root')).not.toBeEmpty({ timeout: 15_000 });
+
+    await page.keyboard.press('Tab');
+    const focusedText = await page.evaluate(() => document.activeElement?.textContent?.trim() ?? '');
+    expect(focusedText).toMatch(/Skip to main content/i);
+
+    await page.keyboard.press('Enter');
+    const activeId = await page.evaluate(() => document.activeElement?.id ?? '');
+    expect(activeId).toBe('main-content');
+  });
+
+  test('keyboard-only core journeys: overview, hosts Add Server modal, incidents Ack/Resolve, alerts builder, dashboards, and slos', async ({
+    page,
+  }) => {
+    await page.route('**/api/v1/**', (routeHandler) => {
+      const url = routeHandler.request().url();
+      if (url.includes('/api/v1/incidents/inc-1')) {
+        return routeHandler.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            id: 'inc-1',
+            title: 'High CPU on web-01',
+            severity: 'critical',
+            status: 'open',
+            created_at: new Date().toISOString(),
+            host_id: 'web-01',
+          }),
+        });
+      }
+      if (url.includes('/api/v1/incidents')) {
+        return routeHandler.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            incidents: [
+              {
+                id: 'inc-1',
+                title: 'High CPU on web-01',
+                severity: 'critical',
+                status: 'open',
+                created_at: new Date().toISOString(),
+                host_id: 'web-01',
+              },
+            ],
+            total: 1,
+          }),
+        });
+      }
+      return routeHandler.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+    });
+
+    // 1. Home (/#/overview)
+    await page.goto('/#/overview', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#main-content')).toBeVisible({ timeout: 15_000 });
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+
+    // 2. Servers & Add-Server wizard (/#/hosts)
+    await page.goto('/#/hosts', { waitUntil: 'domcontentloaded' });
+    const addServerBtn = page.getByRole('button', { name: /Add Server/i }).first();
+    await expect(addServerBtn).toBeVisible({ timeout: 15_000 });
+    await addServerBtn.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible({ timeout: 5_000 });
+    await page.keyboard.press('Tab');
+    const insideDialog = await page.evaluate(() => {
+      const dlg = document.querySelector('dialog, [role="dialog"]');
+      return dlg ? dlg.contains(document.activeElement) : false;
+    });
+    expect(insideDialog).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toBeVisible();
+
+    // 3. Problems (/#/incidents) -> open detail -> Ack/Resolve reachable via keyboard
+    await page.goto('/#/incidents/inc-1', { waitUntil: 'domcontentloaded' });
+    const ackBtn = page.getByRole('button', { name: /Acknowledge|Ack/i }).first();
+    await expect(ackBtn).toBeVisible({ timeout: 15_000 });
+    await ackBtn.focus();
+    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('BUTTON');
+
+    // 4. Alert Rule Builder (/#/alerts)
+    await page.goto('/#/alerts', { waitUntil: 'domcontentloaded' });
+    const createRuleBtn = page.getByRole('button', { name: /New Rule|Create Rule|Add Rule/i }).first();
+    await expect(createRuleBtn).toBeVisible({ timeout: 15_000 });
+    await createRuleBtn.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog').or(page.getByRole('heading', { name: /Rule/i })).first()).toBeVisible({
+      timeout: 5_000,
+    });
+    await page.keyboard.press('Escape');
+
+    // 5. Dashboards (/#/dashboards) & Service Health (/#/slos)
+    await page.goto('/#/dashboards', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#main-content')).toBeVisible({ timeout: 15_000 });
+    await page.goto('/#/slos', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#main-content')).toBeVisible({ timeout: 15_000 });
   });
 });

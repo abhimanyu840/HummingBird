@@ -227,8 +227,8 @@ test.describe('Phase U0 Truth Parity (U0-13)', () => {
 
     // Navigate to Problems (#/problems)
     await nav.getByRole('link', { name: /Problems/ }).click();
-    await expect(page.getByText('Truth Incident 01: High CPU on truth-host-01')).toBeVisible();
-    await expect(page.getByText('Truth Incident 02: Stale heartbeat on truth-host-04')).toBeVisible();
+    await expect(page.getByText('Truth Incident 01: High CPU on truth-host-01').first()).toBeVisible();
+    await expect(page.getByText('Truth Incident 02: Stale heartbeat on truth-host-04').first()).toBeVisible();
 
     // Navigate to Alert Rules (#/alert-rules)
     await nav.getByRole('link', { name: /Alert Rules/ }).click();
