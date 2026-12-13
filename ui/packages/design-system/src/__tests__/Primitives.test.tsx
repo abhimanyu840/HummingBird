@@ -2,9 +2,11 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  Button,
   CommandPalette,
   Drawer,
   EmptyState,
+  ErrorPanel,
   HummingbirdLogo,
   Icon,
   KpiSparkCard,
@@ -316,5 +318,64 @@ describe('@hummingbird/design-system primitives', () => {
     const btn = screen.getByRole('button', { name: 'Quick help for Problems' });
     fireEvent.click(btn);
     expect(onInContextHelpClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('Button renders sm and md sizes cleanly', () => {
+    render(
+      <div>
+        <Button size="sm" variant="secondary">
+          Compact
+        </Button>
+        <Button size="md" variant="primary">
+          Default
+        </Button>
+      </div>,
+    );
+
+    expect(screen.getByRole('button', { name: 'Compact' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Default' })).toBeInTheDocument();
+  });
+
+  it('EmptyState renders custom illustration when provided and falls back to Icon when omitted', () => {
+    const { container, rerender } = render(
+      <EmptyState
+        icon="hosts"
+        illustration={<div data-testid="custom-illustration">Illustration</div>}
+        title="No hosts"
+        description="Connect an agent."
+      />,
+    );
+
+    expect(screen.getByTestId('custom-illustration')).toBeInTheDocument();
+    expect(container.querySelector('svg[data-icon="hosts"]')).not.toBeInTheDocument();
+
+    rerender(<EmptyState icon="hosts" title="No hosts" description="Connect an agent." />);
+    expect(screen.queryByTestId('custom-illustration')).not.toBeInTheDocument();
+    expect(container.querySelector('svg[data-icon="hosts"]')).toBeInTheDocument();
+  });
+
+  it('KpiSparkCard omits sparkline SVG when sparkline prop is undefined', () => {
+    const { container } = render(
+      <KpiSparkCard label="CPU Usage" value="42" unit="%" delta="+2%" deltaTone="ok" />,
+    );
+
+    expect(screen.getByText('CPU Usage')).toBeInTheDocument();
+    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(container.querySelector('svg')).not.toBeInTheDocument();
+  });
+
+  it('ErrorPanel renders sentence-case causeTag, product-neutral copy, and onRetry callback', () => {
+    const onRetry = vi.fn();
+    render(
+      <ErrorPanel
+        error={{ message: 'Failed to fetch', status: 503, requestId: 'req-42' }}
+        onRetry={onRetry}
+      />,
+    );
+
+    expect(screen.getByText('Server')).toBeInTheDocument();
+    expect(screen.getByText('Request ID: req-42')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
