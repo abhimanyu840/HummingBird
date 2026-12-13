@@ -147,10 +147,8 @@ const detailStyles = stylex.create({
     gap: tokens.spaceXs,
   },
   plainEnglishLabel: {
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 700,
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
     color: tokens.accentPrimary,
   },
   feedbackRow: {

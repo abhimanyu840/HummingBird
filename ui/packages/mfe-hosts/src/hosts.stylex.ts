@@ -98,11 +98,9 @@ export const hostsStyles = stylex.create({
     gap: '4px',
   },
   metaLabel: {
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 600,
     color: tokens.textMuted,
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
   },
   metaValue: {
     fontSize: '13px',

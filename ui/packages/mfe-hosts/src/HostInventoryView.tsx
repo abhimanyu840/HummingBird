@@ -20,6 +20,7 @@ import {
   StatusPill,
   type ColumnDef,
   type PopoverMenuItem,
+  type StatusKind,
 } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 import {
@@ -134,7 +135,7 @@ const localStyles = stylex.create({
     },
   },
   subText: {
-    fontSize: '11px',
+    fontSize: '12px',
     color: tokens.textMuted,
     fontFamily: tokens.fontMono,
   },
@@ -213,17 +214,26 @@ function generateDemoHosts(count = 10_000): HostSummary[] {
   return result;
 }
 
-function statusToTone(status?: HostSummary['status']): 'ok' | 'warn' | 'crit' {
-  if (status === 'offline') return 'crit';
-  if (status === 'stale') return 'warn';
-  if (status === 'online') return 'ok';
-  return 'warn';
-}
-
-function statusToIcon(status?: HostSummary['status']): 'check' | 'info' | 'close' {
-  if (status === 'offline') return 'close';
-  if (status === 'stale') return 'info';
-  return 'check';
+function hostStatusToKind(status?: string): StatusKind {
+  switch ((status ?? '').toLowerCase()) {
+    case 'online':
+    case 'healthy':
+      return 'healthy';
+    case 'stale':
+    case 'degraded':
+    case 'warning':
+      return 'warning';
+    case 'critical':
+      return 'critical';
+    case 'offline':
+    case 'not_reporting':
+      return 'not_reporting';
+    case 'muted':
+      return 'muted';
+    case 'unknown':
+    default:
+      return 'unknown';
+  }
 }
 
 function statusToLabel(
@@ -356,7 +366,9 @@ export function HostInventoryView() {
   const userRole = useAppSelector((s) => s.auth.role);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
-  const hostsDensity = useAppSelector((s) => s.uiShell.hostsDensity);
+  const uiDensity = useAppSelector((s) => s.uiShell.uiDensity);
+  const hostsDensity = useAppSelector((s) => s.uiShell.hostsDensity ?? s.uiShell.uiDensity);
+  const effectiveDensity = hostsDensity ?? uiDensity;
   const hostsSavedViews = useAppSelector((s) => s.uiShell.hostsSavedViews);
   const unifiedSavedViews = useAppSelector((s) => selectSavedViewsByScope(s, 'servers'));
 
@@ -758,8 +770,7 @@ export function HostInventoryView() {
           const status = row.original.status ?? 'offline';
           return (
             <StatusPill
-              tone={statusToTone(status)}
-              icon={statusToIcon(status)}
+              status={hostStatusToKind(status)}
               label={statusToLabel(status, t)}
               pulse={status === 'online'}
             />
@@ -1052,14 +1063,14 @@ export function HostInventoryView() {
     <div {...stylex.props(localStyles.toolbarRow)}>
       <Button
         type="button"
-        variant={hostsDensity === 'comfortable' ? 'primary' : 'secondary'}
+        variant={effectiveDensity === 'comfortable' ? 'primary' : 'secondary'}
         onClick={() => dispatch(setHostsDensity('comfortable'))}
       >
         {t('servers.density.comfortable')}
       </Button>
       <Button
         type="button"
-        variant={hostsDensity === 'compact' ? 'primary' : 'secondary'}
+        variant={effectiveDensity === 'compact' ? 'primary' : 'secondary'}
         onClick={() => dispatch(setHostsDensity('compact'))}
       >
         {t('servers.density.compact')}
@@ -1503,8 +1514,8 @@ export function HostInventoryView() {
           enabled={!loading}
           isLoading={loading}
           height={520}
-          rowHeight={hostsDensity === 'compact' ? 36 : 44}
-          density={hostsDensity}
+          rowHeight={effectiveDensity === 'compact' ? 36 : 44}
+          density={effectiveDensity}
           virtualize={true}
           initialSkeletonRows={8}
           nextPageSkeletonRows={4}
@@ -1557,8 +1568,7 @@ export function HostInventoryView() {
         {selectedHost ? (
           <div {...stylex.props(hostsStyles.drawerSection)}>
             <StatusPill
-              tone={statusToTone(selectedHost.status)}
-              icon={statusToIcon(selectedHost.status)}
+              status={hostStatusToKind(selectedHost.status)}
               label={statusToLabel(selectedHost.status, t)}
               pulse={selectedHost.status === 'online'}
             />

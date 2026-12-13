@@ -182,8 +182,6 @@ export const incidentsStyles = stylex.create({
     marginLeft: 0,
     fontSize: '13px',
     fontWeight: 700,
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
     color: tokens.textSecondary,
   },
   summaryText: {
@@ -212,7 +210,7 @@ export const incidentsStyles = stylex.create({
     borderColor: tokens.borderStrong,
     backgroundColor: tokens.bgSurfaceElevated,
     color: tokens.accentPrimary,
-    fontSize: '11px',
+    fontSize: '12px',
     fontFamily: tokens.fontMono,
     cursor: 'pointer',
   },

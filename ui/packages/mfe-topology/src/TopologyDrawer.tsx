@@ -61,10 +61,8 @@ const styles = stylex.create({
   },
   sectionTitle: {
     margin: 0,
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 700,
-    textTransform: 'uppercase',
-    letterSpacing: '0.06em',
     color: tokens.textMuted,
     fontFamily: tokens.fontSans,
   },
@@ -181,7 +179,7 @@ const styles = stylex.create({
     },
   },
   neighborRel: {
-    fontSize: '11px',
+    fontSize: '12px',
     fontFamily: tokens.fontMono,
     color: tokens.textMuted,
     flexShrink: 0,

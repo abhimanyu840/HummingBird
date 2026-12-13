@@ -133,10 +133,8 @@ const reportStyles = stylex.create({
   tableHeadCell: {
     paddingBlock: '8px',
     paddingInline: '10px',
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 700,
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
     color: tokens.textMuted,
     borderBottomWidth: '1px',
     borderBottomStyle: 'solid',
@@ -217,16 +215,18 @@ function parseRecipients(raw: string): { recipients: string[]; error: string | n
   return { recipients: unique, error: null };
 }
 
-function buildDemoPdfBytes(report: ScheduledReportRecord): Blob {
+function buildDemoPdfBytes(report: ScheduledReportRecord, brandName = 'Hummingbird'): Blob {
   // Minimal valid offline PDF artifact generated locally in demo mode (no external dependencies).
   const safeTitle = report.name.replace(/[()\\]/g, ' ');
+  const safeBrand = brandName.replace(/[()\\]/g, ' ');
+  const contentLine = `BT /F1 14 Tf 50 740 Td (${safeBrand} Offline Report: ${safeTitle} [DEMO]) Tj ET`;
   const lines = [
     '%PDF-1.4',
     '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj',
     '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj',
     '3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj',
-    `4 0 obj << /Length ${68 + safeTitle.length} >> stream`,
-    `BT /F1 14 Tf 50 740 Td (Hummingbird Offline Report: ${safeTitle} [DEMO]) Tj ET`,
+    `4 0 obj << /Length ${contentLine.length} >> stream`,
+    contentLine,
     'endstream endobj',
     '5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj',
     'xref',
@@ -284,6 +284,7 @@ export function ReportsView() {
   const token = useAppSelector((s) => s.auth.token);
   const role = useAppSelector((s) => s.auth.role);
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
+  const brandName = useAppSelector((s) => s.uiShell.brandName || 'Hummingbird');
 
   const dashboardsState = useAppSelector((s) => s.dashboards);
   const reports = dashboardsState?.reports ?? [];
@@ -526,7 +527,7 @@ export function ReportsView() {
             { demoData: true },
           );
         } else {
-          const pdfBlob = buildDemoPdfBytes(report);
+          const pdfBlob = buildDemoPdfBytes(report, brandName);
           triggerBlobDownload(pdfBlob, `${baseName}-demo.pdf`);
         }
         const demoRun: ReportRunRecord = {
@@ -572,7 +573,7 @@ export function ReportsView() {
       if (dataMode === 'demo') {
         const blob =
           run.format === 'pdf'
-            ? buildDemoPdfBytes(report)
+            ? buildDemoPdfBytes(report, brandName)
             : new Blob(['hostname,status,group\nprod-core-01,online,production\n'], {
                 type: 'text/csv;charset=utf-8',
               });
@@ -811,7 +812,7 @@ export function ReportsView() {
 
       <TechnicalDetails summary="Offline report engine & delivery guarantees">
         <p>
-          All scheduled PDF and CSV reports are rendered 100% locally inside the Hummingbird
+          All scheduled PDF and CSV reports are rendered 100% locally inside the {brandName}
           control plane using pure Python (zero headless browser, zero external CDNs or third-party
           rendering APIs). CSV outputs neutralize spreadsheet formula prefixes, and downloads are
           scoped per tenant via authenticated API requests.

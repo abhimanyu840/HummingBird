@@ -135,8 +135,6 @@ export const metricsStyles = stylex.create({
     fontSize: '12px',
     fontWeight: 600,
     color: tokens.textMuted,
-    textTransform: 'uppercase',
-    letterSpacing: '0.04em',
   },
   chipRow: {
     display: 'flex',

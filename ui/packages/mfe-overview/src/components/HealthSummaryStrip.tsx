@@ -1,5 +1,5 @@
 import * as stylex from '@stylexjs/stylex';
-import { KpiSparkCard } from '@hummingbird/design-system';
+import { KpiSparkCard, StatusPill, type StatusKind } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 
 export interface HealthSummaryStripProps {
@@ -21,6 +21,17 @@ export interface HealthSummaryStripProps {
 type FlowStatus = 'yes' | 'delayed' | 'stopped' | 'none';
 
 const styles = stylex.create({
+  wrapper: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spaceSm,
+  },
+  statusRow: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spaceSm,
+  },
   grid: {
     display: 'grid',
     gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
@@ -34,11 +45,20 @@ const styles = stylex.create({
     textDecoration: 'none',
     color: 'inherit',
     borderRadius: tokens.radiusLg,
-    transitionProperty: 'transform, box-shadow',
-    transitionDuration: '140ms',
+    transitionProperty: {
+      default: 'transform, box-shadow',
+      '@media (prefers-reduced-motion: reduce)': 'none',
+    },
+    transitionDuration: {
+      default: '140ms',
+      '@media (prefers-reduced-motion: reduce)': '0ms',
+    },
     transitionTimingFunction: 'ease-out',
     ':hover': {
-      transform: 'translateY(-1px)',
+      transform: {
+        default: 'translateY(-1px)',
+        '@media (prefers-reduced-motion: reduce)': 'none',
+      },
       boxShadow: `0 0 0 1px ${tokens.borderStrong}`,
     },
     ':focus-visible': {
@@ -148,12 +168,25 @@ export function HealthSummaryStrip({
           ? 'No reporting hosts'
           : 'Connect a host or source';
 
+  const overallStatus: StatusKind =
+    offlineHosts > 0 || openIncidents > 0
+      ? 'critical'
+      : staleHosts > 0 || dataFlowStatus === 'delayed' || firingRules > 0
+        ? 'warning'
+        : activeHosts > 0
+          ? 'healthy'
+          : 'unknown';
+
   return (
-    <div
-      data-testid="health-summary-strip"
-      data-wallboard={wallboardActive ? 'true' : undefined}
-      {...stylex.props(styles.grid, wallboardActive && styles.gridWallboard)}
-    >
+    <div {...stylex.props(styles.wrapper)}>
+      <div {...stylex.props(styles.statusRow)}>
+        <StatusPill status={overallStatus} />
+      </div>
+      <div
+        data-testid="health-summary-strip"
+        data-wallboard={wallboardActive ? 'true' : undefined}
+        {...stylex.props(styles.grid, wallboardActive && styles.gridWallboard)}
+      >
       <a
         href="#/servers"
         aria-label={`Servers & devices: ${onlineHosts} of ${activeHosts} online`}
@@ -220,6 +253,7 @@ export function HealthSummaryStrip({
           icon="metrics"
         />
       </a>
+      </div>
     </div>
   );
 }

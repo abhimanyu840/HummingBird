@@ -75,10 +75,8 @@ const targetStyles = stylex.create({
     gap: '4px',
   },
   sectionTitle: {
-    fontSize: '11px',
+    fontSize: '12px',
     fontWeight: 700,
-    textTransform: 'uppercase',
-    letterSpacing: '0.05em',
     color: tokens.textMuted,
     paddingTop: '4px',
     paddingInline: '4px',
@@ -119,7 +117,7 @@ const targetStyles = stylex.create({
     whiteSpace: 'nowrap',
   },
   hostId: {
-    fontSize: '11px',
+    fontSize: '12px',
     fontFamily: tokens.fontMono,
     color: tokens.textMuted,
     overflow: 'hidden',
