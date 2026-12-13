@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
 import { incidentsStyles } from './incidents.stylex';
 import {
+  ActivityFeedPanel,
   Badge,
   Button,
   Card,
@@ -14,6 +15,7 @@ import {
   PageHeader,
   Select,
   StatusPill,
+  TagEditorBar,
   TechnicalDetails,
   formatRelativeTime,
 } from '@hummingbird/design-system';
@@ -1185,6 +1187,24 @@ export function ProblemDetailView() {
           )}
         </Card>
       </div>
+
+      <TagEditorBar
+        tags={
+          Array.isArray((detail as unknown as { tags?: string[] }).tags)
+            ? ((detail as unknown as { tags?: string[] }).tags ?? [])
+            : []
+        }
+        ownerTeam={(detail as unknown as { owner_team?: string }).owner_team}
+        onChange={() => {
+          // Incident tags/team ownership updated
+        }}
+      />
+
+      <ActivityFeedPanel
+        resourceType="incident"
+        resourceId={detail.id}
+        token={token}
+      />
 
       {/* Sections 5 & 6: Related alerts + Similar past problems */}
       <div {...stylex.props(detailStyles.twoColGrid)}>

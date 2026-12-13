@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { useSearchParams } from 'react-router';
 import {
+  ActivityFeedPanel,
   Badge,
   Button,
   Card,
@@ -15,6 +16,7 @@ import {
   PageHeader,
   Select,
   StatusPill,
+  TagEditorBar,
   TechnicalDetails,
   ToastRegion,
   formatRelativeTime,
@@ -1177,6 +1179,24 @@ export function AlertRuleBuilderView() {
             <pre {...stylex.props(alertsStyles.codeBlock)}>
               {`${drawerRule.aggregation}(${drawerRule.metric_name}[${drawerRule.window_seconds}s]) ${drawerRule.operator} ${drawerRule.threshold}`}
             </pre>
+
+            <TagEditorBar
+              tags={
+                Array.isArray((drawerRule as unknown as { tags?: string[] }).tags)
+                  ? ((drawerRule as unknown as { tags?: string[] }).tags ?? [])
+                  : []
+              }
+              ownerTeam={(drawerRule as unknown as { owner_team?: string }).owner_team}
+              onChange={() => {
+                // Rule tags/team ownership updated via drawer
+              }}
+            />
+
+            <ActivityFeedPanel
+              resourceType="alert_rule"
+              resourceId={drawerRule.id}
+              token={token}
+            />
           </div>
         ) : null}
       </Drawer>

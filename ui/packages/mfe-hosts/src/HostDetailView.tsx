@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router';
 import * as echarts from 'echarts';
 import * as stylex from '@stylexjs/stylex';
 import {
+  ActivityFeedPanel,
   Badge,
   Button,
   Card,
@@ -14,6 +15,7 @@ import {
   Select,
   SkeletonBlock,
   StatusPill,
+  TagEditorBar,
   getBaseChartTheme,
   prefersReducedMotion,
 } from '@hummingbird/design-system';
@@ -540,6 +542,19 @@ export function HostDetailView() {
 
           {activeTab === 'overview' ? (
             <div {...stylex.props(hostsStyles.stack)}>
+              <TagEditorBar
+                tags={Object.entries(host.tags ?? {}).map(([k, v]) => `${k}=${v}`)}
+                onChange={({ tags: nextTags }) => {
+                  setEditTagsText(nextTags.join(', '));
+                }}
+              />
+
+              <ActivityFeedPanel
+                resourceType="host"
+                resourceId={host.host_id ?? hostId ?? ''}
+                token={token}
+              />
+
               <div {...stylex.props(hostsStyles.overviewGrid)}>
                 <ResourceMiniChart
                   label={t('servers.columns.cpu')}
@@ -560,6 +575,19 @@ export function HostDetailView() {
                   resolvedTheme={resolvedTheme}
                 />
               </div>
+
+              <TagEditorBar
+                tags={Object.entries(host.tags ?? {}).map(([k, v]) => `${k}=${v}`)}
+                onChange={({ tags: nextTags }) => {
+                  setEditTagsText(nextTags.join(', '));
+                }}
+              />
+
+              <ActivityFeedPanel
+                resourceType="host"
+                resourceId={host.host_id ?? hostId ?? ''}
+                token={token}
+              />
 
               <div {...stylex.props(hostsStyles.overviewGrid)}>
                 <Card>
@@ -608,6 +636,19 @@ export function HostDetailView() {
                   )}
                 </Card>
               </div>
+
+              <TagEditorBar
+                tags={Object.entries(host.tags ?? {}).map(([k, v]) => `${k}=${v}`)}
+                onChange={({ tags: nextTags }) => {
+                  setEditTagsText(nextTags.join(', '));
+                }}
+              />
+
+              <ActivityFeedPanel
+                resourceType="host"
+                resourceId={host.host_id ?? hostId ?? ''}
+                token={token}
+              />
 
               <div {...stylex.props(hostsStyles.overviewGrid)}>
                 <Card>
