@@ -2,14 +2,14 @@
 gsd_state_version: "1.0"
 milestone: v2.3
 milestone_name: Validation, Hardening & Gap Closure
-current_phase: 36
-current_phase_name: Help, Guidance and Support
+current_phase: 37
+current_phase_name: Design System and Visual Polish
 status: executing
 stopped_at: Step 1 stabilization in progress
-last_updated: "2026-12-12T22:45:11.087Z"
+last_updated: "2026-12-13T06:39:15.923Z"
 last_activity: 2026-12-13
-last_activity_desc: Phase 36 execution started
-state_head: 707a0c07dfe71e2bb0491df7e14db8cdf58f861d
+last_activity_desc: Phase 37 execution started
+state_head: b053ca23d7c730708a2f649d25532f1d9fa111c3
 progress:
   total_phases: 1
   completed_phases: 2
@@ -25,14 +25,14 @@ progress:
 See: `.planning/PROJECT.md` (updated 2026-12-05)
 
 **Core value:** Deliver accurate, deterministic-first topology correlation and root-cause analysis across hybrid agent, agentless, and CMDB/monitoring sources inside the customer's own network — starting from a sub-10 MB Rust host agent and high-throughput Go/ClickHouse ingestion pipeline.
-**Current focus:** Phase 36 (U15: Help, Guidance and Support) — COMPLETE (next: Phase 37 / U16)
+**Current focus:** Phase 37 (U16: Design System and Visual Polish) — COMPLETE (next: Phase 38 / U17)
 
 ## Current Position
 
-Phase: 36 (U15: Help, Guidance and Support) — COMPLETE (`passed` 8/8 requirements, 4/4 plans; next: Phase 37 / U16)
-Plan: 4 of 4 complete (`36-01` through `36-04` + `36-VERIFICATION.md`)
-Status: Phase 36 (U15) shipped; ready for `/gsd-plan-phase 37` (U16: Design System and Visual Polish)
-Last activity: 2026-12-13 — Completed Phase 36 (U15) Help, Guidance and Support across sanitized workspace-status API, offline Help Center, Changelog, Support, contextual deep-links, CommandPalette, keyboard shortcuts, and Playwright E2E
+Phase: 37 (U16: Design System and Visual Polish) — COMPLETE (`passed` 11/11 requirements, 5/5 plans; next: Phase 38 / U17)
+Plan: 5 of 5 complete (`37-01` through `37-05` + `37-VERIFICATION.md`)
+Status: Phase 37 (U16) shipped; ready for `/gsd-plan-phase 38` (U17: Accessibility, Internationalization, Responsive)
+Last activity: 2026-12-13 — Completed Phase 37 (U16) Design System and Visual Polish across WCAG AA tokens, primitives, chartTheme, uiDensity, brandName, LoginPage parity/F-31, and Playwright visual/a11y/theme E2E
 
 ## Performance Metrics
 

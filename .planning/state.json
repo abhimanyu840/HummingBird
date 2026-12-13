@@ -161,12 +161,12 @@
     {
       "number": "36",
       "name": "(U15): Help, Guidance and Support",
-      "status": "in_progress"
+      "status": "complete"
     },
     {
       "number": "37",
       "name": "(U16): Design System and Visual Polish",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "38",
@@ -192,7 +192,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 36 of 1 · 100% · executing"
+    "reason": "Phase 37 of 1 · 100% · executing"
   },
-  "updated_at": "2026-12-12T22:45:11.165Z"
+  "updated_at": "2026-12-13T06:39:16.015Z"
 }
