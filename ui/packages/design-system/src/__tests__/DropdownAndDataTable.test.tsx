@@ -294,13 +294,13 @@ describe('DataTable', () => {
 });
 
 describe('StatusPill', () => {
-  it('renders an Icon when icon prop is provided and preserves dot when omitted', () => {
+  it('always renders a default Icon when omitted and allows overriding via icon prop', () => {
     const { container, rerender } = render(<StatusPill tone="ok" label="Healthy" />);
-    expect(container.querySelector('svg')).toBeNull();
+    expect(container.querySelector('svg[data-icon="check"]')).not.toBeNull();
     expect(screen.getByText('Healthy')).toBeInTheDocument();
 
-    rerender(<StatusPill tone="ok" label="Healthy" icon="check" />);
-    expect(container.querySelector('svg')).not.toBeNull();
+    rerender(<StatusPill tone="ok" label="Healthy" icon="shield" />);
+    expect(container.querySelector('svg[data-icon="shield"]')).not.toBeNull();
     expect(screen.getByText('Healthy')).toBeInTheDocument();
   });
 });
