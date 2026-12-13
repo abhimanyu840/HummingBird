@@ -311,7 +311,135 @@ const styles = stylex.create({
     justifyContent: 'space-between',
     gap: tokens.spaceSm,
   },
+  archFlowGrid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+    gap: tokens.spaceMd,
+    alignItems: 'stretch',
+  },
+  archStageCard: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spaceXs,
+    padding: tokens.spaceMd,
+    borderRadius: tokens.radiusMd,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: tokens.borderSubtle,
+    backgroundColor: tokens.bgSurfaceElevated,
+    cursor: 'pointer',
+    textAlign: 'left',
+  },
+  archStageCardSelected: {
+    borderColor: tokens.accentPrimary,
+    backgroundColor: tokens.bgSurfaceHover,
+  },
+  archStageHeader: {
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: tokens.spaceXs,
+    flexWrap: 'wrap',
+  },
+  archStageStep: {
+    fontSize: '11px',
+    fontWeight: 700,
+    color: tokens.accentPrimary,
+    fontFamily: tokens.fontMono,
+    textTransform: 'uppercase',
+  },
+  archStageTitle: {
+    margin: 0,
+    fontSize: '14px',
+    fontWeight: 700,
+    color: tokens.textPrimary,
+    fontFamily: tokens.fontSans,
+  },
+  archStageDesc: {
+    margin: 0,
+    fontSize: '12px',
+    lineHeight: 1.45,
+    color: tokens.textSecondary,
+    fontFamily: tokens.fontSans,
+  },
+  archDetailBox: {
+    marginTop: tokens.spaceMd,
+    padding: tokens.spaceMd,
+    borderRadius: tokens.radiusMd,
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: tokens.borderStrong,
+    backgroundColor: tokens.bgInput,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: tokens.spaceXs,
+  },
 });
+
+interface ArchitectureStageSpec {
+  id: 'collection' | 'gateway' | 'storage' | 'rca';
+  step: string;
+  title: string;
+  summary: string;
+  detail: string;
+  componentIds: readonly string[];
+}
+
+const ARCHITECTURE_STAGES: readonly ArchitectureStageSpec[] = [
+  {
+    id: 'collection',
+    step: '1. Collection',
+    title: 'Collection',
+    summary: 'Rust Host Agent (<= 10 MB RSS) + Go Agentless Collectors (SNMP/WinRM/SSH/K8s)',
+    detail:
+      'Static Rust binary (< 10 MB RSS, #![forbid(unsafe_code)]) streams host telemetry over mTLS alongside sharded Go agentless collectors and CMDB/monitoring connectors.',
+    componentIds: ['ingestion', 'collectors', 'agent'],
+  },
+  {
+    id: 'gateway',
+    step: '2. Ingestion Gateway',
+    title: 'Ingestion Gateway',
+    summary: 'mTLS :9443, OTLP :4317/:4318, Universal JSON Mapper',
+    detail:
+      'Go ingestion gateway authenticates agents via SPIFFE SAN mTLS (:9443) or API tokens, normalizes OTLP/PromRW/JSON payloads with sandboxed CEL, and enforces tenant_id.',
+    componentIds: ['ingestion', 'gateway'],
+  },
+  {
+    id: 'storage',
+    step: '3. Storage & Stream',
+    title: 'Storage & Stream',
+    summary: 'Kafka KRaft -> ClickHouse + PostgreSQL (pgvector) + Valkey',
+    detail:
+      'Kafka KRaft buffers bursts into ClickHouse (Gorilla+ZSTD metrics & logs), PostgreSQL 19 + pgvector (topology, incidents, FORCE ROW LEVEL SECURITY), and Valkey alert state.',
+    componentIds: ['clickhouse', 'postgres', 'valkey', 'kafka'],
+  },
+  {
+    id: 'rca',
+    step: '4. Deterministic RCA & AI',
+    title: 'Deterministic RCA & Air-Gapped AI',
+    summary: 'Topology BFS/z-score RCA -> PII-masked local vLLM/Ollama',
+    detail:
+      'Deterministic 2-hop topology BFS and z-score/EWMA anomaly scoring identify root causes first; local vLLM/Ollama summarizes only PII-masked, citation-verified evidence.',
+    componentIds: ['ai', 'rca', 'postgres'],
+  },
+];
+
+function resolveStageStatus(
+  components: readonly WorkspaceStatusComponent[],
+  candidateIds: readonly string[],
+): { status: WorkspaceStatusComponent['status'] | null; matched: WorkspaceStatusComponent[] } {
+  const matched = components.filter((c) => candidateIds.includes(c.id));
+  if (matched.length === 0) {
+    return { status: null, matched: [] };
+  }
+  if (matched.some((c) => c.status === 'unavailable')) {
+    return { status: 'unavailable', matched };
+  }
+  if (matched.some((c) => c.status === 'degraded')) {
+    return { status: 'degraded', matched };
+  }
+  return { status: 'healthy', matched };
+}
 
 function sectionFromPathname(pathname: string): HelpSection | null {
   if (pathname.endsWith('/help/scope')) return 'scope';
@@ -319,7 +447,13 @@ function sectionFromPathname(pathname: string): HelpSection | null {
   if (pathname.endsWith('/help/glossary')) return 'glossary';
   if (pathname.endsWith('/help/changelog')) return 'changelog';
   if (pathname.endsWith('/help/support')) return 'support';
-  if (pathname.endsWith('/help/status') || pathname === '/status') return 'status';
+  if (
+    pathname.endsWith('/help/status') ||
+    pathname === '/status' ||
+    pathname.endsWith('/how-it-works')
+  ) {
+    return 'status';
+  }
   return null;
 }
 
@@ -424,6 +558,7 @@ export function HelpPage({ initialSection = 'glossary' }: HelpPageProps) {
   const [statusData, setStatusData] = useState<WorkspaceStatusResponse | null>(null);
   const [statusLoading, setStatusLoading] = useState(false);
   const [statusError, setStatusError] = useState<ErrorPanelErrorLike | null>(null);
+  const [selectedArchStageId, setSelectedArchStageId] = useState<ArchitectureStageSpec['id']>('collection');
 
   const focusedSectionSlug = searchParams.get('section') as HelpGuideSectionId | null;
 
@@ -1071,6 +1206,96 @@ export function HelpPage({ initialSection = 'glossary' }: HelpPageProps) {
 
       {activeSection === 'status' ? (
         <section aria-label={t('help.tabs.status')} {...stylex.props(styles.page)}>
+          <Card>
+            <div {...stylex.props(styles.statusHeader)}>
+              <div>
+                <h3 {...stylex.props(styles.sectionHeading)}>How it works</h3>
+                <p {...stylex.props(styles.termDef)}>
+                  Interactive end-to-end architecture bound to live workspace component health.
+                </p>
+              </div>
+              {dataMode === 'demo' ? (
+                <Badge tone="warn">Demo sample</Badge>
+              ) : statusData ? (
+                <StatusPill
+                  tone={statusToPillTone(statusData.overall_status)}
+                  label={`Pipeline: ${statusData.overall_status}`}
+                />
+              ) : null}
+            </div>
+
+            <div {...stylex.props(styles.archFlowGrid)} data-testid="how-it-works-diagram">
+              {ARCHITECTURE_STAGES.map((stage) => {
+                const resolved = statusData
+                  ? resolveStageStatus(statusData.components, stage.componentIds)
+                  : { status: null, matched: [] };
+                const isSelected = selectedArchStageId === stage.id;
+                return (
+                  <button
+                    key={stage.id}
+                    type="button"
+                    data-testid={`arch-stage-${stage.id}`}
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedArchStageId(stage.id)}
+                    {...stylex.props(
+                      styles.archStageCard,
+                      isSelected ? styles.archStageCardSelected : false,
+                    )}
+                  >
+                    <div {...stylex.props(styles.archStageHeader)}>
+                      <span {...stylex.props(styles.archStageStep)}>{stage.step}</span>
+                      {dataMode === 'demo' ? (
+                        <Badge tone="warn">Demo sample</Badge>
+                      ) : resolved.status ? (
+                        <StatusPill
+                          tone={statusToPillTone(resolved.status)}
+                          label={resolved.status}
+                        />
+                      ) : (
+                        <Badge tone="neutral">Live check pending</Badge>
+                      )}
+                    </div>
+                    <h4 {...stylex.props(styles.archStageTitle)}>{stage.title}</h4>
+                    <p {...stylex.props(styles.archStageDesc)}>{stage.summary}</p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {(() => {
+              const activeStage =
+                ARCHITECTURE_STAGES.find((s) => s.id === selectedArchStageId) ??
+                ARCHITECTURE_STAGES[0];
+              const resolved = statusData
+                ? resolveStageStatus(statusData.components, activeStage.componentIds)
+                : { status: null, matched: [] };
+              return (
+                <div {...stylex.props(styles.archDetailBox)} data-testid="arch-stage-detail">
+                  <div {...stylex.props(styles.archStageHeader)}>
+                    <h4 {...stylex.props(styles.archStageTitle)}>
+                      {activeStage.step}: {activeStage.title}
+                    </h4>
+                    {dataMode === 'demo' ? (
+                      <Badge tone="warn">Demo sample</Badge>
+                    ) : resolved.status ? (
+                      <StatusPill
+                        tone={statusToPillTone(resolved.status)}
+                        label={resolved.status}
+                      />
+                    ) : null}
+                  </div>
+                  <p {...stylex.props(styles.archStageDesc)}>{activeStage.detail}</p>
+                  {resolved.matched.length > 0 ? (
+                    <p {...stylex.props(styles.termNote)}>
+                      Bound probes:{' '}
+                      {resolved.matched.map((c) => `${c.name} (${c.status})`).join(' · ')}
+                    </p>
+                  ) : null}
+                </div>
+              );
+            })()}
+          </Card>
+
           <Card>
             <div {...stylex.props(styles.statusHeader)}>
               <div>

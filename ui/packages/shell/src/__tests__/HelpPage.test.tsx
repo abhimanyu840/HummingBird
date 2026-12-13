@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HelpPage } from '../layout/HelpPage';
 import { setAuthSession, signOut } from '../store/authSlice';
+import { setDataMode } from '../store/uiShellSlice';
 import { createAppStore } from '../store/store';
 
 beforeEach(() => {
@@ -314,5 +315,30 @@ describe('HelpPage', () => {
 
     expect(screen.getByText('Sign in to check live workspace component status.')).toBeInTheDocument();
     expect(screen.queryByText('Overall: healthy')).not.toBeInTheDocument();
+  });
+
+  it('renders interactive How it works diagram on /how-it-works with Demo sample badge in demo mode', () => {
+    const store = createAppStore();
+    store.dispatch(setDataMode('demo'));
+
+    render(
+      <Provider store={store}>
+        <MemoryRouter initialEntries={['/how-it-works']}>
+          <HelpPage />
+        </MemoryRouter>
+      </Provider>,
+    );
+
+    expect(screen.getByTestId('how-it-works-diagram')).toBeInTheDocument();
+    expect(screen.getByTestId('arch-stage-collection')).toBeInTheDocument();
+    expect(screen.getByTestId('arch-stage-gateway')).toBeInTheDocument();
+    expect(screen.getByTestId('arch-stage-storage')).toBeInTheDocument();
+    expect(screen.getByTestId('arch-stage-rca')).toBeInTheDocument();
+    expect(screen.getAllByText('Demo sample').length).toBeGreaterThanOrEqual(4);
+
+    fireEvent.click(screen.getByTestId('arch-stage-rca'));
+    expect(screen.getByTestId('arch-stage-detail')).toHaveTextContent(
+      '4. Deterministic RCA & AI: Deterministic RCA & Air-Gapped AI',
+    );
   });
 });
