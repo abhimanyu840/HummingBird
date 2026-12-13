@@ -130,3 +130,136 @@ test.describe('Visual Regression', () => {
     });
   }
 });
+
+const STATE_ROUTES = [
+  { name: 'overview', path: '/#/overview' },
+  { name: 'hosts', path: '/#/hosts' },
+  { name: 'incidents', path: '/#/incidents' },
+  { name: 'alerts', path: '/#/alerts' },
+  { name: 'topology', path: '/#/topology' },
+];
+
+const POPULATED_API_PAYLOAD = JSON.stringify({
+  tenant_id: 'default',
+  active_hosts: 12,
+  online_hosts: 11,
+  stale_hosts: 1,
+  offline_hosts: 0,
+  agent_hosts: 10,
+  agentless_hosts: 2,
+  metrics_per_sec: 4820,
+  open_incidents: 2,
+  firing_rules: 3,
+  alerts_total: 14,
+  noise_reduction_ratio: 0.85,
+  hosts: [
+    {
+      host_id: 'host-prod-01',
+      hostname: 'prod-web-01.internal',
+      os: 'linux',
+      status: 'online',
+      cpu_pct: 42.5,
+      mem_pct: 61.2,
+      agent_version: '2.3.0',
+      last_seen: new Date().toISOString(),
+    },
+    {
+      host_id: 'host-prod-02',
+      hostname: 'prod-db-01.internal',
+      os: 'linux',
+      status: 'stale',
+      cpu_pct: 88.1,
+      mem_pct: 79.4,
+      agent_version: '2.3.0',
+      last_seen: new Date().toISOString(),
+    },
+  ],
+  incidents: [
+    {
+      incident_id: 'inc-101',
+      title: 'High CPU saturation on prod-db-01',
+      severity: 'critical',
+      status: 'open',
+      created_at: new Date().toISOString(),
+    },
+  ],
+  rules: [
+    {
+      rule_id: 'rule-cpu-high',
+      name: 'CPU > 85%',
+      severity: 'critical',
+      state: 'firing',
+    },
+  ],
+  nodes: [
+    { id: 'n1', label: 'prod-web-01', type: 'host', status: 'online' },
+    { id: 'n2', label: 'prod-db-01', type: 'database', status: 'degraded' },
+  ],
+  edges: [{ id: 'e1', source: 'n1', target: 'n2', type: 'depends_on' }],
+  sources: [],
+  connectors: [],
+  data_sources: [],
+  services: [],
+  slos: [],
+  dashboards: [],
+  reports: [],
+  logs: [],
+  entries: [],
+  items: [],
+  tokens: [],
+  agents: [],
+  users: [],
+  audit_logs: [],
+  overall_status: 'degraded',
+  components: [],
+});
+
+test.describe('Visual Regression - State Transitions (loading, error, populated)', () => {
+  for (const route of STATE_ROUTES) {
+    test(`${route.name} renders loading state without crashing`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.route('**/api/v1/**', async (routeHandler) => {
+        await new Promise((r) => setTimeout(r, 800));
+        await routeHandler.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: EMPTY_API_PAYLOAD,
+        });
+      });
+
+      await page.goto(route.path, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('#root')).not.toBeEmpty({ timeout: 15_000 });
+      await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 15_000 });
+    });
+
+    test(`${route.name} renders error state cleanly on 500`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.route('**/api/v1/**', (routeHandler) =>
+        routeHandler.fulfill({
+          status: 500,
+          contentType: 'application/json',
+          body: JSON.stringify({ detail: 'Internal Server Error' }),
+        }),
+      );
+
+      await page.goto(route.path, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('#root')).not.toBeEmpty({ timeout: 15_000 });
+      await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 15_000 });
+    });
+
+    test(`${route.name} renders populated state with seeded data`, async ({ page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.route('**/api/v1/**', (routeHandler) =>
+        routeHandler.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: POPULATED_API_PAYLOAD,
+        }),
+      );
+
+      await page.goto(route.path, { waitUntil: 'domcontentloaded' });
+      await expect(page.locator('#root')).not.toBeEmpty({ timeout: 15_000 });
+      await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 15_000 });
+    });
+  }
+});
