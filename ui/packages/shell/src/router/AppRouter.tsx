@@ -97,7 +97,18 @@ function LegacyHostDetailRedirect() {
   return <Navigate to={target} replace />;
 }
 
+const ALLOWED_LANDING_PAGES = new Set([
+  '/home',
+  '/servers',
+  '/problems',
+  '/metrics',
+  '/dashboards',
+  '/slos',
+]);
+
 export function AppRouter() {
+  const rawLandingPage = useAppSelector((s) => s.uiShell.defaultLandingPage);
+  const landingPath = ALLOWED_LANDING_PAGES.has(rawLandingPage) ? rawLandingPage : '/home';
   return (
     <Routes>
       {/* Primary U1 Routes */}
@@ -366,7 +377,8 @@ export function AppRouter() {
         }
       />
 
-      {/* Legacy Hash Redirects */}
+      {/* Root & Legacy Hash Redirects */}
+      <Route path="/" element={<Navigate to={landingPath} replace />} />
       <Route path="/overview" element={<Navigate to="/home" replace />} />
       <Route path="/hosts" element={<Navigate to="/servers" replace />} />
       <Route path="/hosts/:hostId" element={<LegacyHostDetailRedirect />} />
@@ -377,7 +389,7 @@ export function AppRouter() {
       <Route path="/admin" element={<Navigate to="/admin/users" replace />} />
 
       {/* Fallback */}
-      <Route path="*" element={<Navigate to="/home" replace />} />
+      <Route path="*" element={<Navigate to={landingPath} replace />} />
     </Routes>
   );
 }

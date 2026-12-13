@@ -22,12 +22,13 @@ import {
 import { shellStyles } from './AppShell.stylex';
 import { AppRouter } from '../router/AppRouter';
 import { setActiveLocale, useI18n } from '../i18n';
-import { apiFetch } from '../api/client';
+import { apiFetch, setApiTenantId } from '../api/client';
 import { InContextHelpDrawer } from '../components/InContextHelpDrawer';
 import { GuidedTourOverlay } from '../components/GuidedTourOverlay';
 import { KeyboardShortcutsModal } from '../components/KeyboardShortcutsModal';
 import { IdleTimeoutModal } from './IdleTimeoutModal';
 import { PresenterOverlay } from './PresenterOverlay';
+import { UserPreferencesModal } from './UserPreferencesModal';
 
 const SignInModal = lazy(() =>
   import('./SignInModal').then((m) => ({ default: m.SignInModal })),
@@ -40,6 +41,17 @@ import {
   useProblemSummary,
 } from '../store/summarySlice';
 import { fetchSavedViews, selectPinnedNavViews } from '../store/savedViewsSlice';
+import {
+  fetchNotifications,
+  markAllNotificationsRead,
+  markNotificationRead,
+  resetNotifications,
+  selectFilteredNotifications,
+  selectNotificationsState,
+  selectUnreadNotificationCount,
+  setNotificationCategoryFilter,
+  type NotificationCategory,
+} from '../store/notificationsSlice';
 import { buildSavedViewUrl, type SavedViewScope } from '../api/savedViewsApi';
 import { useAppDispatch, useAppSelector } from '../store/store';
 import {
@@ -56,8 +68,10 @@ import {
   resetDemoWorkspace,
   setDirectionOverride,
   setLanguage,
+  setPreferencesModalOpen,
   setReducedMotion,
   setRoute,
+  setTenants,
   setSystemTheme,
   setThemeMode,
   setTimezone,
@@ -447,6 +461,10 @@ export function AppShell() {
   const systemTheme = useAppSelector((s) => s.uiShell.systemTheme);
   const railCollapsed = useAppSelector((s) => s.uiShell.railCollapsed);
   const activeTenantId = useAppSelector((s) => s.uiShell.activeTenantId);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notificationsState = useAppSelector(selectNotificationsState);
+  const filteredNotifications = useAppSelector(selectFilteredNotifications);
+  const unreadNotificationCount = useAppSelector(selectUnreadNotificationCount);
   const tenants = useAppSelector((s) => s.uiShell.tenants);
   const commandPaletteOpen = useAppSelector((s) => s.uiShell.commandPaletteOpen);
   const wallboardActive = useAppSelector((s) => s.uiShell.wallboardActive);
@@ -593,6 +611,47 @@ export function AppShell() {
       promise.abort();
     };
   }, [dispatch, activeTenantId, dataMode, token, isKioskMode]);
+
+  useEffect(() => {
+    setApiTenantId(activeTenantId);
+  }, [activeTenantId]);
+
+  useEffect(() => {
+    if (isKioskMode || (!token && dataMode !== 'demo')) {
+      return;
+    }
+    void dispatch(fetchNotifications({ token, dataMode }));
+  }, [dispatch, activeTenantId, dataMode, token, isKioskMode]);
+
+  useEffect(() => {
+    if (isKioskMode || dataMode === 'demo' || !token) {
+      return;
+    }
+    let cancelled = false;
+    void apiFetch<
+      Array<{ id?: string; name?: string; tier?: string }> | { workspaces?: Array<{ id?: string; name?: string; tier?: string }> }
+    >('/api/v1/workspaces', token)
+      .then((res) => {
+        if (cancelled) return;
+        const list = Array.isArray(res) ? res : Array.isArray(res?.workspaces) ? res.workspaces : [];
+        const normalized = list
+          .filter((w) => typeof w?.id === 'string' && w.id.trim() && typeof w?.name === 'string' && w.name.trim())
+          .map((w) => ({
+            id: w.id!.trim(),
+            name: w.name!.trim(),
+            tier: typeof w.tier === 'string' && w.tier.trim() ? w.tier.trim() : 'Enterprise',
+          }));
+        if (normalized.length > 0) {
+          dispatch(setTenants(normalized));
+        }
+      })
+      .catch(() => {
+        // Keep default tenants when /api/v1/workspaces is unavailable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dispatch, token, dataMode, isKioskMode]);
 
   useEffect(() => {
     setRecentCommands(loadRecentCommands(activeTenantId));
@@ -872,6 +931,10 @@ export function AppShell() {
       {
         id: 'profile',
         label: 'Profile',
+      },
+      {
+        id: 'preferences',
+        label: t('profile.preferences'),
       },
       {
         id: 'toggle-theme',
@@ -1455,7 +1518,12 @@ export function AppShell() {
                       </span>
                     }
                     items={tenantMenuItems}
-                    onSelect={(item) => dispatch(setActiveTenantId(item.id))}
+                    onSelect={(item) => {
+                      setApiTenantId(item.id);
+                      dispatch(setActiveTenantId(item.id));
+                      dispatch(resetNotifications());
+                      dispatch(resetSummary());
+                    }}
                   />
                 ) : null}
               </div>
@@ -1471,19 +1539,181 @@ export function AppShell() {
                   <span {...stylex.props(shellStyles.kbdBadge)}>Ctrl+K</span>
                 </button>
 
-                <PopoverMenu
-                  align="right"
-                  triggerAriaLabel={t('header.notificationsLabel')}
-                  triggerLabel={<Icon name="bell" size={16} />}
-                  items={[
-                    {
-                      id: 'empty',
-                      label: t('header.notificationsEmpty'),
-                      disabled: true,
-                    },
-                  ]}
-                  onSelect={() => {}}
-                />
+                <div style={{ position: 'relative' }}>
+                  <button
+                    type="button"
+                    aria-label={t('header.notificationsLabel')}
+                    title={t('header.notificationsLabel')}
+                    aria-expanded={notifOpen}
+                    onClick={() => setNotifOpen((prev) => !prev)}
+                    {...stylex.props(shellStyles.headerIconBtn)}
+                    style={{ position: 'relative' }}
+                  >
+                    <Icon name="bell" size={16} />
+                    {unreadNotificationCount > 0 ? (
+                      <span
+                        data-testid="notifications-unread-badge"
+                        style={{
+                          position: 'absolute',
+                          top: 2,
+                          right: 2,
+                          minWidth: 16,
+                          height: 16,
+                          borderRadius: 999,
+                          backgroundColor: '#EF4444',
+                          color: '#FFFFFF',
+                          fontSize: 10,
+                          fontWeight: 700,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          padding: '0 4px',
+                          lineHeight: 1,
+                        }}
+                      >
+                        {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
+                      </span>
+                    ) : null}
+                  </button>
+                  {notifOpen ? (
+                    <div
+                      role="dialog"
+                      aria-label={t('header.notificationsLabel')}
+                      style={{
+                        position: 'absolute',
+                        right: 0,
+                        top: 'calc(100% + 6px)',
+                        width: 340,
+                        maxHeight: 420,
+                        overflowY: 'auto',
+                        backgroundColor: 'var(--hb-surface-1, #111827)',
+                        border: '1px solid var(--hb-border, #374151)',
+                        borderRadius: 8,
+                        boxShadow: '0 10px 25px rgba(0, 0, 0, 0.35)',
+                        padding: 12,
+                        zIndex: 60,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <strong style={{ fontSize: 13 }}>{t('header.notificationsTitle')}</strong>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                          {unreadNotificationCount > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => dispatch(markAllNotificationsRead({ token, dataMode }))}
+                              style={{ fontSize: 11, background: 'none', border: 'none', color: '#14B8A6', cursor: 'pointer' }}
+                            >
+                              {t('header.notificationsMarkAllRead')}
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setNotifOpen(false);
+                              dispatch(setPreferencesModalOpen(true));
+                            }}
+                            style={{ fontSize: 11, background: 'none', border: 'none', color: 'inherit', opacity: 0.8, cursor: 'pointer' }}
+                          >
+                            {t('header.notificationsSettings')}
+                          </button>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                        {(['all', 'problem', 'assignment', 'mention', 'system'] as NotificationCategory[]).map((cat) => (
+                          <button
+                            key={cat}
+                            type="button"
+                            onClick={() => dispatch(setNotificationCategoryFilter(cat))}
+                            style={{
+                              fontSize: 11,
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              border: '1px solid var(--hb-border, #374151)',
+                              backgroundColor:
+                                notificationsState.categoryFilter === cat ? '#14B8A6' : 'transparent',
+                              color: notificationsState.categoryFilter === cat ? '#042F2E' : 'inherit',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {t(`header.notificationsCategory.${cat}`)}
+                          </button>
+                        ))}
+                      </div>
+                      {filteredNotifications.length === 0 ? (
+                        <div style={{ fontSize: 12, opacity: 0.75, padding: '12px 4px', textAlign: 'center' }}>
+                          {t('header.notificationsEmpty')}
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          {filteredNotifications.map((item) => (
+                            <div
+                              key={item.id}
+                              style={{
+                                padding: 8,
+                                borderRadius: 6,
+                                border: '1px solid var(--hb-border, #374151)',
+                                backgroundColor: item.read ? 'transparent' : 'rgba(20, 184, 166, 0.08)',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 4,
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (!item.read) {
+                                      void dispatch(markNotificationRead({ id: item.id, token, dataMode }));
+                                    }
+                                    if (item.route) {
+                                      setNotifOpen(false);
+                                      navigate(item.route);
+                                    }
+                                  }}
+                                  style={{
+                                    background: 'none',
+                                    border: 'none',
+                                    padding: 0,
+                                    textAlign: 'left',
+                                    color: 'inherit',
+                                    fontWeight: item.read ? 400 : 600,
+                                    fontSize: 12,
+                                    cursor: 'pointer',
+                                  }}
+                                >
+                                  {item.title}
+                                </button>
+                                {!item.read ? (
+                                  <button
+                                    type="button"
+                                    aria-label={t('header.notificationsMarkRead')}
+                                    onClick={() => dispatch(markNotificationRead({ id: item.id, token, dataMode }))}
+                                    style={{
+                                      fontSize: 10,
+                                      background: 'none',
+                                      border: 'none',
+                                      color: '#14B8A6',
+                                      cursor: 'pointer',
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    {t('header.notificationsMarkRead')}
+                                  </button>
+                                ) : null}
+                              </div>
+                              {item.message ? (
+                                <span style={{ fontSize: 11, opacity: 0.75 }}>{item.message}</span>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                </div>
 
                 <NavLink
                   to="/help"
@@ -1536,6 +1766,8 @@ export function AppShell() {
                   onSelect={(item) => {
                     if (item.id === 'profile') {
                       dispatch(setSignInModalOpen(true));
+                    } else if (item.id === 'preferences') {
+                      dispatch(setPreferencesModalOpen(true));
                     } else if (item.id === 'toggle-theme') {
                       dispatch(setThemeMode(resolved === 'dark' ? 'light' : 'dark'));
                     } else if (item.id === 'toggle-density') {
@@ -1699,6 +1931,7 @@ export function AppShell() {
             open={shortcutsModalOpen}
             onClose={() => setShortcutsModalOpen(false)}
           />
+          <UserPreferencesModal />
         </>
       ) : null}
       </div>

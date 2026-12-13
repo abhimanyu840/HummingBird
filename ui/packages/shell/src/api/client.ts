@@ -97,6 +97,17 @@ export function serializeApiError(err: unknown): SerializedApiError {
   };
 }
 
+let activeApiTenantId: string | null = null;
+
+export function setApiTenantId(tenantId: string | null): void {
+  const normalized = typeof tenantId === 'string' ? tenantId.trim() : '';
+  activeApiTenantId = normalized.length > 0 ? normalized : null;
+}
+
+export function getApiTenantId(): string | null {
+  return activeApiTenantId;
+}
+
 export async function apiFetch<T>(
   path: string,
   token: string,
@@ -104,6 +115,9 @@ export async function apiFetch<T>(
 ): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Authorization', `Bearer ${token}`);
+  if (activeApiTenantId && !headers.has('X-Tenant-ID')) {
+    headers.set('X-Tenant-ID', activeApiTenantId);
+  }
   if (!headers.has('Accept')) {
     headers.set('Accept', 'application/json');
   }

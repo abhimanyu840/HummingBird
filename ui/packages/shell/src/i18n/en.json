@@ -121,6 +121,17 @@
     "searchLabel": "Search",
     "notificationsLabel": "Notifications",
     "notificationsEmpty": "No new notifications",
+    "notificationsTitle": "Notifications",
+    "notificationsMarkAllRead": "Mark all read",
+    "notificationsMarkRead": "Mark read",
+    "notificationsSettings": "Notification settings",
+    "notificationsCategory": {
+      "all": "All",
+      "problem": "Problems",
+      "assignment": "Assignments",
+      "mention": "Mentions",
+      "system": "System"
+    },
     "helpLabel": "Help",
     "workspaceSwitcherLabel": "Switch workspace",
     "switchToLight": "Switch to light theme",
@@ -388,6 +399,7 @@
   },
   "profile": {
     "workspaceLabel": "Workspace",
+    "preferences": "Preferences...",
     "languageLabel": "Language",
     "timezoneLabel": "Time zone",
     "personalApiTokens": "Personal API tokens",
@@ -582,6 +594,32 @@
         "explanation": "Service Health tracks uptime and latency targets against remaining error budgets, capacity forecasts, and recent change correlations."
       }
     }
+  },
+  "preferences": {
+    "title": "User Preferences",
+    "tabs": {
+      "general": "General",
+      "appearance": "Appearance",
+      "notifications": "Notifications"
+    },
+    "defaultLandingPage": "Default Landing Page",
+    "language": "Language",
+    "timezone": "Time Zone",
+    "theme": "Theme",
+    "density": "UI Density",
+    "reducedMotion": "Reduced Motion",
+    "colorBlindMode": "Color-Blind Mode",
+    "direction": "Text Direction",
+    "highContrast": "High Contrast",
+    "rules": {
+      "problem": "Problem alerts",
+      "assignment": "Incident assignments",
+      "mention": "@Mentions",
+      "system": "System events"
+    },
+    "cancel": "Cancel",
+    "save": "Save preferences",
+    "saving": "Saving..."
   },
   "emptyStates": {
     "servers": {

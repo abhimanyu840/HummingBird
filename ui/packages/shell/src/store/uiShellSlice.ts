@@ -708,6 +708,13 @@ export interface UiShellState {
   brandAccent: string;
   defaultLandingPage: string;
   notificationDefaults: Record<string, boolean>;
+  preferencesModalOpen: boolean;
+  notificationRules: {
+    problem: boolean;
+    assignment: boolean;
+    mention: boolean;
+    system: boolean;
+  };
 }
 
 const initialThemeMode = loadStoredThemeMode();
@@ -757,6 +764,13 @@ const initialState: UiShellState = {
   brandAccent: initialWhiteLabel.brandAccent,
   defaultLandingPage: initialWhiteLabel.defaultLandingPage,
   notificationDefaults: initialWhiteLabel.notificationDefaults,
+  preferencesModalOpen: false,
+  notificationRules: {
+    problem: true,
+    assignment: true,
+    mention: true,
+    system: true,
+  },
 };
 
 export const uiShellSlice = createSlice({
@@ -1132,6 +1146,83 @@ export const uiShellSlice = createSlice({
         }));
       }
     },
+    setPreferencesModalOpen(state, action: PayloadAction<boolean>) {
+      state.preferencesModalOpen = action.payload;
+    },
+    setDefaultLandingPage(state, action: PayloadAction<string>) {
+      if (typeof action.payload === 'string' && action.payload.trim().startsWith('/')) {
+        state.defaultLandingPage = action.payload.trim();
+        persistStorageItem(
+          WHITE_LABEL_STORAGE_KEY,
+          JSON.stringify({
+            brandName: state.brandName,
+            brandLogoDataUri: state.brandLogoDataUri,
+            brandAccent: state.brandAccent,
+            defaultLandingPage: state.defaultLandingPage,
+            notificationDefaults: state.notificationDefaults,
+          }),
+        );
+      }
+    },
+    setNotificationRules(
+      state,
+      action: PayloadAction<Partial<UiShellState['notificationRules']>>,
+    ) {
+      state.notificationRules = {
+        ...state.notificationRules,
+        ...action.payload,
+      };
+    },
+    hydrateUserPreferences(
+      state,
+      action: PayloadAction<{
+        defaultLandingPage?: string;
+        themeMode?: ThemeMode;
+        uiDensity?: UiDensity;
+        timezone?: string;
+        language?: string;
+        highContrast?: boolean;
+        reducedMotion?: ReducedMotionPreference;
+        colorBlindMode?: ColorBlindMode;
+        directionOverride?: DirectionOverride;
+        notificationRules?: Partial<UiShellState['notificationRules']>;
+      }>,
+    ) {
+      const p = action.payload;
+      if (typeof p.defaultLandingPage === 'string' && p.defaultLandingPage.trim().startsWith('/')) {
+        state.defaultLandingPage = p.defaultLandingPage.trim();
+      }
+      if (p.themeMode === 'light' || p.themeMode === 'dark' || p.themeMode === 'system') {
+        state.themeMode = p.themeMode;
+      }
+      if (p.uiDensity === 'compact' || p.uiDensity === 'comfortable') {
+        state.uiDensity = p.uiDensity;
+      }
+      if (typeof p.timezone === 'string' && p.timezone.trim()) {
+        state.timezone = p.timezone.trim();
+      }
+      if (typeof p.language === 'string' && p.language.trim()) {
+        state.language = p.language.trim();
+      }
+      if (typeof p.highContrast === 'boolean') {
+        state.highContrast = p.highContrast;
+      }
+      if (p.reducedMotion === 'system' || p.reducedMotion === 'reduce' || p.reducedMotion === 'no-preference') {
+        state.reducedMotion = p.reducedMotion;
+      }
+      if (p.colorBlindMode) {
+        state.colorBlindMode = p.colorBlindMode;
+      }
+      if (p.directionOverride) {
+        state.directionOverride = p.directionOverride;
+      }
+      if (p.notificationRules && typeof p.notificationRules === 'object') {
+        state.notificationRules = {
+          ...state.notificationRules,
+          ...p.notificationRules,
+        };
+      }
+    },
   },
 });
 
@@ -1186,6 +1277,10 @@ export const {
   deleteHostsView,
   setWhiteLabelSettings,
   setTenants,
+  setPreferencesModalOpen,
+  setDefaultLandingPage,
+  setNotificationRules,
+  hydrateUserPreferences,
 } = uiShellSlice.actions;
 
 export const selectBrandConfig = createSelector(

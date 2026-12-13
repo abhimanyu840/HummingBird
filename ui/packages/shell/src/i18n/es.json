@@ -121,6 +121,17 @@
     "searchLabel": "Search",
     "notificationsLabel": "Notifications",
     "notificationsEmpty": "No new notifications",
+    "notificationsTitle": "Notificaciones",
+    "notificationsMarkAllRead": "Marcar todo leído",
+    "notificationsMarkRead": "Marcar leído",
+    "notificationsSettings": "Configuración de notificaciones",
+    "notificationsCategory": {
+      "all": "Todas",
+      "problem": "Problemas",
+      "assignment": "Asignaciones",
+      "mention": "Menciones",
+      "system": "Sistema"
+    },
     "helpLabel": "Ayuda",
     "workspaceSwitcherLabel": "Switch workspace",
     "switchToLight": "Switch to light theme",
@@ -388,6 +399,7 @@
   },
   "profile": {
     "workspaceLabel": "Espacio de trabajo",
+    "preferences": "Preferencias...",
     "languageLabel": "Language",
     "timezoneLabel": "Time zone",
     "personalApiTokens": "Tokens personales de API",
@@ -582,6 +594,32 @@
         "explanation": "Service Health tracks uptime and latency targets against remaining error budgets, capacity forecasts, and recent change correlations."
       }
     }
+  },
+  "preferences": {
+    "title": "Preferencias de usuario",
+    "tabs": {
+      "general": "General",
+      "appearance": "Apariencia",
+      "notifications": "Notificaciones"
+    },
+    "defaultLandingPage": "Página de inicio predeterminada",
+    "language": "Idioma",
+    "timezone": "Zona horaria",
+    "theme": "Tema",
+    "density": "Densidad de interfaz",
+    "reducedMotion": "Movimiento reducido",
+    "colorBlindMode": "Modo para daltonismo",
+    "direction": "Dirección del texto",
+    "highContrast": "Alto contraste",
+    "rules": {
+      "problem": "Alertas de problemas",
+      "assignment": "Asignaciones de incidentes",
+      "mention": "Menciones",
+      "system": "Eventos del sistema"
+    },
+    "cancel": "Cancelar",
+    "save": "Guardar preferencias",
+    "saving": "Guardando..."
   },
   "emptyStates": {
     "servers": {
