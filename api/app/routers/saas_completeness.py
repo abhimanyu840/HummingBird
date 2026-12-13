@@ -448,20 +448,23 @@ async def emit_notification(
     resource_type: str = "",
     resource_id: str = "",
     link_path: str = "",
-) -> dict[str, Any]:
-    """Helper invoked by incidents/alerts routers to emit an in-app notification."""
+) -> dict[str, Any] | None:
+    """Best-effort helper invoked by incidents/alerts routers to emit an in-app notification."""
     settings = getattr(request.app.state, "settings", None) or get_settings()
     store = get_saas_store(request, settings)
-    return await store.create_notification(
-        tenant_id=tenant_id,
-        user_id=user_id,
-        category=category,
-        title=title,
-        body=body,
-        resource_type=resource_type,
-        resource_id=resource_id,
-        link_path=link_path,
-    )
+    try:
+        return await store.create_notification(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            category=category,
+            title=title,
+            body=body,
+            resource_type=resource_type,
+            resource_id=resource_id,
+            link_path=link_path,
+        )
+    except Exception:  # noqa: BLE001
+        return None
 
 
 # ---------------------------------------------------------------------------
