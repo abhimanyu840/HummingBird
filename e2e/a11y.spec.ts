@@ -12,7 +12,12 @@ const ROUTES = [
   '/#/metrics',
   '/#/logs',
   '/#/connections',
+  '/#/dashboards',
+  '/#/reports',
+  '/#/slos',
   '/#/admin',
+  '/#/help',
+  '/#/status',
 ];
 
 test.describe('Accessibility (Axe)', () => {
@@ -73,5 +78,36 @@ test.describe('Accessibility (Axe)', () => {
     expect(visitedLabels.some((l) => /Continue with company SSO/i.test(l))).toBe(true);
     expect(visitedLabels.some((l) => /you@company\.com|INPUT/i.test(l))).toBe(true);
     expect(visitedLabels.some((l) => /Advanced/i.test(l))).toBe(true);
+  });
+
+  test('respects prefers-reduced-motion: reduce with zero severe axe violations and disabled animations', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.route('**/api/v1/**', (routeHandler) =>
+      routeHandler.fulfill({ status: 200, contentType: 'application/json', body: '{}' }),
+    );
+
+    await page.goto('/#/overview', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('#root')).not.toBeEmpty({ timeout: 15_000 });
+
+    const matchesReduced = await page.evaluate(
+      () => window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    );
+    expect(matchesReduced).toBe(true);
+
+    const railTransition = await page
+      .getByRole('complementary', { name: 'Workspace navigation rail' })
+      .evaluate((el) => getComputedStyle(el).transitionDuration);
+    expect(parseFloat(railTransition)).toBeLessThanOrEqual(0.001);
+
+    const results = await new AxeBuilder({ page })
+      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+      .disableRules(['label-content-name-mismatch'])
+      .analyze();
+    const severe = results.violations.filter(
+      (v) => v.impact === 'serious' || v.impact === 'critical',
+    );
+    expect(severe).toEqual([]);
   });
 });
