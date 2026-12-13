@@ -49,6 +49,10 @@ import {
   setColorBlindMode,
   setCommandPaletteOpen,
   setDataMode,
+  setPresenterMode,
+  setScenarioPlaying,
+  stepScenario,
+  resetDemoWorkspace,
   setDirectionOverride,
   setLanguage,
   setReducedMotion,
@@ -435,6 +439,9 @@ export function AppShell() {
   const reauthRequired = useAppSelector((s) => s.auth.reauthRequired);
 
   const dataMode = useAppSelector((s) => s.uiShell.dataMode);
+  const scenarioPlaying = useAppSelector((s) => s.uiShell.scenarioPlaying);
+  const scenarioStep = useAppSelector((s) => s.uiShell.scenarioStep);
+  const presenterMode = useAppSelector((s) => s.uiShell.presenterMode);
   const themeMode = useAppSelector((s) => s.uiShell.themeMode);
   const systemTheme = useAppSelector((s) => s.uiShell.systemTheme);
   const railCollapsed = useAppSelector((s) => s.uiShell.railCollapsed);
@@ -466,6 +473,20 @@ export function AppShell() {
       document.documentElement.dataset.colorBlind = colorBlindMode;
     }
   }, [language, resolvedDir, highContrast, reducedMotion, colorBlindMode]);
+  useEffect(() => {
+    if (dataMode !== 'demo' || !scenarioPlaying) {
+      return;
+    }
+    if (scenarioStep >= 5) {
+      dispatch(setScenarioPlaying(false));
+      return;
+    }
+    const timer = window.setInterval(() => {
+      dispatch(stepScenario(undefined));
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [dataMode, scenarioPlaying, scenarioStep, dispatch]);
+
   const brand = useAppSelector(selectBrandConfig);
 
   const { openCount } = useProblemSummary();
@@ -1565,13 +1586,55 @@ export function AppShell() {
                 <Banner
                   tone="demo"
                   actions={
-                    <button
-                      type="button"
-                      onClick={() => dispatch(setDataMode('live'))}
-                      {...stylex.props(shellStyles.demoBannerBtn)}
-                    >
-                      {t('onboarding.demoBanner.exitCta')}
-                    </button>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <span data-testid="demo-scenario-step-label">
+                        {t('onboarding.demoBanner.stepLabel', { step: scenarioStep + 1 })}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="demo-scenario-play-toggle"
+                        onClick={() => dispatch(setScenarioPlaying(!scenarioPlaying))}
+                        {...stylex.props(shellStyles.demoBannerBtn)}
+                      >
+                        {scenarioPlaying
+                          ? t('onboarding.demoBanner.pause')
+                          : t('onboarding.demoBanner.play')}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="demo-scenario-step-btn"
+                        disabled={scenarioStep >= 5}
+                        onClick={() => dispatch(stepScenario(undefined))}
+                        {...stylex.props(shellStyles.demoBannerBtn)}
+                      >
+                        {t('onboarding.demoBanner.step')}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="demo-scenario-reset-btn"
+                        onClick={() => dispatch(resetDemoWorkspace())}
+                        {...stylex.props(shellStyles.demoBannerBtn)}
+                      >
+                        {t('onboarding.demoBanner.reset')}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="demo-presenter-toggle-btn"
+                        aria-pressed={presenterMode}
+                        onClick={() => dispatch(setPresenterMode(!presenterMode))}
+                        {...stylex.props(shellStyles.demoBannerBtn)}
+                      >
+                        {t('onboarding.demoBanner.presenter')}
+                      </button>
+                      <button
+                        type="button"
+                        data-testid="demo-exit-btn"
+                        onClick={() => dispatch(setDataMode('live'))}
+                        {...stylex.props(shellStyles.demoBannerBtn)}
+                      >
+                        {t('onboarding.demoBanner.exitCta')}
+                      </button>
+                    </div>
                   }
                 >
                   {t('onboarding.demoBanner.text')}

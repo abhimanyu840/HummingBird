@@ -472,8 +472,15 @@
       "viewerHeading": "Workspace health summary"
     },
     "demoBanner": {
-      "text": "DEMO DATA — Sample workspace, not your live environment",
-      "exitCta": "Switch to Live mode"
+      "text": "DATOS DE DEMO, no es su entorno de producción",
+      "exitCta": "Salir de Demo",
+      "play": "Reproducir",
+      "pause": "Pausar",
+      "step": "Paso",
+      "reset": "Reiniciar",
+      "presenter": "Presentador",
+      "stepLabel": "Paso {{step}}/6",
+      "evalWorkspaceCta": "Probar con datos de muestra"
     }
   },
   "tour": {
