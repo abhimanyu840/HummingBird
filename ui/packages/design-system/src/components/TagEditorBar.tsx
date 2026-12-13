@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { Badge, Button, Input, Select } from '../primitives/Controls';
-import { Icon } from '../primitives/Icon';
 
 export interface TagTeamOption {
   id: string;
@@ -116,7 +115,7 @@ export const TagEditorBar: React.FC<TagEditorBarProps> = ({
       <div {...stylex.props(styles.chips)}>
         {tags.map((tag) => (
           <span key={tag} {...stylex.props(styles.chip)}>
-            <Badge tone="info">
+            <Badge tone="neutral">
               {onFilterTagClick ? (
                 <button
                   type="button"
@@ -162,7 +161,7 @@ export const TagEditorBar: React.FC<TagEditorBarProps> = ({
             }}
           />
           <Button type="button" variant="secondary" onClick={handleAdd}>
-            <Icon name="plus" size={14} /> Add Tag
+            + Add Tag
           </Button>
           {teams.length > 0 ? (
             <Select

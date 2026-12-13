@@ -283,6 +283,9 @@ export function LogExplorerView() {
   const [fallbackHosts, setFallbackHosts] = useState<string[]>([]);
   const [autoScrollPaused, setAutoScrollPaused] = useState(false);
   const [saveFormOpen, setSaveFormOpen] = useState(false);
+  const [saveVisibility, setSaveVisibility] = useState<'private' | 'team' | 'workspace'>('private');
+  const [saveSharedTeamIds, setSaveSharedTeamIds] = useState<string[]>([]);
+  const [savePermissionLevel, setSavePermissionLevel] = useState<'view' | 'edit'>('view');
   const [saveSearchName, setSaveSearchName] = useState('');
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
@@ -557,6 +560,9 @@ export function LogExplorerView() {
       createSavedView({
         scope: 'logs',
         name: trimmed,
+        visibility: saveVisibility,
+        shared_team_ids: saveVisibility === 'team' ? saveSharedTeamIds : undefined,
+        permission_level: saveVisibility === 'team' ? savePermissionLevel : undefined,
         filters: {
           host: hostFilter,
           severity: severities,
@@ -1029,6 +1035,44 @@ export function LogExplorerView() {
                   onChange={(e) => setSaveSearchName(e.target.value)}
                   placeholder={t('logs.savedSearchNamePrompt')}
                 />
+                <Select
+                  aria-label="View visibility"
+                  value={saveVisibility}
+                  onChange={(e) =>
+                    setSaveVisibility(e.target.value as 'private' | 'team' | 'workspace')
+                  }
+                >
+                  <option value="private">Private</option>
+                  <option value="team">Team</option>
+                  <option value="workspace">Workspace</option>
+                </Select>
+                {saveVisibility === 'team' ? (
+                  <>
+                    <Select
+                      aria-label="Team permission level"
+                      value={savePermissionLevel}
+                      onChange={(e) =>
+                        setSavePermissionLevel(e.target.value as 'view' | 'edit')
+                      }
+                    >
+                      <option value="view">View</option>
+                      <option value="edit">Edit</option>
+                    </Select>
+                    <Input
+                      aria-label="Shared team IDs"
+                      placeholder="team-sre, team-platform"
+                      value={saveSharedTeamIds.join(', ')}
+                      onChange={(e) =>
+                        setSaveSharedTeamIds(
+                          e.target.value
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        )
+                      }
+                    />
+                  </>
+                ) : null}
                 <Button type="submit" variant="primary">
                   Save
                 </Button>

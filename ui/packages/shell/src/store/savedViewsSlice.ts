@@ -102,7 +102,12 @@ export const createSavedView = createAsyncThunk<
       filters: input.filters ?? {},
       pinned_nav: Boolean(input.pinned_nav),
       pinned_home: Boolean(input.pinned_home),
-      visibility: input.visibility === 'workspace' ? 'workspace' : 'private',
+      visibility:
+        input.visibility === 'workspace' || input.visibility === 'team'
+          ? input.visibility
+          : 'private',
+      shared_team_ids: input.shared_team_ids ?? [],
+      permission_level: input.permission_level ?? 'view',
       owner_id: null,
       created_at: nowIso,
       updated_at: nowIso,

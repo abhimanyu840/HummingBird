@@ -1,7 +1,8 @@
 import { apiFetch } from './client';
 
 export type SavedViewScope = 'servers' | 'logs' | 'problems' | 'metrics';
-export type SavedViewVisibility = 'private' | 'workspace';
+export type SavedViewVisibility = 'private' | 'team' | 'workspace';
+export type SavedViewPermissionLevel = 'view' | 'edit';
 
 export interface SavedViewItem {
   id: string;
@@ -11,6 +12,8 @@ export interface SavedViewItem {
   pinned_nav: boolean;
   pinned_home: boolean;
   visibility: SavedViewVisibility;
+  shared_team_ids?: string[];
+  permission_level?: SavedViewPermissionLevel;
   owner_id?: string | null;
   created_at?: string;
   updated_at?: string;
@@ -23,6 +26,8 @@ export interface CreateSavedViewInput {
   pinned_nav?: boolean;
   pinned_home?: boolean;
   visibility?: SavedViewVisibility;
+  shared_team_ids?: string[];
+  permission_level?: SavedViewPermissionLevel;
 }
 
 export interface PatchSavedViewInput {
@@ -31,6 +36,8 @@ export interface PatchSavedViewInput {
   pinned_nav?: boolean;
   pinned_home?: boolean;
   visibility?: SavedViewVisibility;
+  shared_team_ids?: string[];
+  permission_level?: SavedViewPermissionLevel;
 }
 
 export interface ListSavedViewsOptions {

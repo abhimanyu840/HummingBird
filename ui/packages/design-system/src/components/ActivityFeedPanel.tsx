@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import * as stylex from '@stylexjs/stylex';
 import { Badge, Button, Card, EmptyState } from '../primitives/Controls';
-import { FreshnessBadge } from '../primitives/FreshnessBadge';
+import { formatRelativeTime } from '../primitives/FreshnessBadge';
 import { SkeletonBlock } from '../primitives/Skeleton';
 
 export type ActivityResourceType =
@@ -102,12 +102,12 @@ const styles = stylex.create({
   },
 });
 
-function actionTone(action: string): 'info' | 'good' | 'warn' | 'bad' {
+function actionTone(action: string): 'neutral' | 'ok' | 'warn' | 'crit' {
   const lower = action.toLowerCase();
-  if (lower.includes('delete') || lower.includes('remove')) return 'bad';
-  if (lower.includes('create') || lower.includes('resolve')) return 'good';
+  if (lower.includes('delete') || lower.includes('remove')) return 'crit';
+  if (lower.includes('create') || lower.includes('resolve')) return 'ok';
   if (lower.includes('update') || lower.includes('ack')) return 'warn';
-  return 'info';
+  return 'neutral';
 }
 
 export const ActivityFeedPanel: React.FC<ActivityFeedPanelProps> = ({
@@ -181,12 +181,12 @@ export const ActivityFeedPanel: React.FC<ActivityFeedPanelProps> = ({
       <div {...stylex.props(styles.root)} data-testid="activity-feed-panel">
         <div {...stylex.props(styles.header)}>
           <h3 {...stylex.props(styles.title)}>{title}</h3>
-          <Badge tone="info">{entries.length} events</Badge>
+          <Badge tone="neutral">{entries.length} events</Badge>
         </div>
 
         {loading ? (
           <div aria-label="Loading activity">
-            <SkeletonBlock height="2.75rem" />
+            <SkeletonBlock height="h36" />
           </div>
         ) : entries.length === 0 ? (
           <EmptyState
@@ -206,14 +206,14 @@ export const ActivityFeedPanel: React.FC<ActivityFeedPanelProps> = ({
                       <span {...stylex.props(styles.actor)}>{entry.actor}</span>
                       <Badge tone={actionTone(entry.action)}>{entry.action}</Badge>
                     </div>
-                    <FreshnessBadge timestamp={entry.created_at} />
+                    <span>{formatRelativeTime(entry.created_at)}</span>
                   </div>
                   <p {...stylex.props(styles.summary)}>{entry.summary}</p>
                   {hasMetadata ? (
                     <div>
                       <Button
                         type="button"
-                        variant="ghost"
+                        variant="secondary"
                         onClick={() => toggleExpanded(entry.id)}
                       >
                         {isExpanded ? 'Hide diff' : 'Show diff'}

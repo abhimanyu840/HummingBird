@@ -1202,7 +1202,7 @@ export function ProblemDetailView() {
 
       <ActivityFeedPanel
         resourceType="incident"
-        resourceId={detail.id}
+        resourceId={detail.incident.id}
         token={token}
       />
 
