@@ -340,7 +340,7 @@ describe('ServiceHealthSlosView (U14)', () => {
     expect(screen.getByText('prod-pay-01')).toBeInTheDocument();
     expect(screen.getByText('Not enough historical data')).toBeInTheDocument();
     expect(screen.getByText('prod-new-02')).toBeInTheDocument();
-    expect(mockSetOption).toHaveBeenCalled();
+    await waitFor(() => expect(mockSetOption).toHaveBeenCalled());
 
     expect(container.textContent).not.toMatch(/headroom/i);
     expect(container.textContent).not.toMatch(/99\.9%|99\.95%|99\.99%/);
