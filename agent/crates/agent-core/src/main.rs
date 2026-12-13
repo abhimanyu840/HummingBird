@@ -275,6 +275,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None
     };
 
+    println!(
+        "hummingbird agent-core starting: host_id={} tenant_id={} gateway={} interval={}s buffer={} outputs={}",
+        config.host_id,
+        config.tenant_id,
+        config.gateway_addr,
+        config.interval_secs,
+        config.buffer_path.display(),
+        config.outputs.enabled.join(",")
+    );
+
     run_agent_loop(
         &config,
         &mut metrics,
@@ -307,6 +317,7 @@ async fn run_agent_loop<M: MetricsSource>(
     loop {
         tokio::select! {
             _ = tokio::signal::ctrl_c() => {
+                println!("hummingbird agent-core shutting down");
                 break;
             }
             _ = interval.tick() => {
@@ -319,7 +330,9 @@ async fn run_agent_loop<M: MetricsSource>(
                         let _ = run_log_tail_once_for(config, t, buffer, &dest_refs);
                     }
                 }
-                let _ = run_once_multi(config, metrics, buffer, sinks).await;
+                if let Err(err) = run_once_multi(config, metrics, buffer, sinks).await {
+                    println!("hummingbird agent-core tick error: {err:?}");
+                }
                 tick_count = tick_count.wrapping_add(1);
                 if !mem_over_cap && tick_count % 6 == 1 && config.interval_secs < 60 {
                     poller.poll(&config.tenant_id, &config.host_id).await;

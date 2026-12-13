@@ -75,12 +75,15 @@ export function AddServerWizard({ open, onClose, onEnrolled }: AddServerWizardPr
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [osChoice, setOsChoice] = useState<WizardOsChoice>('linux_amd64');
+  const [alreadyInstalled, setAlreadyInstalled] = useState(false);
   // Ephemeral plaintext enrollment token — component-local useState ONLY (never localStorage or Redux)
   const [createdToken, setCreatedToken] = useState<EnrollmentTokenCreated | null>(null);
   const [generating, setGenerating] = useState(false);
+  const [checkingExisting, setCheckingExisting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [initialHostIds, setInitialHostIds] = useState<string[] | null>(null);
+  const [existingHostIds, setExistingHostIds] = useState<string[]>([]);
   const [arrivedHostId, setArrivedHostId] = useState<string | null>(null);
   const [pollTimedOut, setPollTimedOut] = useState(false);
 
@@ -90,11 +93,14 @@ export function AddServerWizard({ open, onClose, onEnrolled }: AddServerWizardPr
     tokenAbortRef.current?.abort();
     setStep(1);
     setOsChoice('linux_amd64');
+    setAlreadyInstalled(false);
     setCreatedToken(null);
     setGenerating(false);
+    setCheckingExisting(false);
     setError(null);
     setCopied(false);
     setInitialHostIds(null);
+    setExistingHostIds([]);
     setArrivedHostId(null);
     setPollTimedOut(false);
   }, []);
@@ -161,7 +167,9 @@ export function AddServerWizard({ open, onClose, onEnrolled }: AddServerWizardPr
       }
 
       setCreatedToken(tokRes);
+      setAlreadyInstalled(false);
       setInitialHostIds(existingHosts.map((h) => h.host_id));
+      setExistingHostIds(existingHosts.map((h) => h.host_id));
       setStep(2);
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -171,6 +179,42 @@ export function AddServerWizard({ open, onClose, onEnrolled }: AddServerWizardPr
     } finally {
       if (!controller.signal.aborted) {
         setGenerating(false);
+      }
+    }
+  };
+
+  const handleAlreadyInstalled = async () => {
+    setError(null);
+    setCopied(false);
+    setCreatedToken(null);
+    setArrivedHostId(null);
+    setPollTimedOut(false);
+    setCheckingExisting(true);
+    tokenAbortRef.current?.abort();
+    const controller = new AbortController();
+    tokenAbortRef.current = controller;
+
+    try {
+      if (dataMode === 'demo') {
+        setAlreadyInstalled(true);
+        setInitialHostIds(['demo-host-1']);
+        setExistingHostIds(['demo-host-1']);
+        setStep(3);
+        return;
+      }
+
+      const existingHosts = await fetchHostsCountOrList(token, controller.signal).catch(() => []);
+      if (controller.signal.aborted) {
+        return;
+      }
+      const ids = existingHosts.map((h) => h.host_id);
+      setAlreadyInstalled(true);
+      setInitialHostIds(ids);
+      setExistingHostIds(ids);
+      setStep(3);
+    } finally {
+      if (!controller.signal.aborted) {
+        setCheckingExisting(false);
       }
     }
   };
@@ -264,8 +308,16 @@ export function AddServerWizard({ open, onClose, onEnrolled }: AddServerWizardPr
               </Button>
               <Button
                 type="button"
+                variant="secondary"
+                disabled={generating || checkingExisting}
+                onClick={() => void handleAlreadyInstalled()}
+              >
+                {checkingExisting ? 'Checking...' : 'I already installed the agent'}
+              </Button>
+              <Button
+                type="button"
                 variant="primary"
-                disabled={generating}
+                disabled={generating || checkingExisting}
                 onClick={() => void handleGenerateCommand()}
               >
                 {generating ? 'Generating...' : 'Generate install command'}
@@ -282,10 +334,14 @@ export function AddServerWizard({ open, onClose, onEnrolled }: AddServerWizardPr
             </>
           ) : (
             <>
-              <Button type="button" variant="secondary" onClick={() => setStep(2)}>
-                Back to command
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => setStep(alreadyInstalled ? 1 : 2)}
+              >
+                {alreadyInstalled ? 'Back' : 'Back to command'}
               </Button>
-              {arrivedHostId ? (
+              {arrivedHostId || (alreadyInstalled && existingHostIds.length > 0) ? (
                 <Button type="button" variant="primary" onClick={handleViewServers}>
                   View Servers &amp; Devices
                 </Button>
@@ -302,7 +358,9 @@ export function AddServerWizard({ open, onClose, onEnrolled }: AddServerWizardPr
       <div {...stylex.props(connectionsStyles.formStack)}>
         <div {...stylex.props(connectionsStyles.actions)}>
           <Badge tone={step === 1 ? 'ok' : 'neutral'}>1. Choose OS</Badge>
-          <Badge tone={step === 2 ? 'ok' : 'neutral'}>2. Run command</Badge>
+          <Badge tone={step === 2 ? 'ok' : 'neutral'}>
+            {alreadyInstalled ? '2. Already installed' : '2. Run command'}
+          </Badge>
           <Badge tone={step === 3 ? (arrivedHostId ? 'ok' : 'warn') : 'neutral'}>
             3. Verify check-in
           </Badge>
@@ -380,9 +438,26 @@ export function AddServerWizard({ open, onClose, onEnrolled }: AddServerWizardPr
                   <StatusPill tone="warn" label="Waiting for first data..." />
                 </div>
                 <p {...stylex.props(connectionsStyles.bodyText)}>
-                  Listening for your new {selectedConfig.label} server to connect over mTLS (:9443).
-                  This usually takes 10–30 seconds after running the install command.
+                  {alreadyInstalled
+                    ? `Listening for your already-installed ${selectedConfig.label} agent to check in over mTLS (:9443).`
+                    : `Listening for your new ${selectedConfig.label} server to connect over mTLS (:9443). This usually takes 10–30 seconds after running the install command.`}
                 </p>
+                {alreadyInstalled && existingHostIds.length > 0 ? (
+                  <div {...stylex.props(connectionsStyles.cardRow)}>
+                    <div>
+                      <StatusPill tone="ok" label={`${existingHostIds.length} already connected`} />
+                      <p {...stylex.props(connectionsStyles.itemTitle)}>
+                        Currently reporting servers
+                      </p>
+                      <p {...stylex.props(connectionsStyles.bodyText)}>
+                        {existingHostIds.slice(0, 5).join(', ')}
+                        {existingHostIds.length > 5
+                          ? ` (+${existingHostIds.length - 5} more)`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+                ) : null}
                 {dataMode === 'demo' ? (
                   <div {...stylex.props(connectionsStyles.actions)}>
                     <Button type="button" variant="primary" onClick={handleSimulateCheckIn}>

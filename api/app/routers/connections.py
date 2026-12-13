@@ -2043,6 +2043,8 @@ async def create_enrollment_token(
         },
     )
     gateway_mtls_url = settings.gateway_live_url.replace(":4318", ":9443")
+    if gateway_mtls_url.startswith("http://"):
+        gateway_mtls_url = "https://" + gateway_mtls_url[len("http://") :]
     return {
         "id": created["id"],
         "token_id": created["id"],

@@ -105,6 +105,46 @@ describe('Phase 23 Plan 23-03 — Wizards, Empty States & In-Context Help', () =
     expect(onEnrolled).toHaveBeenCalledWith('new-arm64-node-01');
   });
 
+  it('AddServerWizard lets users skip install command when the agent is already installed', async () => {
+    const store = createAppStore();
+    store.dispatch(setDataMode('live'));
+
+    let hostsCallCount = 0;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.startsWith('/api/v1/hosts')) {
+        hostsCallCount += 1;
+        if (hostsCallCount === 1) {
+          return jsonResponse({ hosts: [{ host_id: 'existing-srv-01' }] });
+        }
+        return jsonResponse({
+          hosts: [{ host_id: 'existing-srv-01' }, { host_id: 'preinstalled-srv-02' }],
+        });
+      }
+      return jsonResponse({}, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const onEnrolled = vi.fn();
+    render(
+      <Provider store={store}>
+        <AddServerWizard open={true} onClose={vi.fn()} onEnrolled={onEnrolled} />
+      </Provider>,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'I already installed the agent' }));
+
+    // Should never request an enrollment token
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).includes('enrollment-tokens')),
+    ).toBe(false);
+
+    // Jumps straight to Step 3 and detects newly reporting host
+    expect(await screen.findByText(/Server checked in: preinstalled-srv-02/)).toBeInTheDocument();
+    expect(onEnrolled).toHaveBeenCalledWith('preinstalled-srv-02');
+    expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument();
+  });
+
   it('RemoteMonitorWizard supports 5 types, enforces SecretRefField, tests connection, and saves connector', async () => {
     const store = createAppStore();
     store.dispatch(setDataMode('live'));
