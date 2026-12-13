@@ -16,6 +16,7 @@ import {
   useAppDispatch,
   useAppSelector,
   useI18n,
+  useFormatters,
 } from '@hummingbird/shell';
 import {
   downloadDiagnosticsBundle,
@@ -140,6 +141,7 @@ function triggerJsonDownload(filename: string, data: unknown): void {
 }
 
 export function SettingsLicenseSection() {
+  const { formatNumber } = useFormatters();
   const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
@@ -606,13 +608,13 @@ export function SettingsLicenseSection() {
           <div {...stylex.props(adminStyles.twoColCompare)}>
             <div {...stylex.props(adminStyles.itemTitle)}>Ingest rate</div>
             <div {...stylex.props(adminStyles.itemMeta)}>
-              {(systemHealth?.ingest_rate_per_sec ?? 0).toLocaleString()} metrics/sec
+              {formatNumber(systemHealth?.ingest_rate_per_sec ?? 0)} metrics/sec
             </div>
           </div>
           <div {...stylex.props(adminStyles.twoColCompare)}>
             <div {...stylex.props(adminStyles.itemTitle)}>Queue lag</div>
             <div {...stylex.props(adminStyles.itemMeta)}>
-              {(systemHealth?.queue_lag ?? 0).toLocaleString()} msgs
+              {formatNumber(systemHealth?.queue_lag ?? 0)} msgs
             </div>
           </div>
           <div {...stylex.props(adminStyles.twoColCompare)}>

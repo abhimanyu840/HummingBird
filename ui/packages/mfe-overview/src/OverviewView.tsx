@@ -32,6 +32,7 @@ import {
   type HomeSectionId,
   type OverviewResponse,
   type SerializedApiError,
+  useFormatters,
 } from '@hummingbird/shell';
 import { CompactFleetMap } from './components/CompactFleetMap';
 import { DataFreshnessCard } from './components/DataFreshnessCard';
@@ -59,6 +60,7 @@ import {
 type RecentChangesStatus = 'loading' | 'ok' | 'forbidden' | 'empty' | 'error';
 
 export function OverviewView() {
+  const { formatNumber } = useFormatters();
   const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
@@ -348,7 +350,7 @@ export function OverviewView() {
     <div {...stylex.props(overviewStyles.stack, wallboardActive && overviewStyles.wallboardStack)}>
       <PageHeader
         title={t('nav.home')}
-        description={`${t('pages.home.description')} · ${t('common.workspace')}: ${data.tenant_id || activeTenantId} · ${activeHosts.toLocaleString()} active hosts (${agentHosts.toLocaleString()} agent / ${agentlessHosts.toLocaleString()} ${t('common.remoteMonitoring').toLowerCase()})`}
+        description={`${t('pages.home.description')} · ${t('common.workspace')}: ${data.tenant_id || activeTenantId} · ${formatNumber(activeHosts)} active hosts (${formatNumber(agentHosts)} agent / ${formatNumber(agentlessHosts)} ${t('common.remoteMonitoring').toLowerCase()})`}
         secondaryControls={
           <>
             {dataMode === 'demo' ? (
@@ -551,7 +553,7 @@ export function OverviewView() {
               <div {...stylex.props(overviewStyles.summaryRow)}>
                 <div {...stylex.props(overviewStyles.summaryLabel)}>Online hosts</div>
                 <div {...stylex.props(overviewStyles.summarySub)}>
-                  {onlineHosts.toLocaleString()} / {activeHosts.toLocaleString()}
+                  {formatNumber(onlineHosts)} / {formatNumber(activeHosts)}
                 </div>
               </div>
               <div {...stylex.props(overviewStyles.summaryRow)}>

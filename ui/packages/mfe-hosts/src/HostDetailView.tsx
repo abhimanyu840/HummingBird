@@ -27,6 +27,7 @@ import {
   useI18n,
   type ResolvedTheme,
   type SerializedApiError,
+  useFormatters,
 } from '@hummingbird/shell';
 import {
   fetchHostDetail,
@@ -247,6 +248,7 @@ function ResourceMiniChart({
 }
 
 export function HostDetailView() {
+  const { formatDateTime, formatTime } = useFormatters();
   const { hostId = '' } = useParams<{ hostId: string }>();
   const navigate = useNavigate();
   const dispatch = useAppDispatch();
@@ -635,7 +637,7 @@ export function HostDetailView() {
                         <div key={c.id} {...stylex.props(hostsStyles.listItemRow)}>
                           <span {...stylex.props(hostsStyles.monoCell)}>{c.action}</span>
                           <span style={{ fontSize: '12px', opacity: 0.75 }}>
-                            {new Date(c.created_at).toLocaleString()}
+                            {formatDateTime(c.created_at)}
                           </span>
                         </div>
                       ))}
@@ -677,7 +679,7 @@ export function HostDetailView() {
                   {detail.recent_logs.map((l, idx) => (
                     <div key={`${l.timestamp}-${idx}`} {...stylex.props(hostsStyles.listItemRow)}>
                       <div {...stylex.props(hostsStyles.monoCell)}>
-                        {new Date(l.timestamp).toLocaleTimeString()} [{l.severity}] {l.service}:{' '}
+                        {formatTime(l.timestamp)} [{l.severity}] {l.service}:{' '}
                         {l.message}
                       </div>
                     </div>
@@ -865,7 +867,7 @@ export function HostDetailView() {
                         </div>
                       </div>
                       <span style={{ fontSize: '12px', opacity: 0.75 }}>
-                        {new Date(c.created_at).toLocaleString()}
+                        {formatDateTime(c.created_at)}
                       </span>
                     </div>
                   ))}

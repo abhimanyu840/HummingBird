@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import * as stylex from '@stylexjs/stylex';
+import { useFormatters } from '@hummingbird/shell';
 import {
   Badge,
   Button,
@@ -147,6 +148,7 @@ export function SilencesPanel({
   onCreateSilence,
   onCancelSilence,
 }: SilencesPanelProps) {
+  const { formatDateTime } = useFormatters();
   const [targetType, setTargetType] = useState<SilenceTargetType>(prefill?.target_type ?? 'all');
   const [ruleId, setRuleId] = useState<string>(prefill?.rule_id ?? '');
   const [targetValue, setTargetValue] = useState<string>(prefill?.target_value ?? '');
@@ -400,7 +402,7 @@ export function SilencesPanel({
             const isCancelling = cancellingId === silence.id;
             const endsMs = Date.parse(silence.ends_at);
             const endsLabel = Number.isFinite(endsMs)
-              ? new Date(endsMs).toLocaleString()
+              ? formatDateTime(endsMs)
               : silence.ends_at;
 
             return (

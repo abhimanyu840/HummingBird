@@ -1,5 +1,6 @@
 import * as stylex from '@stylexjs/stylex';
 import { Link } from 'react-router';
+import { useFormatters } from '@hummingbird/shell';
 import {
   Badge,
   Button,
@@ -109,6 +110,7 @@ export function FiringAlertsPanel({
   onAcknowledge,
   onMuteAlert,
 }: FiringAlertsPanelProps) {
+  const { formatDateTime } = useFormatters();
   return (
     <div {...stylex.props(alertsStyles.stack)}>
       {error ? (
@@ -136,7 +138,7 @@ export function FiringAlertsPanel({
             typeof alert.impact_count === 'number' ? alert.impact_count : alert.host_id ? 1 : 0;
           const sinceParsed = Date.parse(alert.since);
           const sinceTimestamp = Number.isFinite(sinceParsed)
-            ? new Date(sinceParsed).toLocaleString()
+            ? formatDateTime(sinceParsed)
             : alert.since;
 
           return (

@@ -1,6 +1,8 @@
 import { createSelector, createSlice, type PayloadAction } from '@reduxjs/toolkit';
 import { resolveBrandConfig, type ResolvedBrandConfig } from '../config/brand';
 
+const SUPPORTED_LANGUAGE_BASES = ['en', 'es'] as const;
+
 export type MfeRoute =
   | 'home'
   | 'servers'
@@ -44,6 +46,9 @@ export const DEFAULT_HOME_SECTIONS: HomeSectionsConfig = {
 };
 export type ThemeMode = 'system' | 'dark' | 'light';
 export type ResolvedTheme = 'dark' | 'light';
+export type ReducedMotionPreference = 'system' | 'reduce';
+export type ColorBlindMode = 'standard' | 'high-differentiation';
+export type DirectionOverride = 'auto' | 'ltr' | 'rtl';
 export type DataMode = 'live' | 'demo';
 export type HostsDensity = 'comfortable' | 'compact';
 export type UiDensity = HostsDensity;
@@ -93,6 +98,10 @@ const DATA_MODE_STORAGE_KEY = 'hummingbird.dataMode';
 const LDAP_SERVERS_STORAGE_KEY = 'hummingbird.ldapServers';
 const LANGUAGE_STORAGE_KEY = 'hummingbird.language';
 const TIMEZONE_STORAGE_KEY = 'hummingbird.timezone';
+const HIGH_CONTRAST_STORAGE_KEY = 'hummingbird.highContrast';
+const REDUCED_MOTION_STORAGE_KEY = 'hummingbird.reducedMotion';
+const COLOR_BLIND_MODE_STORAGE_KEY = 'hummingbird.colorBlindMode';
+const DIRECTION_OVERRIDE_STORAGE_KEY = 'hummingbird.directionOverride';
 const REMEMBER_DEVICE_STORAGE_KEY = 'hummingbird.rememberDevice';
 const REMEMBERED_EMAIL_STORAGE_KEY = 'hummingbird.rememberedEmail';
 const WELCOME_DISMISSED_PREFIX = 'hummingbird.welcomeDismissed';
@@ -456,13 +465,27 @@ function loadStoredLdapServers(): LdapServerConfig[] {
   }
 }
 
+function isSupportedLanguage(value: string): boolean {
+  const base = value.split('-')[0]?.toLowerCase() ?? '';
+  return (SUPPORTED_LANGUAGE_BASES as readonly string[]).includes(base);
+}
+
+function isValidTimezone(tz: string): boolean {
+  try {
+    Intl.DateTimeFormat(undefined, { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function loadStoredLanguage(): string {
   if (typeof window === 'undefined') {
     return 'en';
   }
   try {
     const raw = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
-    if (raw && raw.trim()) {
+    if (raw && raw.trim() && isSupportedLanguage(raw.trim())) {
       return raw.trim();
     }
   } catch {
@@ -485,13 +508,63 @@ function loadStoredTimezone(): string {
   }
   try {
     const raw = window.localStorage.getItem(TIMEZONE_STORAGE_KEY);
-    if (raw && raw.trim()) {
+    if (raw && raw.trim() && isValidTimezone(raw.trim())) {
       return raw.trim();
     }
   } catch {
     // ignore storage errors
   }
   return detectDefaultTimezone();
+}
+
+function loadStoredHighContrast(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  try {
+    return window.localStorage.getItem(HIGH_CONTRAST_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function loadStoredReducedMotion(): ReducedMotionPreference {
+  if (typeof window === 'undefined') {
+    return 'system';
+  }
+  try {
+    const raw = window.localStorage.getItem(REDUCED_MOTION_STORAGE_KEY);
+    return raw === 'reduce' ? 'reduce' : 'system';
+  } catch {
+    return 'system';
+  }
+}
+
+function loadStoredColorBlindMode(): ColorBlindMode {
+  if (typeof window === 'undefined') {
+    return 'standard';
+  }
+  try {
+    const raw = window.localStorage.getItem(COLOR_BLIND_MODE_STORAGE_KEY);
+    return raw === 'high-differentiation' ? 'high-differentiation' : 'standard';
+  } catch {
+    return 'standard';
+  }
+}
+
+function loadStoredDirectionOverride(): DirectionOverride {
+  if (typeof window === 'undefined') {
+    return 'auto';
+  }
+  try {
+    const raw = window.localStorage.getItem(DIRECTION_OVERRIDE_STORAGE_KEY);
+    if (raw === 'ltr' || raw === 'rtl' || raw === 'auto') {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'auto';
 }
 
 function loadStoredRememberDevice(): boolean {
@@ -613,6 +686,10 @@ export interface UiShellState {
   checklistDismissed: boolean;
   language: string;
   timezone: string;
+  highContrast: boolean;
+  reducedMotion: ReducedMotionPreference;
+  colorBlindMode: ColorBlindMode;
+  directionOverride: DirectionOverride;
   rememberDevice: boolean;
   rememberedEmail: string;
   uiDensity: UiDensity;
@@ -652,6 +729,10 @@ const initialState: UiShellState = {
   checklistDismissed: loadTenantFlag(CHECKLIST_DISMISSED_PREFIX, initialTenantId),
   language: loadStoredLanguage(),
   timezone: loadStoredTimezone(),
+  highContrast: loadStoredHighContrast(),
+  reducedMotion: loadStoredReducedMotion(),
+  colorBlindMode: loadStoredColorBlindMode(),
+  directionOverride: loadStoredDirectionOverride(),
   rememberDevice: loadStoredRememberDevice(),
   rememberedEmail: loadStoredRememberedEmail(),
   uiDensity: loadStoredUiDensity(initialTenantId),
@@ -824,7 +905,7 @@ export const uiShellSlice = createSlice({
     },
     setLanguage(state, action: PayloadAction<string>) {
       const next = action.payload.trim();
-      if (!next) {
+      if (!next || !isSupportedLanguage(next)) {
         return;
       }
       state.language = next;
@@ -832,11 +913,36 @@ export const uiShellSlice = createSlice({
     },
     setTimezone(state, action: PayloadAction<string>) {
       const next = action.payload.trim();
-      if (!next) {
+      if (!next || !isValidTimezone(next)) {
         return;
       }
       state.timezone = next;
       persistStorageItem(TIMEZONE_STORAGE_KEY, next);
+    },
+    setHighContrast(state, action: PayloadAction<boolean>) {
+      state.highContrast = action.payload;
+      persistStorageItem(HIGH_CONTRAST_STORAGE_KEY, String(action.payload));
+    },
+    toggleHighContrast(state) {
+      state.highContrast = !state.highContrast;
+      persistStorageItem(HIGH_CONTRAST_STORAGE_KEY, String(state.highContrast));
+    },
+    setReducedMotion(state, action: PayloadAction<ReducedMotionPreference>) {
+      const next: ReducedMotionPreference = action.payload === 'reduce' ? 'reduce' : 'system';
+      state.reducedMotion = next;
+      persistStorageItem(REDUCED_MOTION_STORAGE_KEY, next);
+    },
+    setColorBlindMode(state, action: PayloadAction<ColorBlindMode>) {
+      const next: ColorBlindMode =
+        action.payload === 'high-differentiation' ? 'high-differentiation' : 'standard';
+      state.colorBlindMode = next;
+      persistStorageItem(COLOR_BLIND_MODE_STORAGE_KEY, next);
+    },
+    setDirectionOverride(state, action: PayloadAction<DirectionOverride>) {
+      const next: DirectionOverride =
+        action.payload === 'ltr' || action.payload === 'rtl' ? action.payload : 'auto';
+      state.directionOverride = next;
+      persistStorageItem(DIRECTION_OVERRIDE_STORAGE_KEY, next);
     },
     setRememberDevice(state, action: PayloadAction<boolean>) {
       state.rememberDevice = action.payload;
@@ -1008,6 +1114,11 @@ export const {
   reopenChecklist,
   setLanguage,
   setTimezone,
+  setHighContrast,
+  toggleHighContrast,
+  setReducedMotion,
+  setColorBlindMode,
+  setDirectionOverride,
   setRememberDevice,
   setRememberedEmail,
   setUiDensity,

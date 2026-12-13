@@ -254,3 +254,34 @@ dialog::backdrop {
     scroll-behavior: auto !important;
   }
 }
+
+:root[data-reduced-motion="true"] .hb-ambient-orb,
+:root[data-reduced-motion="true"] .hb-login-aurora-1,
+:root[data-reduced-motion="true"] .hb-login-aurora-2,
+:root[data-reduced-motion="true"] .hb-stagger-1,
+:root[data-reduced-motion="true"] .hb-stagger-2,
+:root[data-reduced-motion="true"] .hb-stagger-3,
+:root[data-reduced-motion="true"] .hb-stagger-4,
+:root[data-reduced-motion="true"] .hb-logo-float,
+:root[data-reduced-motion="true"] .hb-svg-pulse {
+  animation: none !important;
+}
+
+:root[data-reduced-motion="true"] *,
+:root[data-reduced-motion="true"] *::before,
+:root[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+
+:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+[data-contrast="high"] *:focus-visible {
+  outline: 3px solid #2DD4BF;
+  outline-offset: 2px;
+}

@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
-import { useAppSelector } from '../store/store';
+import { useContext, useMemo } from 'react';
+import { ReactReduxContext } from 'react-redux';
+import type { RootState } from '../store/store';
 import { getActiveLocale, normalizeLocale } from './index';
 
 function toValidDate(value: string | number | Date | null | undefined): Date | null {
@@ -124,8 +125,10 @@ export function formatRelativeTime(
 }
 
 export function useFormatters() {
-  const language = useAppSelector((s) => s.uiShell?.language);
-  const timeZone = useAppSelector((s) => s.uiShell?.timezone);
+  const reduxCtx = useContext(ReactReduxContext);
+  const state = reduxCtx?.store?.getState() as RootState | undefined;
+  const language = state?.uiShell?.language;
+  const timeZone = state?.uiShell?.timezone;
   const locale = normalizeLocale(language ?? getActiveLocale());
 
   return useMemo(

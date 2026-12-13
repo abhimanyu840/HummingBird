@@ -19,6 +19,7 @@ import {
   resolveTheme,
   serializeApiError,
   useAppDispatch,
+  formatDateTime,
   useAppSelector,
   useI18n,
 } from '@hummingbird/shell';
@@ -117,7 +118,7 @@ function formatUpdatedAt(iso: string | null | undefined): string {
   if (!Number.isFinite(ms)) {
     return iso;
   }
-  return new Date(ms).toLocaleString();
+  return formatDateTime(ms);
 }
 
 function DashboardsReportsTabs({ active }: { active: 'dashboards' | 'reports' }) {

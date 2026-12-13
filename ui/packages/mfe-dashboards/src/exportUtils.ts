@@ -1,3 +1,5 @@
+import { formatNumber } from '@hummingbird/shell';
+
 export const DEFAULT_EXPORT_ROW_LIMIT = 1000;
 
 /**
@@ -77,7 +79,7 @@ function normalizeRowLimit(rowLimit?: number): number {
 }
 
 function buildTruncationWarning(exportedCount: number, totalCount: number): string {
-  return `Export capped at ${exportedCount.toLocaleString()} of ${totalCount.toLocaleString()} rows. Narrow your time range or filters to export all rows.`;
+  return `Export capped at ${formatNumber(exportedCount)} of ${formatNumber(totalCount)} rows. Narrow your time range or filters to export all rows.`;
 }
 
 /**

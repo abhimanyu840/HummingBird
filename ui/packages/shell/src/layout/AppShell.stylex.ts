@@ -13,6 +13,33 @@ const themeIconSwap = stylex.keyframes({
 });
 
 export const shellStyles = stylex.create({
+  skipLink: {
+    position: 'absolute',
+    insetInlineStart: '-9999px',
+    top: '8px',
+    zIndex: 2000,
+    paddingBlock: '8px',
+    paddingInline: '14px',
+    backgroundColor: tokens.accentPrimary,
+    color: tokens.textOnAccent,
+    borderRadius: tokens.radiusMd,
+    fontSize: '13px',
+    fontWeight: 600,
+    textDecoration: 'none',
+    ':focus': {
+      position: 'fixed',
+      insetInlineStart: '8px',
+      top: '8px',
+    },
+    ':focus-visible': {
+      position: 'fixed',
+      insetInlineStart: '8px',
+      top: '8px',
+    },
+  },
+  wallboardHighContrast: {
+    fontSize: '18px',
+  },
   root: {
     position: 'relative',
     minHeight: '100vh',
@@ -42,9 +69,9 @@ export const shellStyles = stylex.create({
     justifyContent: 'space-between',
     gap: tokens.spaceMd,
     backgroundColor: tokens.bgSurface,
-    borderRightWidth: '1px',
-    borderRightStyle: 'solid',
-    borderRightColor: tokens.borderSubtle,
+    borderInlineEndWidth: '1px',
+    borderInlineEndStyle: 'solid',
+    borderInlineEndColor: tokens.borderSubtle,
     paddingBlock: tokens.spaceMd,
     paddingInline: tokens.spaceSm,
     transitionProperty: 'width',
@@ -103,9 +130,9 @@ export const shellStyles = stylex.create({
   },
   railSectionLabel: {
     marginTop: 0,
-    marginRight: 0,
+    marginInlineEnd: 0,
     marginBottom: '2px',
-    marginLeft: 0,
+    marginInlineStart: 0,
     paddingInline: '10px',
     fontSize: '12px',
     fontWeight: 700,
@@ -264,7 +291,7 @@ export const shellStyles = stylex.create({
     backgroundColor: tokens.bgSurfaceElevated,
     color: tokens.textPrimary,
     cursor: 'pointer',
-    textAlign: 'left',
+    textAlign: 'start',
     fontFamily: tokens.fontSans,
     ':hover': {
       backgroundColor: tokens.bgSurfaceHover,
@@ -457,9 +484,9 @@ export const shellStyles = stylex.create({
   },
   brandTitle: {
     marginTop: 0,
-    marginRight: 0,
+    marginInlineEnd: 0,
     marginBottom: 0,
-    marginLeft: 0,
+    marginInlineStart: 0,
     fontSize: '15px',
     fontWeight: 700,
     letterSpacing: '-0.02em',
@@ -699,7 +726,7 @@ export const shellStyles = stylex.create({
   },
   wallboardHud: {
     position: 'fixed',
-    right: '20px',
+    insetInlineEnd: '20px',
     bottom: '20px',
     zIndex: 40,
     display: 'flex',
@@ -725,7 +752,7 @@ export const shellStyles = stylex.create({
     fontSize: '12px',
     fontWeight: 600,
     color: tokens.textMuted,
-    marginRight: '2px',
+    marginInlineEnd: '2px',
   },
   wallboardHudDivider: {
     width: '1px',

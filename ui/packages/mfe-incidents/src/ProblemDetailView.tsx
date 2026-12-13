@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import * as stylex from '@stylexjs/stylex';
+import { incidentsStyles } from './incidents.stylex';
 import {
   Badge,
   Button,
@@ -1439,6 +1440,28 @@ export function ProblemDetailView() {
           </label>
         </div>
       </Modal>
+
+      <div
+        data-testid="mobile-sticky-action-bar"
+        {...stylex.props(incidentsStyles.mobileStickyActionBar)}
+      >
+        <Button
+          variant="secondary"
+          disabled={actionBusy || incident.status !== 'open'}
+          onClick={() => void handleStatusChange('acknowledged')}
+          style={{ minHeight: '44px', flex: 1 }}
+        >
+          Acknowledge
+        </Button>
+        <Button
+          variant="primary"
+          disabled={actionBusy || incident.status === 'resolved'}
+          onClick={() => void handleStatusChange('resolved')}
+          style={{ minHeight: '44px', flex: 1 }}
+        >
+          Resolve
+        </Button>
+      </div>
     </div>
   );
 }

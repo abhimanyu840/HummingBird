@@ -8,7 +8,7 @@ import {
   Select,
   StatusPill,
 } from '@hummingbird/design-system';
-import { serializeApiError, useI18n } from '@hummingbird/shell';
+import { serializeApiError, useFormatters, useI18n } from '@hummingbird/shell';
 import {
   bulkUpdateHostTags,
   cancelMaintenanceWindow,
@@ -193,6 +193,7 @@ export function MaintenanceWindowModal({
   userRole,
   onSaved,
 }: MaintenanceWindowModalProps) {
+  const { formatDateTime } = useFormatters();
   const { t } = useI18n();
   const isViewer = userRole === 'viewer';
   const [preset, setPreset] = useState<'15m' | '1h' | '4h' | '24h' | 'custom'>('1h');
@@ -358,7 +359,7 @@ export function MaintenanceWindowModal({
                       {w.target_type}:{w.target_value}
                     </div>
                     <div style={{ fontSize: '12px', opacity: 0.8 }}>
-                      {w.reason} — ends {new Date(w.ends_at).toLocaleString()}
+                      {w.reason} — ends {formatDateTime(w.ends_at)}
                     </div>
                   </div>
                   <Button
@@ -562,6 +563,7 @@ export function CsvImportExportModal({
   userRole,
   onImported,
 }: CsvImportExportModalProps) {
+  const { formatDateTime } = useFormatters();
   const { t } = useI18n();
   const isViewer = userRole === 'viewer';
   const [importText, setImportText] = useState('');
@@ -651,7 +653,7 @@ export function CsvImportExportModal({
             <strong>CMDB Sync Status</strong>
             <div style={{ fontSize: '12px', opacity: 0.8 }}>
               {cmdbStatus
-                ? `Connected: ${cmdbStatus.name}${cmdbStatus.last_sync_at ? ` · Last sync ${new Date(cmdbStatus.last_sync_at).toLocaleString()}` : ''}`
+                ? `Connected: ${cmdbStatus.name}${cmdbStatus.last_sync_at ? ` · Last sync ${formatDateTime(cmdbStatus.last_sync_at)}` : ''}`
                 : t('servers.csv.cmdbNotConnected')}
             </div>
           </div>

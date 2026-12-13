@@ -41,6 +41,7 @@ import {
   useI18n,
   type HostsSavedView,
   type SavedViewItem,
+  useFormatters,
 } from '@hummingbird/shell';
 import {
   decommissionHost,
@@ -357,6 +358,7 @@ function ServerRackIllustration() {
 }
 
 export function HostInventoryView() {
+  const { formatNumber } = useFormatters();
   const { t } = useI18n();
   const dispatch = useAppDispatch();
   const navigate = useNavigate();
@@ -1202,26 +1204,26 @@ export function HostInventoryView() {
       <div {...stylex.props(hostsStyles.kpiStrip)}>
         <KpiSparkCard
           label={t('servers.kpis.total')}
-          value={kpis.total.toLocaleString()}
+          value={formatNumber(kpis.total)}
           delta={dataMode === 'demo' ? '10k Fleet Demo' : 'Live Fleet'}
           deltaTone="neutral"
           icon="hosts"
         />
         <KpiSparkCard
           label={t('servers.kpis.healthy')}
-          value={kpis.healthy.toLocaleString()}
+          value={formatNumber(kpis.healthy)}
           delta={kpis.total > 0 ? `${((kpis.healthy / kpis.total) * 100).toFixed(1)}%` : '0%'}
           deltaTone="ok"
         />
         <KpiSparkCard
           label={t('servers.kpis.warning')}
-          value={kpis.warning.toLocaleString()}
+          value={formatNumber(kpis.warning)}
           delta={kpis.warning > 0 ? 'Stale' : 'None'}
           deltaTone={kpis.warning > 0 ? 'warn' : 'ok'}
         />
         <KpiSparkCard
           label={t('servers.kpis.notReporting')}
-          value={kpis.notReporting.toLocaleString()}
+          value={formatNumber(kpis.notReporting)}
           delta={kpis.notReporting > 0 ? 'Offline' : 'All reporting'}
           deltaTone={kpis.notReporting > 0 ? 'crit' : 'ok'}
         />

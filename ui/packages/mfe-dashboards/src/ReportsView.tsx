@@ -21,6 +21,8 @@ import {
   openHelpDrawer,
   serializeApiError,
   useAppDispatch,
+  formatDateTime,
+  formatNumber,
   useAppSelector,
   useI18n,
 } from '@hummingbird/shell';
@@ -174,7 +176,7 @@ function formatTs(iso: string | null | undefined): string {
   if (!Number.isFinite(ms)) {
     return iso;
   }
-  return new Date(ms).toLocaleString();
+  return formatDateTime(ms);
 }
 
 function triggerBlobDownload(blob: Blob, filename: string): void {
@@ -777,7 +779,7 @@ export function ReportsView() {
                               </td>
                               <td {...stylex.props(reportStyles.tableCell)}>
                                 {run.row_count !== null && run.row_count !== undefined
-                                  ? run.row_count.toLocaleString()
+                                  ? formatNumber(run.row_count)
                                   : '—'}
                               </td>
                               <td {...stylex.props(reportStyles.tableCell)}>

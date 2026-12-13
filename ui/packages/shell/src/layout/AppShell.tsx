@@ -13,10 +13,15 @@ import {
   type IconName,
   type PopoverMenuItem,
 } from '@hummingbird/design-system';
-import { darkTheme, lightTheme } from '@hummingbird/design-system/themes.stylex';
+import {
+  darkTheme,
+  highContrastDarkTheme,
+  highContrastLightTheme,
+  lightTheme,
+} from '@hummingbird/design-system/themes.stylex';
 import { shellStyles } from './AppShell.stylex';
 import { AppRouter } from '../router/AppRouter';
-import { useI18n } from '../i18n';
+import { setActiveLocale, useI18n } from '../i18n';
 import { apiFetch } from '../api/client';
 import { InContextHelpDrawer } from '../components/InContextHelpDrawer';
 import { GuidedTourOverlay } from '../components/GuidedTourOverlay';
@@ -41,9 +46,12 @@ import {
   routeFromHash,
   selectBrandConfig,
   setActiveTenantId,
+  setColorBlindMode,
   setCommandPaletteOpen,
   setDataMode,
+  setDirectionOverride,
   setLanguage,
+  setReducedMotion,
   setRoute,
   setSystemTheme,
   setThemeMode,
@@ -52,6 +60,7 @@ import {
   setWallboardActive,
   setWallboardIntervalSec,
   setWallboardPaused,
+  toggleHighContrast,
   toggleRailCollapsed,
   toggleWallboardActive,
   toggleWallboardRoute,
@@ -440,7 +449,23 @@ export function AppShell() {
     storedWallboardRoutes.length > 0 ? storedWallboardRoutes : WALLBOARD_ROUTE_OPTIONS;
   const language = useAppSelector((s) => s.uiShell.language);
   const timezone = useAppSelector((s) => s.uiShell.timezone);
+  const highContrast = useAppSelector((s) => s.uiShell.highContrast);
+  const reducedMotion = useAppSelector((s) => s.uiShell.reducedMotion);
+  const colorBlindMode = useAppSelector((s) => s.uiShell.colorBlindMode);
+  const directionOverride = useAppSelector((s) => s.uiShell.directionOverride);
   const uiDensity = useAppSelector((s) => s.uiShell.uiDensity);
+  const resolvedDir = directionOverride === 'auto' ? 'ltr' : directionOverride;
+
+  useEffect(() => {
+    setActiveLocale(language);
+    if (typeof document !== 'undefined') {
+      document.documentElement.lang = language;
+      document.documentElement.dir = resolvedDir;
+      document.documentElement.dataset.contrast = highContrast ? 'high' : 'standard';
+      document.documentElement.dataset.reducedMotion = reducedMotion === 'reduce' ? 'true' : 'false';
+      document.documentElement.dataset.colorBlind = colorBlindMode;
+    }
+  }, [language, resolvedDir, highContrast, reducedMotion, colorBlindMode]);
   const brand = useAppSelector(selectBrandConfig);
 
   const { openCount } = useProblemSummary();
@@ -839,11 +864,27 @@ export function AppShell() {
       },
       {
         id: 'language',
-        label: `${t('profile.languageLabel')}: ${language === 'en' ? 'English (en)' : language}`,
+        label: `${t('profile.languageLabel')}: ${language === 'en' ? 'English (en)' : 'Español (es)'}`,
       },
       {
         id: 'timezone',
         label: `${t('profile.timezoneLabel')}: ${timezone}`,
+      },
+      {
+        id: 'toggle-high-contrast',
+        label: `High Contrast: ${highContrast ? 'On' : 'Off'}`,
+      },
+      {
+        id: 'toggle-reduced-motion',
+        label: `Reduced Motion: ${reducedMotion === 'reduce' ? 'Reduce' : 'System'}`,
+      },
+      {
+        id: 'toggle-color-blind',
+        label: `Color-Blind Mode: ${colorBlindMode === 'high-differentiation' ? 'High Differentiation' : 'Standard'}`,
+      },
+      {
+        id: 'toggle-direction',
+        label: `Direction: ${directionOverride.toUpperCase()}`,
       },
       {
         id: 'personal-api-tokens',
@@ -1155,24 +1196,40 @@ export function AppShell() {
         data-testid="app-shell"
         data-theme={resolved}
         data-density={uiDensity}
+        data-contrast={highContrast ? 'high' : 'standard'}
+        data-reduced-motion={reducedMotion === 'reduce' ? 'true' : 'false'}
+        data-color-blind={colorBlindMode}
+        dir={resolvedDir}
         style={{ '--hb-brand-accent': brand.accent } as CSSProperties}
-        {...stylex.props(resolved === 'dark' ? darkTheme : lightTheme, shellStyles.root)}
+        {...stylex.props(
+          highContrast
+            ? resolved === 'dark'
+              ? highContrastDarkTheme
+              : highContrastLightTheme
+            : resolved === 'dark'
+              ? darkTheme
+              : lightTheme,
+          shellStyles.root,
+        )}
       >
+      <a href="#main-content" {...stylex.props(shellStyles.skipLink)}>
+        Skip to main content
+      </a>
       <div className="hb-ambient-bg" aria-hidden="true">
         <div className="hb-ambient-orb hb-ambient-orb-1" />
         <div className="hb-ambient-orb hb-ambient-orb-2" />
         <div className="hb-ambient-orb hb-ambient-orb-3" />
       </div>
       {isKioskMode ? (
-        <main data-testid="kiosk-main" {...stylex.props(shellStyles.wallboardMain)}>
+        <main id="main-content" tabIndex={-1} data-testid="kiosk-main" {...stylex.props(shellStyles.wallboardMain)}>
           <AppRouter />
         </main>
       ) : isAuthStandaloneRoute ? (
-        <main {...stylex.props(shellStyles.loginMain)}>
+        <main id="main-content" tabIndex={-1} {...stylex.props(shellStyles.loginMain)}>
           <AppRouter />
         </main>
       ) : wallboardActive ? (
-        <main {...stylex.props(shellStyles.wallboardMain)}>
+        <main id="main-content" tabIndex={-1} {...stylex.props(shellStyles.wallboardMain)}>
           <AppRouter />
           <div
             data-testid="wallboard-hud"
@@ -1460,12 +1517,32 @@ export function AppShell() {
                     } else if (item.id === 'toggle-density') {
                       dispatch(setUiDensity(uiDensity === 'compact' ? 'comfortable' : 'compact'));
                     } else if (item.id === 'language') {
-                      dispatch(setLanguage('en'));
+                      dispatch(setLanguage(language === 'en' ? 'es' : 'en'));
                     } else if (item.id === 'timezone') {
                       const currentIdx = timezoneOptions.indexOf(timezone);
                       const nextTz =
                         timezoneOptions[(currentIdx + 1) % timezoneOptions.length] ?? 'UTC';
                       dispatch(setTimezone(nextTz));
+                    } else if (item.id === 'toggle-high-contrast') {
+                      dispatch(toggleHighContrast());
+                    } else if (item.id === 'toggle-reduced-motion') {
+                      dispatch(setReducedMotion(reducedMotion === 'reduce' ? 'system' : 'reduce'));
+                    } else if (item.id === 'toggle-color-blind') {
+                      dispatch(
+                        setColorBlindMode(
+                          colorBlindMode === 'high-differentiation'
+                            ? 'standard'
+                            : 'high-differentiation',
+                        ),
+                      );
+                    } else if (item.id === 'toggle-direction') {
+                      const nextDir =
+                        directionOverride === 'auto'
+                          ? 'rtl'
+                          : directionOverride === 'rtl'
+                            ? 'ltr'
+                            : 'auto';
+                      dispatch(setDirectionOverride(nextDir));
                     } else if (item.id === 'personal-api-tokens') {
                       navigate('/admin/users');
                     } else if (item.id === 'settings') {
@@ -1500,7 +1577,7 @@ export function AppShell() {
               </div>
             ) : null}
 
-            <main {...stylex.props(shellStyles.main)}>
+            <main id="main-content" tabIndex={-1} {...stylex.props(shellStyles.main)}>
               <AppRouter />
             </main>
           </div>

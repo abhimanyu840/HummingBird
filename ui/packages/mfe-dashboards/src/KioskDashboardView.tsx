@@ -9,9 +9,16 @@ import {
   ViewSkeleton,
 } from '@hummingbird/design-system';
 import {
+  highContrastDarkTheme,
+  highContrastLightTheme,
+} from '@hummingbird/design-system/themes.stylex';
+import {
   ApiError,
   resolveTheme,
+  toggleHighContrast,
+  useAppDispatch,
   useAppSelector,
+  useFormatters,
   type ErrorCauseClass,
 } from '@hummingbird/shell';
 import {
@@ -98,13 +105,18 @@ export function KioskDashboardView() {
   const systemTheme = useAppSelector((s) => s.uiShell.systemTheme);
   const resolvedTheme = resolveTheme(themeMode, systemTheme);
 
+  const dispatch = useAppDispatch();
+  const { formatTime } = useFormatters();
+  const highContrast = useAppSelector((s) => s.uiShell.highContrast);
+  const resolved = resolveTheme(themeMode, systemTheme);
+
   const [dashboard, setDashboard] = useState<DashboardRecord | null>(null);
   const [liveData, setLiveData] = useState<DashboardLiveData | null>(null);
   const [fetchedAt, setFetchedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorState, setErrorState] = useState<KioskErrorState | null>(null);
   const [autoRefreshPaused, setAutoRefreshPaused] = useState(false);
-  const [utcNow, setUtcNow] = useState(() => new Date().toISOString().slice(11, 19));
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const loadSnapshot = useCallback(async () => {
     if (!dashboardId) {
@@ -164,7 +176,7 @@ export function KioskDashboardView() {
 
   useEffect(() => {
     const clockTimer = window.setInterval(() => {
-      setUtcNow(new Date().toISOString().slice(11, 19));
+      setNowMs(Date.now());
     }, 1000);
     return () => window.clearInterval(clockTimer);
   }, []);
@@ -189,19 +201,35 @@ export function KioskDashboardView() {
   );
 
   return (
-    <main data-testid="kiosk-dashboard-view" {...stylex.props(dashboardsStyles.kioskShell)}>
+    <main
+      data-testid="kiosk-dashboard-view"
+      data-contrast={highContrast ? 'high' : 'standard'}
+      style={{ fontSize: '18px' }}
+      {...stylex.props(
+        highContrast ? (resolved === 'dark' ? highContrastDarkTheme : highContrastLightTheme) : null,
+        dashboardsStyles.kioskShell,
+      )}
+    >
       <header {...stylex.props(dashboardsStyles.kioskHeader)}>
         <div {...stylex.props(dashboardsStyles.toolbarGroup)}>
-          <h1 {...stylex.props(dashboardsStyles.kioskTitle)}>
+          <h1 style={{ fontSize: '30px' }} {...stylex.props(dashboardsStyles.kioskTitle)}>
             {dashboard?.name ?? 'Kiosk Display'}
           </h1>
           <Badge tone="neutral">Read-only Kiosk</Badge>
           {isDemoPreview && <Badge tone="warn">DEMO DATA</Badge>}
         </div>
 
-        <div {...stylex.props(dashboardsStyles.kioskMeta)}>
-          <span aria-label="Current UTC time">{utcNow} UTC</span>
+        <div style={{ fontSize: '16px' }} {...stylex.props(dashboardsStyles.kioskMeta)}>
+          <span aria-label="Current local time">{formatTime(nowMs)}</span>
           <FreshnessBadge updatedAt={fetchedAt} hasError={Boolean(errorState)} />
+          <Button
+            type="button"
+            variant="secondary"
+            aria-pressed={highContrast}
+            onClick={() => dispatch(toggleHighContrast())}
+          >
+            {highContrast ? 'Standard Contrast' : 'High Contrast'}
+          </Button>
           <Button
             type="button"
             variant="secondary"

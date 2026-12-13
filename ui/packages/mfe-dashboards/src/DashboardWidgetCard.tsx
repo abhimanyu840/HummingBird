@@ -1,3 +1,4 @@
+import { formatNumber } from '@hummingbird/shell';
 import {
   useEffect,
   useMemo,
@@ -369,7 +370,7 @@ export function DashboardWidgetCard({
             ? filteredHosts.length
             : null;
       return val !== null
-        ? { value: val.toLocaleString(), subtitle: 'Monitored hosts in scope', reason: null }
+        ? { value: formatNumber(val), subtitle: 'Monitored hosts in scope', reason: null }
         : { value: 'n/a', subtitle: 'Monitored hosts', reason: 'No host inventory reported yet.' };
     }
     if (key === 'online_hosts') {
@@ -383,7 +384,7 @@ export function DashboardWidgetCard({
             ? filteredHosts.filter((h) => h.status.toLowerCase() === 'online').length
             : null);
       return val !== null
-        ? { value: val.toLocaleString(), subtitle: 'Currently online', reason: null }
+        ? { value: formatNumber(val), subtitle: 'Currently online', reason: null }
         : { value: 'n/a', subtitle: 'Online hosts', reason: 'No reporting hosts available.' };
     }
     if (key === 'open_incidents') {
@@ -392,7 +393,7 @@ export function DashboardWidgetCard({
           ? liveData.overview.open_incidents
           : filteredIncidents.length;
       return {
-        value: val.toLocaleString(),
+        value: formatNumber(val),
         subtitle: 'Active problems',
         reason: null,
       };
@@ -400,13 +401,13 @@ export function DashboardWidgetCard({
     if (key === 'firing_rules') {
       const val = liveData.overview.firing_rules;
       return val !== null
-        ? { value: val.toLocaleString(), subtitle: 'Firing alert rules', reason: null }
+        ? { value: formatNumber(val), subtitle: 'Firing alert rules', reason: null }
         : { value: 'n/a', subtitle: 'Firing alert rules', reason: 'Alert summary not available.' };
     }
     if (key === 'metrics_per_sec') {
       const val = liveData.overview.metrics_per_sec;
       return val !== null
-        ? { value: `${val.toLocaleString()}/s`, subtitle: 'Ingestion throughput', reason: null }
+        ? { value: `${formatNumber(val)}/s`, subtitle: 'Ingestion throughput', reason: null }
         : {
             value: 'n/a',
             subtitle: 'Ingestion throughput',

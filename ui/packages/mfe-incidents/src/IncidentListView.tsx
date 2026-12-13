@@ -936,18 +936,56 @@ export function IncidentListView() {
           />
         </Card>
       ) : (
-        <DataTable
-          label="Problems"
-          columns={columns}
-          data={filtered}
-          getRowId={(row) => row.id}
-          enableRowSelection
-          rowSelection={rowSelection}
-          onRowSelectionChange={handleRowSelectionChange}
-          onRowActivate={(row) => {
-            window.location.hash = `#/problems/${encodeURIComponent(row.id)}`;
-          }}
-        />
+        <>
+          <div {...stylex.props(incidentsStyles.desktopTableWrap)}>
+            <DataTable
+              label="Problems"
+              columns={columns}
+              data={filtered}
+              getRowId={(row) => row.id}
+              enableRowSelection
+              rowSelection={rowSelection}
+              onRowSelectionChange={handleRowSelectionChange}
+              onRowActivate={(row) => {
+                window.location.hash = `#/problems/${encodeURIComponent(row.id)}`;
+              }}
+            />
+          </div>
+          <div data-testid="mobile-oncall-list" {...stylex.props(incidentsStyles.mobileOnCallList)}>
+            {filtered.map((inc) => (
+              <article key={inc.id} {...stylex.props(incidentsStyles.mobileOnCallCard)}>
+                <div {...stylex.props(incidentsStyles.mobileOnCallCardHeader)}>
+                  <StatusPill
+                    tone={inc.status === 'open' ? 'crit' : inc.status === 'acknowledged' ? 'warn' : 'ok'}
+                    label={inc.severity}
+                  />
+                  <span {...stylex.props(incidentsStyles.mobileOnCallMeta)}>
+                    {inc.status}
+                  </span>
+                </div>
+                <a
+                  href={`#/incidents/${encodeURIComponent(inc.id)}`}
+                  {...stylex.props(incidentsStyles.mobileOnCallTitle)}
+                >
+                  {inc.title}
+                </a>
+                <div {...stylex.props(incidentsStyles.mobileOnCallMeta)}>
+                  <span>{inc.owner ?? 'Unassigned'}</span>
+                  <span>•</span>
+                  <span>{inc.alerts_grouped} alerts</span>
+                </div>
+                <Button
+                  variant="secondary"
+                  disabled={inc.status !== 'open'}
+                  onClick={() => dispatch(patchIncident({ ...inc, status: 'acknowledged' }))}
+                  style={{ minHeight: '44px', width: '100%' }}
+                >
+                  Acknowledge
+                </Button>
+              </article>
+            ))}
+          </div>
+        </>
       )}
 
       {drawerIncident && (

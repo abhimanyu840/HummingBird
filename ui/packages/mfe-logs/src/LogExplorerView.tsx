@@ -30,6 +30,7 @@ import {
   useAppSelector,
   useI18n,
   type SavedViewItem,
+  useFormatters,
 } from '@hummingbird/shell';
 import {
   fetchLogsQuery,
@@ -243,6 +244,7 @@ function triggerDownload(filename: string, content: string, mimeType: string): v
 }
 
 export function LogExplorerView() {
+  const { formatNumber } = useFormatters();
   const { t } = useI18n();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
@@ -759,29 +761,29 @@ export function LogExplorerView() {
         <div {...stylex.props(logsStyles.kpiStrip)}>
           <KpiSparkCard
             label={t('logs.kpiTotal')}
-            value={summary.total.toLocaleString()}
+            value={formatNumber(summary.total)}
             delta={dataMode === 'demo' ? 'Demo Stream' : t('common.history')}
             deltaTone="neutral"
             icon="logs"
           />
           <KpiSparkCard
             label={t('logs.kpiErrors')}
-            value={summary.errors.toLocaleString()}
+            value={formatNumber(summary.errors)}
             deltaTone={summary.errors > 0 ? 'crit' : 'ok'}
           />
           <KpiSparkCard
             label={t('logs.kpiWarns')}
-            value={summary.warns.toLocaleString()}
+            value={formatNumber(summary.warns)}
             deltaTone={summary.warns > 0 ? 'warn' : 'ok'}
           />
           <KpiSparkCard
             label={t('logs.kpiHosts')}
-            value={summary.distinct_hosts.toLocaleString()}
+            value={formatNumber(summary.distinct_hosts)}
             deltaTone="neutral"
           />
           <KpiSparkCard
             label={t('logs.kpiSources')}
-            value={summary.distinct_sources.toLocaleString()}
+            value={formatNumber(summary.distinct_sources)}
             deltaTone="neutral"
           />
         </div>

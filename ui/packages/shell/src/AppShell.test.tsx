@@ -357,8 +357,8 @@ describe('Hummingbird MFE Console', () => {
     expect(screen.getByTestId('nav-badge-incidents')).toHaveTextContent('1');
     fireEvent.click(screen.getByRole('link', { name: /Problems/ }));
     expect(
-      await screen.findByText('CPU saturation on edge-node-02', {}, { timeout: 5000 }),
-    ).toBeInTheDocument();
+      (await screen.findAllByText('CPU saturation on edge-node-02', {}, { timeout: 5000 })).length,
+    ).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'AI Evidence' }));
     expect(
       await screen.findByRole('dialog', { name: 'AI Root Cause Evidence' }),

@@ -53,7 +53,7 @@ describe('IncidentListView U9 DataTable, Honest KPIs, Noise Reduction & Sandbox 
       expect(screen.getByRole('columnheader', { name: header })).toBeInTheDocument();
     }
 
-    expect(screen.getByText('Checkout API is responding slowly')).toBeInTheDocument();
+    expect(screen.getAllByText('Checkout API is responding slowly')[0]).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -241,7 +241,7 @@ describe('IncidentListView U9 DataTable, Honest KPIs, Noise Reduction & Sandbox 
       </Provider>,
     );
 
-    await screen.findByText('Live API Error Budget Burn');
+    await screen.findAllByText('Live API Error Budget Burn');
 
     const rowCheckbox = screen.getByRole('checkbox', { name: 'Select row' });
     fireEvent.click(rowCheckbox);
@@ -302,7 +302,7 @@ describe('IncidentListView U9 DataTable, Honest KPIs, Noise Reduction & Sandbox 
     });
 
     await waitFor(() => {
-      expect(screen.getByText('Live API Error Budget Burn')).toBeInTheDocument();
+      expect(screen.getAllByText('Live API Error Budget Burn')[0]).toBeInTheDocument();
     });
   });
 });

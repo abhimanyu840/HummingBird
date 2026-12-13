@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as echarts from 'echarts';
 import * as stylex from '@stylexjs/stylex';
 import { getBaseChartTheme, prefersReducedMotion } from '@hummingbird/design-system';
-import type { ResolvedTheme } from '@hummingbird/shell';
+import { useFormatters, type ResolvedTheme } from '@hummingbird/shell';
 import type {
   MetricChangeMarker,
   MetricPoint,
@@ -95,6 +95,7 @@ export function MetricChart({
   onBrushRangeSelect,
   onChartReady,
 }: MetricChartProps) {
+  const { formatDateTime } = useFormatters();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const zoomRangeRef = useRef<{ start?: number; end?: number } | null>(null);
@@ -372,7 +373,7 @@ export function MetricChart({
             const rawTs =
               first.axisValue ?? (Array.isArray(first.value) ? first.value[0] : undefined);
             const tsLabel =
-              rawTs !== undefined ? escapeHtml(new Date(rawTs).toLocaleString()) : '';
+              rawTs !== undefined ? escapeHtml(formatDateTime(rawTs)) : '';
             const rows = list.map((item) => {
               const entry = item as {
                 seriesName?: string;

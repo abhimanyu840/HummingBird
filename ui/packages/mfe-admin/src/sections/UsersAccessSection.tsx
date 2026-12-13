@@ -33,6 +33,7 @@ import {
   uiShellSlice,
   useAppDispatch,
   useAppSelector,
+  useFormatters,
 } from '@hummingbird/shell';
 import {
   createApiToken,
@@ -301,6 +302,7 @@ const localStyles = stylex.create({
 });
 
 export function UsersAccessSection() {
+  const { formatDate, formatDateTime } = useFormatters();
   const dispatch = useAppDispatch();
   const token = useAppSelector((s) => s.auth.token);
   const currentRole = useAppSelector((s) => s.auth.role);
@@ -1038,7 +1040,7 @@ export function UsersAccessSection() {
         cell: ({ row }) => (
           <span {...stylex.props(adminStyles.monoCell)}>
             {row.original.last_active_at
-              ? new Date(row.original.last_active_at).toLocaleString()
+              ? formatDateTime(row.original.last_active_at)
               : 'Never'}
           </span>
         ),
@@ -1165,7 +1167,7 @@ export function UsersAccessSection() {
                 <div>
                   <strong>{inv.email}</strong>
                   <div {...stylex.props(adminStyles.itemMeta)}>
-                    role: {inv.role} · expires {new Date(inv.expires_at).toLocaleString()}
+                    role: {inv.role} · expires {formatDateTime(inv.expires_at)}
                   </div>
                 </div>
                 <StatusPill tone={inv.used_at ? 'ok' : 'info'} label={inv.used_at ? 'Accepted' : 'Pending'} />
@@ -1588,10 +1590,10 @@ export function UsersAccessSection() {
                     </div>
                   </td>
                   <td {...stylex.props(adminStyles.td, adminStyles.monoCell)}>
-                    {tok.last_used_at ? new Date(tok.last_used_at).toLocaleString() : 'Never'}
+                    {tok.last_used_at ? formatDateTime(tok.last_used_at) : 'Never'}
                   </td>
                   <td {...stylex.props(adminStyles.td, adminStyles.monoCell)}>
-                    {tok.expires_at ? new Date(tok.expires_at).toLocaleDateString() : 'Never'}
+                    {tok.expires_at ? formatDate(tok.expires_at) : 'Never'}
                   </td>
                   <td {...stylex.props(adminStyles.td)}>
                     {tok.revoked_at ? (

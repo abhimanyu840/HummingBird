@@ -1,4 +1,5 @@
 import { useEffect, useId, useState, type FormEvent } from 'react';
+import { formatDateTime } from '@hummingbird/shell';
 import * as stylex from '@stylexjs/stylex';
 import {
   Badge,
@@ -187,7 +188,7 @@ function formatTimestamp(iso: string | null | undefined): string {
   if (!Number.isFinite(ms)) {
     return iso;
   }
-  return new Date(ms).toLocaleString();
+  return formatDateTime(ms);
 }
 
 async function copyTextToClipboard(text: string): Promise<boolean> {

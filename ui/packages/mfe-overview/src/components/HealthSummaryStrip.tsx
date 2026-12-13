@@ -1,5 +1,6 @@
 import * as stylex from '@stylexjs/stylex';
 import { KpiSparkCard, StatusPill, type StatusKind } from '@hummingbird/design-system';
+import { formatNumber as formatIntlNumber, useFormatters } from '@hummingbird/shell';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 
 export interface HealthSummaryStripProps {
@@ -96,7 +97,7 @@ function formatSeverityBreakdown(
     return 'No active problems';
   }
   if (alertsTotal > 0) {
-    return `${alertsTotal.toLocaleString()} alert events`;
+    return `${formatIntlNumber(alertsTotal)} alert events`;
   }
   return 'Investigate open problems';
 }
@@ -116,6 +117,7 @@ export function HealthSummaryStrip({
   wallboardActive = false,
   onDataFlowingClick,
 }: HealthSummaryStripProps) {
+  const { formatNumber } = useFormatters();
   let dataFlowStatus: FlowStatus = 'none';
   let dataFlowTone: 'ok' | 'warn' | 'crit' | 'neutral' = 'neutral';
   let dataFlowLabel = 'No data';
@@ -136,8 +138,8 @@ export function HealthSummaryStrip({
 
   const hostsSubtitle =
     staleHosts > 0 || offlineHosts > 0
-      ? `${staleHosts.toLocaleString()} stale · ${offlineHosts.toLocaleString()} offline`
-      : `${agentHosts.toLocaleString()} agent · ${agentlessHosts.toLocaleString()} remote`;
+      ? `${formatNumber(staleHosts)} stale · ${formatNumber(offlineHosts)} offline`
+      : `${formatNumber(agentHosts)} agent · ${formatNumber(agentlessHosts)} remote`;
 
   const hostsDelta =
     offlineHosts > 0
@@ -157,7 +159,7 @@ export function HealthSummaryStrip({
   );
 
   const alertsSubtitle =
-    alertsTotal > 0 ? `${alertsTotal.toLocaleString()} alert events` : 'No alert events';
+    alertsTotal > 0 ? `${formatNumber(alertsTotal)} alert events` : 'No alert events';
 
   const dataFlowSubtitle =
     dataFlowStatus === 'yes'
@@ -194,7 +196,7 @@ export function HealthSummaryStrip({
       >
         <KpiSparkCard
           label="Servers & devices"
-          value={`${onlineHosts.toLocaleString()} / ${activeHosts.toLocaleString()}`}
+          value={`${formatNumber(onlineHosts)} / ${formatNumber(activeHosts)}`}
           subtitle={hostsSubtitle}
           delta={hostsDelta}
           deltaTone={hostsDeltaTone}
@@ -209,7 +211,7 @@ export function HealthSummaryStrip({
       >
         <KpiSparkCard
           label="Open problems"
-          value={openIncidents.toLocaleString()}
+          value={formatNumber(openIncidents)}
           subtitle={problemsSubtitle}
           delta={openIncidents > 0 ? 'Action needed' : 'Clear'}
           deltaTone={openIncidents > 0 ? 'crit' : 'ok'}
@@ -224,7 +226,7 @@ export function HealthSummaryStrip({
       >
         <KpiSparkCard
           label="Alerts firing"
-          value={firingRules.toLocaleString()}
+          value={formatNumber(firingRules)}
           subtitle={alertsSubtitle}
           delta={firingRules > 0 ? 'Firing' : 'Quiet'}
           deltaTone={firingRules > 0 ? 'warn' : 'neutral'}
@@ -246,7 +248,7 @@ export function HealthSummaryStrip({
         <KpiSparkCard
           label="Data flowing"
           value={dataFlowLabel}
-          unit={metricsPerSec > 0 ? `${Math.round(metricsPerSec).toLocaleString()} /s` : undefined}
+          unit={metricsPerSec > 0 ? `${formatNumber(Math.round(metricsPerSec))} /s` : undefined}
           subtitle={dataFlowSubtitle}
           delta={dataFlowStatus === 'yes' ? 'Live' : dataFlowLabel}
           deltaTone={dataFlowTone}

@@ -1,5 +1,6 @@
 import * as stylex from '@stylexjs/stylex';
 import { Badge, Card, StatusPill } from '@hummingbird/design-system';
+import { useFormatters } from '@hummingbird/shell';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
 
 export interface CompactFleetHostItem {
@@ -144,6 +145,7 @@ export function CompactFleetMap({
   agentlessHosts,
   hosts,
 }: CompactFleetMapProps) {
+  const { formatNumber } = useFormatters();
   if (activeHosts <= 0) {
     return null;
   }
@@ -171,7 +173,7 @@ export function CompactFleetMap({
         <div {...stylex.props(styles.header)}>
           <div {...stylex.props(styles.titleGroup)}>
             <h2 {...stylex.props(styles.title)}>Fleet summary</h2>
-            <Badge tone="neutral">{activeHosts.toLocaleString()} total</Badge>
+            <Badge tone="neutral">{formatNumber(activeHosts)} total</Badge>
           </div>
           <a href="#/servers" {...stylex.props(styles.link)}>
             Open Servers &amp; Devices
@@ -197,21 +199,21 @@ export function CompactFleetMap({
         <div {...stylex.props(styles.tilesGrid)}>
           <div {...stylex.props(styles.tile)}>
             <StatusPill tone="ok" label="Online" />
-            <span {...stylex.props(styles.tileCount)}>{onlineHosts.toLocaleString()}</span>
+            <span {...stylex.props(styles.tileCount)}>{formatNumber(onlineHosts)}</span>
           </div>
           <div {...stylex.props(styles.tile)}>
             <StatusPill tone="warn" label="Stale" />
-            <span {...stylex.props(styles.tileCount)}>{staleHosts.toLocaleString()}</span>
+            <span {...stylex.props(styles.tileCount)}>{formatNumber(staleHosts)}</span>
           </div>
           <div {...stylex.props(styles.tile)}>
             <StatusPill tone="crit" label="Offline" />
-            <span {...stylex.props(styles.tileCount)}>{offlineHosts.toLocaleString()}</span>
+            <span {...stylex.props(styles.tileCount)}>{formatNumber(offlineHosts)}</span>
           </div>
         </div>
 
         <div {...stylex.props(styles.coverageRow)}>
           <span>
-            {agentHosts.toLocaleString()} agent · {agentlessHosts.toLocaleString()} remote monitoring
+            {formatNumber(agentHosts)} agent · {formatNumber(agentlessHosts)} remote monitoring
           </span>
           {sourceCounts.size > 0 ? (
             <div {...stylex.props(styles.sourceChips)}>

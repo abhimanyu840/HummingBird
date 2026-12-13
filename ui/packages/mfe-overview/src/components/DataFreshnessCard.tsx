@@ -11,6 +11,7 @@ import {
   type StatusPillTone,
 } from '@hummingbird/design-system';
 import { tokens } from '@hummingbird/design-system/tokens.stylex';
+import { useFormatters } from '@hummingbird/shell';
 import type {
   ConnectorHealthItem,
   DataMode,
@@ -223,6 +224,7 @@ export function DataFreshnessCard({
   expanded,
   onToggleExpand,
 }: DataFreshnessCardProps) {
+  const { formatNumber } = useFormatters();
   const [internalExpanded, setInternalExpanded] = useState(false);
   const isExpanded = expanded !== undefined ? expanded : internalExpanded;
 
@@ -292,7 +294,7 @@ export function DataFreshnessCard({
               <div {...stylex.props(styles.metricTile)}>
                 <span {...stylex.props(styles.metricLabel)}>Ingest rate</span>
                 <span {...stylex.props(styles.metricValue)}>
-                  {Math.round(metricsPerSec).toLocaleString()} metrics/s
+                  {formatNumber(Math.round(metricsPerSec))} metrics/s
                 </span>
               </div>
             </div>
