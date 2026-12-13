@@ -220,11 +220,12 @@ jobs:
           npm test
           npm run build
 
-      - name: Install Playwright Chromium and run WCAG 2.2 AA a11y gate
+      - name: Install Playwright Chromium and run WCAG 2.2 AA a11y and truth parity gates
         working-directory: ui
         run: |
           npx playwright install chromium --with-deps
-          npx playwright test ../e2e/a11y.spec.ts
+          NODE_PATH=./node_modules npx playwright test ../e2e/a11y.spec.ts
+          NODE_PATH=./node_modules npx playwright test ../e2e/truth.spec.ts
 
   helm-and-airgap:
     name: Helm (lint & template) + Air-Gap Bundle Dry-Run
