@@ -266,7 +266,9 @@ describe('AdminView', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Create invite' }));
 
-    expect(await screen.findByText('#/invite?token=secret-airgap-token-123')).toBeInTheDocument();
+    expect(
+      await screen.findByText(`${window.location.origin}/#/invite?token=secret-airgap-token-123`),
+    ).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/v1/auth/invites',
       expect.objectContaining({
@@ -277,7 +279,9 @@ describe('AdminView', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy invite link' }));
     await waitFor(() => {
-      expect(writeTextMock).toHaveBeenCalledWith('#/invite?token=secret-airgap-token-123');
+      expect(writeTextMock).toHaveBeenCalledWith(
+        `${window.location.origin}/#/invite?token=secret-airgap-token-123`,
+      );
     });
     expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
   });

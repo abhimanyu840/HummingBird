@@ -20,12 +20,18 @@ import {
 } from '@hummingbird/shell';
 import {
   downloadDiagnosticsBundle,
+  exportConfigBundle,
+  fetchAdminUsage,
   fetchLicenseStatus,
   fetchSystemHealth,
   fetchSystemInfo,
   fetchWorkspaceSettings,
+  importConfigBundle,
   updateWorkspaceSettings,
   uploadOfflineLicense,
+  type AdminUsageResponse,
+  type ConfigCategory,
+  type ConfigImportResponse,
   type LicenseStatus,
   type SystemHealthStatus,
   type SystemInfo,
@@ -92,6 +98,23 @@ const DEMO_SYSTEM_INFO: SystemInfo = {
   last_backup_at: '2026-12-07T02:00:00Z',
   last_backup_status: 'success',
 };
+
+const DEMO_USAGE: AdminUsageResponse = {
+  hosts: { used: 4280, limit: 10000, unit: 'hosts' },
+  ingest_gb_per_day: { used: 184, limit: 250, unit: 'GB/day' },
+  retention_days: { used: 30, limit: 90, unit: 'days' },
+  ai_queries_30d: { used: 1420, limit: 5000, unit: 'queries' },
+  users: { used: 38, limit: 100, unit: 'users' },
+  api_tokens: { used: 19, limit: 20, unit: 'tokens' },
+  checked_at: '2026-12-07T00:00:00Z',
+};
+
+const CONFIG_CATEGORIES: Array<{ id: ConfigCategory; label: string }> = [
+  { id: 'alert_rules', label: 'Alert Rules' },
+  { id: 'dashboards', label: 'Dashboards' },
+  { id: 'notification_channels', label: 'Notification Channels' },
+  { id: 'telemetry_profiles', label: 'Telemetry Profiles' },
+];
 
 function validateLogoDataUri(raw: string): string | null {
   const trimmed = raw.trim();
@@ -165,6 +188,18 @@ export function SettingsLicenseSection() {
   const [timezone, setTimezone] = useState('UTC');
   const [language, setLanguage] = useState('en');
   const [defaultLandingPage, setDefaultLandingPage] = useState('/home');
+  const [usage, setUsage] = useState<AdminUsageResponse | null>(null);
+  const [selectedCategories, setSelectedCategories] = useState<ConfigCategory[]>([
+    'alert_rules',
+    'dashboards',
+    'notification_channels',
+    'telemetry_profiles',
+  ]);
+  const [exportingConfig, setExportingConfig] = useState(false);
+  const [importBundleText, setImportBundleText] = useState('');
+  const [importPreview, setImportPreview] = useState<ConfigImportResponse | null>(null);
+  const [importingConfig, setImportingConfig] = useState(false);
+  const [importNotice, setImportNotice] = useState<string | null>(null);
   const [notifyIncidents, setNotifyIncidents] = useState(true);
   const [notifyDigest, setNotifyDigest] = useState(false);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -194,6 +229,7 @@ export function SettingsLicenseSection() {
         dispatch(setLicenseStatus(DEMO_LICENSE));
         dispatch(setSystemHealth(DEMO_SYSTEM_HEALTH));
         dispatch(setSystemInfo(DEMO_SYSTEM_INFO));
+        setUsage(DEMO_USAGE);
         syncSettingsForm(DEMO_WORKSPACE_SETTINGS);
         setLoading(false);
         return;
@@ -203,11 +239,12 @@ export function SettingsLicenseSection() {
         return;
       }
       try {
-        const [ws, lic, health, info] = await Promise.all([
+        const [ws, lic, health, info, usageRes] = await Promise.all([
           fetchWorkspaceSettings(token, signal),
           fetchLicenseStatus(token, signal),
           fetchSystemHealth(token, signal),
           fetchSystemInfo(token, signal),
+          fetchAdminUsage(token, signal).catch(() => null),
         ]);
         if (signal?.aborted) {
           return;
@@ -216,6 +253,7 @@ export function SettingsLicenseSection() {
         dispatch(setLicenseStatus(lic));
         dispatch(setSystemHealth(health));
         dispatch(setSystemInfo(info));
+        setUsage(usageRes);
         syncSettingsForm(ws);
       } catch (err) {
         if (signal?.aborted) {
@@ -685,6 +723,246 @@ export function SettingsLicenseSection() {
           </div>
         </Card>
       </div>
+
+      <Card>
+        <h2 {...stylex.props(adminStyles.title)}>{t('admin.usage.title')}</h2>
+        <p {...stylex.props(adminStyles.itemMeta)}>{t('admin.usage.description')}</p>
+        {usage && usage.hosts ? (
+          <div {...stylex.props(adminStyles.sectionGrid)}>
+            {(
+              [
+                ['Hosts', usage.hosts],
+                ['Ingest Volume (GB/day)', usage.ingest_gb_per_day],
+                ['Retention (days)', usage.retention_days],
+                ['AI Queries (30d)', usage.ai_queries_30d],
+                ['Users', usage.users],
+                ['API Tokens', usage.api_tokens],
+              ] as const
+            ).map(([label, metric]) => {
+              const used = metric?.used ?? 0;
+              const limit = metric?.limit ?? 0;
+              const pct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+              const status = pct >= 95 ? 'critical' : pct >= 80 ? 'warning' : 'healthy';
+              return (
+                <div key={label} style={{ display: 'grid', gap: '6px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <strong>{label}</strong>
+                    <StatusPill status={status} label={`${pct}%`} />
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label={label}
+                    aria-valuenow={used}
+                    aria-valuemin={0}
+                    aria-valuemax={limit}
+                    style={{
+                      height: '8px',
+                      borderRadius: '999px',
+                      background: 'rgba(148, 163, 184, 0.25)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${pct}%`,
+                        height: '100%',
+                        background:
+                          pct >= 95 ? '#ef4444' : pct >= 80 ? '#f59e0b' : '#14b8a6',
+                      }}
+                    />
+                  </div>
+                  <div {...stylex.props(adminStyles.itemMeta)}>
+                    {used.toLocaleString()} / {limit.toLocaleString()} {metric?.unit ?? ''}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div {...stylex.props(adminStyles.itemMeta)}>Usage metrics unavailable.</div>
+        )}
+      </Card>
+
+      <Card>
+        <h2 {...stylex.props(adminStyles.title)}>{t('admin.configPromotion.title')}</h2>
+        <p {...stylex.props(adminStyles.itemMeta)}>{t('admin.configPromotion.description')}</p>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', marginBottom: '12px' }}>
+          {CONFIG_CATEGORIES.map((cat) => {
+            const checked = selectedCategories.includes(cat.id);
+            return (
+              <label key={cat.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() =>
+                    setSelectedCategories((prev) =>
+                      checked ? prev.filter((c) => c !== cat.id) : [...prev, cat.id],
+                    )
+                  }
+                />
+                <span>{cat.label}</span>
+              </label>
+            );
+          })}
+        </div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center', marginBottom: '12px' }}>
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={exportingConfig || selectedCategories.length === 0}
+            onClick={() => {
+              void (async () => {
+                setExportingConfig(true);
+                setImportNotice(null);
+                try {
+                  const data =
+                    dataMode === 'demo' || !token
+                      ? {
+                          schema_version: '1.0',
+                          exported_at: new Date().toISOString(),
+                          categories: selectedCategories,
+                          bundle: Object.fromEntries(selectedCategories.map((c) => [c, []])),
+                        }
+                      : await exportConfigBundle(token, selectedCategories);
+                  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `hummingbird-config-bundle-${new Date().toISOString().slice(0, 10)}.json`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  setImportNotice('Config bundle exported.');
+                } catch (err) {
+                  setLocalError(serializeApiError(err).message);
+                } finally {
+                  setExportingConfig(false);
+                }
+              })();
+            }}
+          >
+            {exportingConfig ? 'Exporting…' : t('admin.configPromotion.exportButton')}
+          </Button>
+          <input
+            type="file"
+            accept="application/json,.json"
+            aria-label="Upload config bundle JSON"
+            onChange={(e: ChangeEvent<HTMLInputElement>) => {
+              const file = e.target.files?.[0];
+              if (!file) return;
+              void file.text().then((text) => {
+                setImportBundleText(text);
+                setImportPreview(null);
+                setImportNotice(null);
+              });
+            }}
+          />
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={importingConfig || !importBundleText.trim()}
+            onClick={() => {
+              void (async () => {
+                setImportingConfig(true);
+                setImportNotice(null);
+                try {
+                  const parsed = JSON.parse(importBundleText) as {
+                    bundle?: Record<string, unknown[]>;
+                    categories?: ConfigCategory[];
+                  };
+                  const bundle = parsed.bundle ?? (parsed as unknown as Record<string, unknown[]>);
+                  const res =
+                    dataMode === 'demo' || !token
+                      ? {
+                          dry_run: true,
+                          applied: false,
+                          summary: Object.fromEntries(
+                            selectedCategories.map((c) => [c, { create: 1, update: 0, skip: 0 }]),
+                          ),
+                          warnings: ['notification_channels: requires_secret_binding'],
+                        }
+                      : await importConfigBundle(token, {
+                          dry_run: true,
+                          categories: selectedCategories,
+                          bundle,
+                        });
+                  setImportPreview(res);
+                } catch (err) {
+                  setLocalError(serializeApiError(err).message);
+                } finally {
+                  setImportingConfig(false);
+                }
+              })();
+            }}
+          >
+            {t('admin.configPromotion.previewButton')}
+          </Button>
+          {importPreview ? (
+            <Button
+              type="button"
+              variant="primary"
+              disabled={importingConfig}
+              onClick={() => {
+                void (async () => {
+                  setImportingConfig(true);
+                  try {
+                    const parsed = JSON.parse(importBundleText) as {
+                      bundle?: Record<string, unknown[]>;
+                    };
+                    const bundle = parsed.bundle ?? (parsed as unknown as Record<string, unknown[]>);
+                    if (dataMode !== 'demo' && token) {
+                      await importConfigBundle(token, {
+                        dry_run: false,
+                        categories: selectedCategories,
+                        bundle,
+                      });
+                    }
+                    setImportNotice('Configuration bundle imported.');
+                    setImportPreview(null);
+                  } catch (err) {
+                    setLocalError(serializeApiError(err).message);
+                  } finally {
+                    setImportingConfig(false);
+                  }
+                })();
+              }}
+            >
+              {t('admin.configPromotion.applyButton')}
+            </Button>
+          ) : null}
+        </div>
+        {importNotice ? <div {...stylex.props(adminStyles.itemMeta)}>{importNotice}</div> : null}
+        {importPreview ? (
+          <div style={{ display: 'grid', gap: '8px', marginTop: '8px' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
+              <thead>
+                <tr>
+                  <th align="left">Category</th>
+                  <th align="right">Create</th>
+                  <th align="right">Update</th>
+                  <th align="right">Skip</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(importPreview.summary).map(([cat, counts]) => (
+                  <tr key={cat}>
+                    <td>{cat}</td>
+                    <td align="right">{counts.create}</td>
+                    <td align="right">{counts.update}</td>
+                    <td align="right">{counts.skip}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {importPreview.warnings.length > 0 ? (
+              <div {...stylex.props(adminStyles.secretBanner)}>
+                {importPreview.warnings.map((w, idx) => (
+                  <div key={idx}>{w}</div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </Card>
     </div>
   );
 }

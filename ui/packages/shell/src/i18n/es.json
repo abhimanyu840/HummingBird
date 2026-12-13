@@ -1107,6 +1107,17 @@
       "confirmMerge": "Confirm same server",
       "notTheSame": "Not the same",
       "undo": "Undo"
+    },
+    "usage": {
+      "title": "Uso y Cuotas",
+      "description": "Consumo actual frente a los limites de licencia del espacio de trabajo."
+    },
+    "configPromotion": {
+      "title": "Promocion de Configuracion (Exportar / Importar)",
+      "description": "Exporte reglas de alerta, paneles, canales de notificacion y perfiles de telemetria, o previsualice una importacion antes de aplicarla.",
+      "exportButton": "Exportar Paquete",
+      "previewButton": "Previsualizar Importacion (Dry Run)",
+      "applyButton": "Aplicar Importacion"
     }
   },
   "dashboards": {
@@ -1256,5 +1267,13 @@
       "changes": "Correlations use recorded change events matched by service, host, or workspace scope.",
       "executive": "Computed directly from live services, SLO evaluations, and recorded incidents."
     }
+  },
+  "statusPage": {
+    "title": "Estado de la Plataforma",
+    "subtitle": "Resumen de salud y disponibilidad de solo lectura",
+    "allOperational": "Todos los Sistemas Operativos",
+    "componentsTitle": "Componentes",
+    "incidentsTitle": "Incidentes Activos",
+    "noIncidents": "Sin incidentes activos."
   }
 }

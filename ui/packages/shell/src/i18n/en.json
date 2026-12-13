@@ -1107,6 +1107,17 @@
       "confirmMerge": "Confirm same server",
       "notTheSame": "Not the same",
       "undo": "Undo"
+    },
+    "usage": {
+      "title": "Usage & Quotas",
+      "description": "Current consumption against workspace license caps."
+    },
+    "configPromotion": {
+      "title": "Configuration Promotion (Export / Import)",
+      "description": "Export alert rules, dashboards, notification channels, and telemetry profiles, or preview an import before applying.",
+      "exportButton": "Export Config Bundle",
+      "previewButton": "Preview Import (Dry Run)",
+      "applyButton": "Apply Import"
     }
   },
   "dashboards": {
@@ -1256,5 +1267,13 @@
       "changes": "Correlations use recorded change events matched by service, host, or workspace scope.",
       "executive": "Computed directly from live services, SLO evaluations, and recorded incidents."
     }
+  },
+  "statusPage": {
+    "title": "Platform Status",
+    "subtitle": "Read-only service health and uptime summary",
+    "allOperational": "All Systems Operational",
+    "componentsTitle": "Components",
+    "incidentsTitle": "Active Incidents",
+    "noIncidents": "No active incidents."
   }
 }

@@ -30,6 +30,9 @@ const KioskDashboardView = lazy(() =>
 const ServiceHealthSlosView = lazy(() =>
   import('@hummingbird/mfe-service-health').then((m) => ({ default: m.ServiceHealthSlosView })),
 );
+const StatusPageView = lazy(() =>
+  import('@hummingbird/mfe-service-health').then((m) => ({ default: m.StatusPageView })),
+);
 
 const MetricsView = lazy(() =>
   import('@hummingbird/mfe-metrics').then((m) => ({ default: m.MetricsView })),
@@ -221,6 +224,14 @@ export function AppRouter() {
         element={
           <Suspense fallback={<ViewSkeleton />}>
             <ServiceHealthSlosView />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/status"
+        element={
+          <Suspense fallback={<ViewSkeleton />}>
+            <StatusPageView />
           </Suspense>
         }
       />

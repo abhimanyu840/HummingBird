@@ -575,10 +575,15 @@ export function UsersAccessSection() {
     }
   };
 
+  const getFullInviteUrl = (inviteUrl: string) =>
+    inviteUrl.startsWith('http')
+      ? inviteUrl
+      : `${window.location.origin}/${inviteUrl.replace(/^\/+/, '')}`;
+
   const handleCopyInviteLink = async () => {
     if (!latestInvite?.invite_url) return;
     try {
-      await navigator.clipboard?.writeText(latestInvite.invite_url);
+      await navigator.clipboard?.writeText(getFullInviteUrl(latestInvite.invite_url));
       setCopiedInvite(true);
     } catch {
       setCopiedInvite(false);
@@ -1146,11 +1151,23 @@ export function UsersAccessSection() {
           <div {...stylex.props(adminStyles.secretBanner)}>
             <div {...stylex.props(adminStyles.cardRow)}>
               <div>
-                <strong>
-                  One-time air-gapped invite link for {latestInvite.email} ({latestInvite.role})
-                </strong>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <strong>
+                    One-time air-gapped invite link for {latestInvite.email} ({latestInvite.role})
+                  </strong>
+                  <StatusPill
+                    status={latestInvite.email_delivery_status === 'sent' ? 'healthy' : 'warning'}
+                    label={
+                      latestInvite.email_delivery_status === 'sent'
+                        ? 'Email sent'
+                        : 'Air-gapped: copy link manually'
+                    }
+                  />
+                </div>
                 <div>
-                  <code {...stylex.props(localStyles.secretCode)}>{latestInvite.invite_url}</code>
+                  <code {...stylex.props(localStyles.secretCode)}>
+                    {getFullInviteUrl(latestInvite.invite_url)}
+                  </code>
                 </div>
               </div>
               <Button type="button" variant="secondary" onClick={() => void handleCopyInviteLink()}>

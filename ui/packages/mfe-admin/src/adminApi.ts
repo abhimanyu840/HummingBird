@@ -118,6 +118,7 @@ export interface CreateInviteResponse {
   role: InviteRole;
   expires_at: string;
   invite_url: string;
+  email_delivery_status?: 'not_configured_airgapped' | 'sent' | string;
 }
 
 export interface AdminUser {
@@ -829,5 +830,83 @@ export async function fetchSystemInfo(
   return apiFetch<SystemInfo>('/api/v1/admin/system-info', token, {
     method: 'GET',
     signal,
+  });
+}
+
+export interface UsageQuotaMetric {
+  used: number;
+  limit: number;
+  unit?: string;
+}
+
+export interface AdminUsageResponse {
+  hosts: UsageQuotaMetric;
+  ingest_gb_per_day: UsageQuotaMetric;
+  retention_days: UsageQuotaMetric;
+  ai_queries_30d: UsageQuotaMetric;
+  users: UsageQuotaMetric;
+  api_tokens: UsageQuotaMetric;
+  checked_at?: string;
+}
+
+export type ConfigCategory =
+  | 'alert_rules'
+  | 'dashboards'
+  | 'notification_channels'
+  | 'telemetry_profiles';
+
+export interface ConfigExportResponse {
+  schema_version: string;
+  exported_at: string;
+  categories: ConfigCategory[];
+  bundle: Record<string, unknown[]>;
+}
+
+export interface ConfigImportRequest {
+  dry_run: boolean;
+  categories?: ConfigCategory[];
+  bundle: Record<string, unknown[]>;
+}
+
+export interface ConfigImportCategorySummary {
+  create: number;
+  update: number;
+  skip: number;
+}
+
+export interface ConfigImportResponse {
+  dry_run: boolean;
+  applied: boolean;
+  summary: Record<string, ConfigImportCategorySummary>;
+  warnings: string[];
+}
+
+export async function fetchAdminUsage(
+  token: string,
+  signal?: AbortSignal,
+): Promise<AdminUsageResponse> {
+  return apiFetch<AdminUsageResponse>('/api/v1/admin/usage', token, {
+    method: 'GET',
+    signal,
+  });
+}
+
+export async function exportConfigBundle(
+  token: string,
+  categories: ConfigCategory[],
+): Promise<ConfigExportResponse> {
+  return apiFetch<ConfigExportResponse>('/api/v1/config/export', token, {
+    method: 'POST',
+    body: JSON.stringify({ categories }),
+  });
+}
+
+export async function importConfigBundle(
+  token: string,
+  payload: ConfigImportRequest,
+): Promise<ConfigImportResponse> {
+  return apiFetch<ConfigImportResponse>('/api/v1/config/import', token, {
+    method: 'POST',
+    body: JSON.stringify(payload),
   });
 }
